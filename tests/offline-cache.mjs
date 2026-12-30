@@ -129,6 +129,24 @@ test('a corrupt cached manifest is replaced online and cannot mask a real networ
   await assert.rejects((await f.load()).saveBaseAssets(),/Offline/);
 });
 
+test('base loading reuses stores for one batch and opens fresh stores after clearing',async()=>{
+  const f=await fixture();
+  f.files(Object.fromEntries(Array.from({length:90},(_,i)=>['assets/mesh'+i+'.bin','part'+i])));
+  const open=f.cache.open.bind(f.cache);
+  let opens=0;
+  f.cache.open=async name=>{opens++;return open(name);};
+  const first=await f.api.saveBaseAssets();
+  assert.equal(first.baseCount,90);
+  assert.ok(opens<=12,'Cache opens should be per batch, got '+opens);
+  assert.equal((await f.api.clearAssetCache()).baseCount,0);
+  const oldRequests=f.requests.length;
+  opens=0;
+  const next=await f.api.saveBaseAssets();
+  assert.equal(next.baseCount,90);
+  assert.ok(f.requests.length>=oldRequests+90);
+  assert.ok(opens<=12);
+});
+
 test('private browsing write rejection never reports a successful offline save',async()=>{
   const f=await fixture();f.files({'assets/map.bin':'data'});
   const assets=await f.cache.open('dust2-assets-v1:/dust2/');

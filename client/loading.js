@@ -387,9 +387,9 @@ async function cachedByHash(cache,hash,{bytes,signal,onProgress}){
   onProgress?.({loaded:length,total:length,fromCache:true,cached:true});
   return hit;
 }
-async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optional',priority=false},entry){
+async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optional',priority=false,batchStores},entry){
   check(signal);
-  const cache=await stores();let expected=sha256;
+  const cache=await (batchStores??stores());let expected=sha256;
   if(!expected&&cache){
     const hit=await cache.meta.match(indexKey(url));
     const indexed=hit&&(await hit.json().catch(()=>null))?.sha256;
@@ -556,10 +556,13 @@ async function collectAssets({signal,onProgress,makeBlobs=false,flat=false}={}){
   if(makeBlobs)releaseDownloads();const controller=new AbortController(),parent=signal,abort=()=>controller.abort(parent?.reason);
   parent?.addEventListener('abort',abort,{once:true});if(parent?.aborted)abort();signal=controller.signal;let workers=[];
   try{const manifest=await matchManifest(await loadManifest({signal}),flat,signal),total=manifest.files.reduce((n,f)=>n+(getBundledAssetMeta(f.path)?.bytes??f.bytes),0);
+    // Open once for the whole manifest. No global handle survives the load,
+    // so the next entry sees a newly created store after a cache clear.
+    const batchStores=stores();
     let next=0,complete=0,bytes=0,lastBytes=0,lastTime=performance.now(),rate=0,cachedFiles=0;
     const tick=current=>{const now=performance.now(),elapsed=(now-lastTime)/1000;if(elapsed>.35){rate=(bytes-lastBytes)/elapsed;lastTime=now;lastBytes=bytes;}onProgress?.({bytes,total,complete,count:manifest.files.length,rate,current,cachedFiles});};tick('准备地图资源');
     workers=Array.from({length:CACHE_READ_WORKERS},async()=>{while(next<manifest.files.length){check(signal);const file=manifest.files[next++],url=absolute(file.path);url.searchParams.set('v',file.sha256.slice(0,12));let seen=0,fromCache=false;
-      const response=await fetchCachedAsset(url,{sha256:file.sha256,bytes:file.bytes,tier:'base',signal,onProgress:p=>{bytes+=p.loaded-seen;seen=p.loaded;fromCache=p.fromCache;tick(file.group);}});
+      const response=await fetchCachedAsset(url,{sha256:file.sha256,bytes:file.bytes,tier:'base',batchStores,signal,onProgress:p=>{bytes+=p.loaded-seen;seen=p.loaded;fromCache=p.fromCache;tick(file.group);}});
       if(makeBlobs)blobs.set(canonical(url),URL.createObjectURL(await response.blob()));if(fromCache)cachedFiles++;complete++;tick(file.group);
     }});await Promise.all(workers);if(makeBlobs)useDownloadedAssets();return manifest;
   }catch(error){controller.abort();await Promise.allSettled(workers);if(makeBlobs)releaseDownloads();throw error;}

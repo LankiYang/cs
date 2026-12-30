@@ -1,5 +1,5 @@
 // Real Toy ZIP and real local rooms. Only endpoint values are replaced in memory.
-// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults]
+// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults] [--repeat=5] [--webkit] [--embed]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -17,7 +17,16 @@ const zip = resolve(args[0] || 'artifacts/deploy/toy-growth.zip');
 const cdn = resolve(args[1] || 'artifacts/deploy/cdn-bundle');
 const all = process.argv.includes('--all');
 const faults = process.argv.includes('--faults');
+const useWebKit = process.argv.includes('--webkit');
+const embedded = process.argv.includes('--embed');
+const repeat = Number(process.argv.find(arg => arg.startsWith('--repeat='))?.slice(9) ?? 1);
+assert.ok(Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 20, '--repeat requires 1 to 20 sessions');
 const cacheFaults = ['read-denied', 'open-stalled', 'read-stalled', 'write-stalled', 'write-denied'];
+const controlFaults = [
+  ['deathmatch', 'de_dust2', false, 'fullscreen-denied'],
+  ['defuse', 'de_inferno', true, 'fullscreen-denied'],
+  ['deathmatch', 'de_dust2', false, 'mouse-denied'],
+];
 const files = unzipSync(await readFile(zip));
 const runtimeFile = Object.keys(files).find(name => /^runtime-config-[\da-f]+\.js$/.test(name));
 assert.ok(runtimeFile, 'Missing runtime configuration');
@@ -40,7 +49,7 @@ if (all) {
       if (!modes.some(pair => pair[0] === mode && pair[1] === id)) modes.push([mode, id]);
   }
 }
-const { chromium, devices } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
+const { chromium, webkit, devices } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
 const host = '127.0.0.1';
 const base = '/toy/qa/';
 const tmp = await mkdtemp(join(tmpdir(), 'toy-match-'));
@@ -54,7 +63,13 @@ async function serve(req, res, mirror) {
   try {
     const path = new URL(req.url, 'http://127.0.0.1').pathname;
     let body;
-    if (!mirror && path.startsWith(base)) {
+    if (embedded && mirror && path === '/embed.html') {
+      // This second origin holds no player data. Deny pointer lock and
+      // fullscreen to exercise real browser restrictions without SDK mocks.
+      body = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<iframe name="game" style="border:0;position:fixed;inset:0;width:100%;height:100%" ' +
+        'sandbox="allow-scripts allow-same-origin" src="' + web + base + 'index.html"></iframe>';
+    } else if (!mirror && path.startsWith(base)) {
       const rel = decodeURIComponent(path.slice(base.length)) || 'index.html';
       if (rel === runtimeFile) {
         const local = { ...rt, gameServerOrigin: origin, gameServerOrigins: [origin], ...bases };
@@ -106,11 +121,12 @@ try {
     if (!origin) await delay(50);
   }
   assert.ok(origin, 'No local gateway');
-  browser = await chromium.launch({
+  browser = useWebKit ? await webkit.launch() : await chromium.launch({
     executablePath: process.env.CHROME_BIN,
     args: ['--enable-unsafe-swiftshader', '--disable-background-networking',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--no-proxy-server'],
   });
+  console.log('Browser', browser.browserType().name(), browser.version());
   for (const [mode, map] of modes) {
     for (const touch of [false, true]) await play(mode, map, touch);
   }
@@ -119,9 +135,11 @@ try {
     await play('defuse', 'de_inferno', true, 'map');
     for (const [mode, map] of modes.slice(0, 3)) await play(mode, map, true, 'no-cache');
     for (const fault of cacheFaults) await play('deathmatch', 'de_dust2', true, fault);
+    for (const args of controlFaults) await play(...args);
   }
-  console.log('PASS', modes.length * 2, 'cold sessions and', 2 * modes.filter(warmRepeat).length, 'warm repeats,',
-    faults ? 5 + cacheFaults.length : 0, 'fault cases');
+  console.log('PASS', modes.length * 2, 'cold sessions and',
+    2 * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
+    faults ? 5 + cacheFaults.length + controlFaults.length : 0, 'fault cases');
 } finally {
   try { await browser?.close(); }
   finally {
@@ -136,28 +154,95 @@ try {
   }
 }
 
-function warmRepeat([mode, map]) {
-  return mode === 'defuse' && !rt.bundledMaps.includes(map);
+function visits([mode, map]) {
+  return Math.max(repeat, mode === 'defuse' && !rt.bundledMaps.includes(map) ? 2 : 1);
+}
+
+async function sampleLobby(cdp, tag, visit, readyMs) {
+  await cdp.send('HeapProfiler.collectGarbage');
+  const heap = await cdp.send('Runtime.getHeapUsage');
+  const {documents, nodes, jsEventListeners} = await cdp.send('Memory.getDOMCounters');
+  console.log('LOBBY', JSON.stringify({
+    tag, visit, readyMs, documents, nodes, jsEventListeners,
+    heapMiB: +(heap.usedSize / 2 ** 20).toFixed(2),
+    buffersMiB: heap.backingStorageSize == null ? null : +(heap.backingStorageSize / 2 ** 20).toFixed(2),
+  }));
+}
+
+async function verifyEdgeTurn(page, frame) {
+  await frame.waitForFunction(() => window.__dust2?.getStatus().player?.alive);
+  const {width,height} = page.viewportSize();
+  const y = Math.floor(height / 2);
+  const center = Math.floor(width / 2);
+  const move = x => page.mouse.move(x, y, {steps: 10});
+  const turn = async (x, seconds, minAngle=0) => {
+    await move(x);
+    return frame.evaluate(async ({seconds,minAngle}) => {
+      const yaw = () => window.__dust2.getStatus().cameraAim.yaw;
+      await new Promise(requestAnimationFrame);
+      const start = performance.now();
+      let last = yaw(), angle = 0, frames = 0;
+      do {
+        await new Promise(requestAnimationFrame);
+        const current = yaw(), delta = current-last;
+        angle += Math.atan2(Math.sin(delta), Math.cos(delta));
+        last = current;
+        frames++;
+        if (minAngle && Math.abs(angle) >= minAngle) break;
+      } while (performance.now()-start < seconds*1000);
+      return {angle, frames, elapsed: Math.round(performance.now()-start)};
+    }, {seconds,minAngle});
+  };
+  await move(center);
+  const right = await turn(width-8, 12, Math.PI*2+0.1);
+  const stop = await turn(center, 0.42);
+  const left = await turn(8, 2);
+  console.log('Edge turn', JSON.stringify({right, stop, left}));
+  assert.ok(Math.abs(right.angle) > Math.PI*2, 'Could not turn through a full circle');
+  assert.ok(Math.abs(stop.angle) < 0.02, 'Turning continued away from the edge');
+  assert.ok(Math.abs(left.angle) > 0.2 && left.angle * right.angle < 0, 'Left edge did not reverse turning');
+  await move(center);
 }
 
 async function play(mode, map, touch, fault = '') {
-  const context = await browser.newContext({
-    ...devices[touch ? 'iPhone 13' : 'Desktop Chrome'], deviceScaleFactor: 1,
+  const count = fault ? 1 : visits([mode, map]);
+  // WebKit's ephemeral context drops Cache entries on navigation even on
+  // an empty page. Give warm runs a fresh, disposable on-disk profile.
+  const profile = useWebKit && count > 1 ? await mkdtemp(join(tmp, 'profile-')) : null;
+  const options = {
+    ...devices[touch ? 'iPhone 13' : useWebKit ? 'Desktop Safari' : 'Desktop Chrome'], deviceScaleFactor: 1,
     viewport: touch ? {width: 844, height: 390} : {width: 1366, height: 768}, serviceWorkers: 'block',
-  });
-  const p = await context.newPage();
-  p.setDefaultTimeout(30000);
+  };
+  const context = profile ? await webkit.launchPersistentContext(profile, options) : await browser.newContext(options);
+  const page = context.pages()[0] ?? await context.newPage();
+  let p = page.mainFrame();
+  const cdp = !useWebKit && repeat > 1 && !fault ? await context.newCDPSession(page) : null;
+  page.setDefaultTimeout(30000);
   const tag = [mode, map, touch ? 'touch' : 'desktop'].join(' ');
   const failures = [], requests = [];
   const injected = fault === 'manifest' ? base + 'assets/' + rt.assetManifestName :
     fault === 'map' ? '/cdn/maps/' + map + '/compiled/physics.vidx' : '';
   let intercepted = 0, acknowledged = false;
-  if (fault === 'no-cache') {
-    await p.addInitScript(() => Object.defineProperty(window, 'caches', {
+  if (fault === 'fullscreen-denied' || fault === 'mouse-denied') {
+    await page.addInitScript(fault => {
+      window.permissionReads = 0;
+      const deny = () => {
+        window.permissionReads++;
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      };
+      if (fault === 'fullscreen-denied') {
+        Object.defineProperty(document, 'fullscreenEnabled', {get: deny});
+        Object.defineProperty(navigator, 'keyboard', {get: deny});
+      } else {
+        Object.defineProperty(document, 'pointerLockElement', {get: deny});
+      }
+    }, fault);
+  } else if (fault === 'no-cache') {
+    await page.addInitScript(() => Object.defineProperty(window, 'caches', {
       get() { throw new DOMException('The operation is insecure.', 'SecurityError'); },
     }));
   } else if (cacheFaults.includes(fault)) {
-    await p.addInitScript(fault => {
+    await page.addInitScript(fault => {
       const [kind, action] = fault.split('-');
       const proto = kind === 'open' ? CacheStorage.prototype : Cache.prototype;
       const method = { open: 'open', read: 'match', write: 'put' }[kind];
@@ -169,9 +254,19 @@ async function play(mode, map, touch, fault = '') {
       };
     }, fault);
   }
-  p.on('pageerror', err => failures.push(err.message));
-  p.on('response', res => {
-    const path = new URL(res.url()).pathname;
+  let policyNotices = 0;
+  page.on('pageerror', err => {
+    // On WebKit the inspector emits this exact host-level notice even for
+    // a plain read that returns false without raising a JS exception.
+    if (useWebKit && embedded && err.stack?.startsWith("Permission policy 'Fullscreen' check failed for document with origin '" + web + "'.")) {
+      policyNotices++;
+    } else failures.push(err.message);
+  });
+  page.on('crash', () => failures.push('Page crashed'));
+  page.on('response', res => {
+    const url = new URL(res.url());
+    if (url.protocol === 'blob:' || url.protocol === 'data:') return;
+    const path = url.pathname;
     if (path === injected && res.status() === 503) acknowledged = true;
     else if (res.status() >= 400) failures.push([path, res.status()]);
     requests.push(path);
@@ -184,8 +279,9 @@ async function play(mode, map, touch, fault = '') {
     }
     return route.continue();
   });
-  await p.addInitScript(gateway => {
-    const probe = window.toyQA = { joins: 0, frames: 0, welcome: 0 };
+  await page.addInitScript(gateway => {
+    const probe = window.toyQA = { joins: 0, frames: 0, welcome: 0, contextLosses: 0 };
+    document.addEventListener('webglcontextlost', () => { probe.contextLosses++; }, true);
     const Native = WebSocket;
     window.WebSocket = class extends Native {
       constructor(value, ...args) {
@@ -212,16 +308,41 @@ async function play(mode, map, touch, fault = '') {
     };
   }, new URL(origin).host);
   const act = selector => touch ? p.tap(selector) : p.click(selector);
+  async function enterBattle() {
+    await act('#resume-button');
+    // The HUD is already drawn under the entry menu. Wait for control to be
+    // handed over, or exercise the visible fallback when the browser denies lock.
+    await p.waitForFunction(() => {
+      const menu = document.getElementById('pause-menu');
+      return (menu.hidden && menu.dataset.entry !== 'first') ||
+        document.getElementById('resume-fallback-button')?.getClientRects().length > 0;
+    });
+    if (await p.isVisible('#resume-fallback-button')) {
+      assert.ok(!touch, 'A tap offered mouse controls');
+      await act('#resume-fallback-button');
+      await p.waitForSelector('body.drag-look-active', { state: 'attached' });
+      console.log('Mouse fallback', tag);
+    }
+    await p.waitForSelector('#pause-menu', { state: 'hidden' });
+    if (touch) await p.waitForSelector('#touch-controls:not([hidden]) .touch-fire');
+    await p.waitForSelector('#hud:visible');
+  }
   try {
-    await p.goto(web + base + 'index.html', { waitUntil: 'domcontentloaded' });
-    const repeat = !fault && warmRepeat([mode, map]);
-    for (let i = 0; i <= Number(repeat); i++) {
+    if (embedded) {
+      await page.goto(cdnOrigin + '/embed.html', {waitUntil: 'load'});
+      p = page.frame({name: 'game'});
+      assert.ok(p && p.parentFrame() === page.mainFrame(), 'Missing embedded game');
+    } else {
+      await page.goto(web + base + 'index.html', { waitUntil: 'domcontentloaded' });
+    }
+    for (let i = 0; i < count; i++) {
       requests.length = 0;
       await act('#openCustomModal');
       await act('[data-custom-mode=' + mode + ']');
       await act('#customMapGrid [data-map=' + map + ']');
       const password = String(Math.floor(100000 + Math.random() * 900000));
       await p.fill('#customRoomPassword', password);
+      const start = performance.now();
       await act('#customLaunchBtn');
       await p.waitForURL(u => u.pathname === base + 'play.html', { waitUntil: 'domcontentloaded' });
       const route = new URL(p.url());
@@ -250,14 +371,16 @@ async function play(mode, map, touch, fault = '') {
         const name = touch ? rt.assetManifestMobileName : rt.assetManifestName;
         assert.ok(requests.includes(base + 'assets/' + name), 'Expected ' + name);
       }
-      await act('#resume-button');
-      if (touch) await p.waitForSelector('#touch-controls:not([hidden]) .touch-fire');
-      await p.waitForSelector('#hud:visible');
+      await enterBattle();
+      const readyMs = Math.round(performance.now() - start);
+      if (fault === 'fullscreen-denied' || fault === 'mouse-denied') {
+        assert.ok(await p.evaluate(() => window.permissionReads > 0), 'Permission fault was not exercised');
+      }
       const downloaded = requests.filter(path => path.startsWith('/cdn/maps/' + map + '/') &&
         /\/(?:physics\.(?:vidx|f32)|map\.(?:p8b|mgp))$/.test(path));
       if (mode !== 'infection') assert.equal(downloaded.length > 0, !i && !rt.bundledMaps.includes(map),
         'Unexpected map source or cache behavior');
-      if (!i) {
+      if (!i || repeat > 1) {
         await p.evaluate(() => toyQA.socket.close(4101, 'test-drop'));
         await p.waitForFunction(() => toyQA.welcome === 2 && toyQA.frames >= 3);
         // Standard play assigns a new connection ID on seat restoration.
@@ -267,15 +390,30 @@ async function play(mode, map, touch, fault = '') {
         if (mode === 'infection') assert.equal(restored[1], seat[1]);
         else assert.ok(restored[3], 'Standard seat was not restored');
       }
-      if (await p.isVisible('#pause-menu[data-entry=first] #resume-button')) await act('#resume-button');
-      await p.waitForSelector('#pause-menu[data-entry=first]', { state: 'hidden' });
+      if (await p.isVisible('#pause-menu[data-entry=first] #resume-button')) await enterBattle();
+      await p.waitForSelector('#pause-menu', { state: 'hidden' });
+      if (embedded && !touch && !fault && !i && mode === 'deathmatch' && map === 'de_dust2')
+        await verifyEdgeTurn(page, p);
+      if (repeat > 1) await p.waitForFunction(() => toyQA.frames >= 15);
+      assert.equal(await p.evaluate(() => toyQA.contextLosses), 0, 'Lost WebGL context');
       if (!await p.isVisible('#leave-button')) {
         if (touch) await act('#touch-controls [data-action=menu]');
-        else await p.keyboard.press('Escape');
+        else {
+          const fullscreen = await p.evaluate(() => !!document.fullscreenElement);
+          await page.keyboard.press('Escape');
+          // WebKit can consume Esc itself, leaving fullscreen without sending
+          // a keydown to the page. Only repeat when that transition occurred.
+          if (fullscreen) {
+            await p.waitForFunction(() => !document.fullscreenElement || !document.getElementById('pause-menu').hidden);
+            if (await p.evaluate(() => !document.fullscreenElement && document.getElementById('pause-menu').hidden))
+              await page.keyboard.press('Escape');
+          }
+        }
       }
       await p.waitForSelector('#leave-button:visible', { timeout: 4000 });
       await act('#leave-button');
       await p.waitForURL(u => u.pathname === base + 'index.html', {waitUntil: 'domcontentloaded'});
+      if (embedded) assert.equal(page.url(), cdnOrigin + '/embed.html', 'Game navigated the host page');
       await p.waitForSelector('#openCustomModal');
       for (let n = 0; n < 50; n++) {
         const directory = await (await fetch(origin + '/perf/rooms.json')).json();
@@ -283,6 +421,9 @@ async function play(mode, map, touch, fault = '') {
         assert.ok(n < 49, 'A room survived a voluntary exit');
         await delay(100);
       }
+      if (cdp) await sampleLobby(cdp, tag, i + 1, readyMs);
+      if (policyNotices) console.log('Host fullscreen notices', tag, policyNotices);
+      assert.ok(policyNotices <= i + 1, 'Repeated fullscreen policy probes on a restricted page');
       assert.deepEqual(failures, []);
       console.log('PASS', tag, fault || (i ? 'warm' : 'cold + reconnect'), requests.length, 'responses',
         downloaded.length, 'external map payloads');
@@ -291,11 +432,14 @@ async function play(mode, map, touch, fault = '') {
     console.log(await p.evaluate(() => ({
       entry: document.querySelector('#pause-menu')?.dataset.entry,
       paused: !document.querySelector('#pause-menu')?.hidden,
-      locked: !!document.pointerLockElement, page: location.pathname, joins: window.toyQA.joins,
+      page: location.pathname, joins: window.toyQA?.joins,
     })).catch(() => null));
     console.error(tag, fault, failures.slice(0, 5), await p.evaluate(() =>
       document.querySelector('#loading-error-text')?.textContent || document.querySelector('#load-label')?.textContent
     ).catch(() => 'Page unavailable'));
     throw err;
-  } finally { await context.close(); }
+  } finally {
+    await context.close();
+    if (profile) await rm(profile, {recursive: true, force: true});
+  }
 }

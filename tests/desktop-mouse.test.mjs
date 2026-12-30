@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { UnlockedMouseLook, bindResumeInput, bindMatchInput, selectResumeDevice } from '../client/desktop-mouse.js';
+import { UnlockedMouseLook, bindResumeInput, bindMatchInput, selectResumeDevice,
+  getPointerLockElement, supportsElementPointerLock, exitDocumentPointerLock } from '../client/desktop-mouse.js';
+
+test('a blocked pointer owner never captures the mouse or stops opening the room menu', t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis,'document');
+  t.after(()=>{if(previous)Object.defineProperty(globalThis,'document',previous);else delete globalThis.document;});
+  let reads=0;
+  const deny=()=>{throw new DOMException('The operation is insecure.','SecurityError');};
+  const canvas={requestPointerLock(){}};
+  globalThis.document={get pointerLockElement(){reads++;return deny();},exitPointerLock:deny};
+  for(let frame=0;frame<100;frame++)assert.equal(getPointerLockElement(),null);
+  assert.equal(reads,1);
+  assert.equal(supportsElementPointerLock(canvas),false);
+  assert.doesNotThrow(exitDocumentPointerLock);
+  globalThis.document={pointerLockElement:canvas};
+  assert.equal(getPointerLockElement(),canvas);
+  assert.equal(supportsElementPointerLock(canvas),true);
+});
 
 test('resume preserves WebKit taps, real mouse clicks, pen and keyboard across successive gestures', () => {
   const button = new EventTarget(), seen = [];

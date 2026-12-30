@@ -52,6 +52,33 @@ function dispatch(target, type, props = {}) {
   return ev;
 }
 
+test('restricted embeds keep playing without repeated fullscreen and keyboard permission failures', async () => {
+  const env = createMockEnv();
+  let probes = 0;
+  const deny = () => { throw new DOMException('The operation is insecure.', 'SecurityError'); };
+  Object.defineProperty(env.doc, 'fullscreenEnabled', { get() { probes++; return deny(); } });
+  Object.defineProperty(env.doc, 'fullscreenElement', { get: deny });
+  Object.defineProperty(env.nav, 'keyboard', { get: deny });
+  const guard = new DesktopShortcutGuard(env);
+  assert.equal(guard.getState().fullscreenSupported, false);
+  assert.equal(guard.getState().keyboardLockSupported, false);
+  assert.equal((await guard.enterFullscreenLock()).reason, 'unsupported');
+  assert.equal((await guard.exitFullscreenLock()).fullscreen, false);
+  assert.equal(await guard.lockKeyboard(), false);
+  assert.equal(probes, 1);
+  guard.destroy();
+});
+
+test('fullscreen availability is checked again on a host fullscreen transition', () => {
+  const env = createMockEnv({fullscreenEnabled:false});
+  const guard = new DesktopShortcutGuard(env);
+  assert.equal(guard.isFullscreenSupported(), false);
+  env.doc.fullscreenEnabled = true;
+  env.doc.dispatchEvent(new Event('fullscreenchange'));
+  assert.equal(guard.isFullscreenSupported(), true);
+  guard.destroy();
+});
+
 test('DesktopShortcutGuard never installs beforeunload exit traps', () => {
   const env = createMockEnv();
   const guard = new DesktopShortcutGuard({ ...env, isMatchActive: () => true });

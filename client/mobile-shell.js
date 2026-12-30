@@ -1,7 +1,7 @@
 import {initOffline,installApp} from './offline.js';
 import './mobile-shell.css';
 
-import {isAndroidApp,isBiliToyApp,requestGameFullscreen} from '../shared/mobile-fullscreen.js';
+import {isAndroidApp,isBiliToyApp,requestGameFullscreen,fullscreenActive} from '../shared/mobile-fullscreen.js';
 
 export function mountMobileShell({settingsUI,storage,onStatus=()=>{},toyContainer=null}){
   const native=isAndroidApp(),inToy=Boolean(toyContainer?.isToy),prefs=storage.readJSON('dust2.fullscreen.v1');
@@ -43,5 +43,5 @@ export function mountMobileShell({settingsUI,storage,onStatus=()=>{},toyContaine
   };
   fullscreenBtn.onclick=()=>enter(true);
   installBtn.onclick=async()=>{try{const result=await installApp();status(result.outcome==='accepted'?'安装后请从桌面图标打开。':'打开浏览器菜单，选择「安装应用」或「添加到主屏幕」，再从桌面图标启动。');}catch{status('请从浏览器菜单选择安装应用，或下载安卓 APK。');}};
-  return {enter,status:()=>{const toyImmersive=Boolean(toyContainer?.getState?.()?.immersive);return {native,automatic,installed:!!offline.installed,toyImmersive,fullscreen:native||toyImmersive||!!document.fullscreenElement};}};
+  return {enter,status:()=>{const toyImmersive=Boolean(toyContainer?.getState?.()?.immersive);return {native,automatic,installed:!!offline.installed,toyImmersive,fullscreen:native||toyImmersive||fullscreenActive()};}};
 }

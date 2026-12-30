@@ -6,6 +6,13 @@ test('fullscreen request is synchronous within gesture, hides navigation and the
  assert.equal(requested,true);assert.equal(orientation,false);assert.equal((await promise).fullscreen,true);assert.equal(orientation,true);
 });
 test('rejected orientation lock preserves fullscreen success',async()=>{const doc={fullscreenElement:{}};assert.equal((await requestGameFullscreen({doc,nav:{},screenObject:{orientation:{lock(){throw Error('unsupported');}}},native:false})).fullscreen,true);});
+test('a synchronously denied Toy immersive request and blocked fullscreen getters are nonfatal',async()=>{
+ const deny=()=>{throw new DOMException('The operation is insecure.','SecurityError');};
+ const doc={get fullscreenElement(){return deny();},documentElement:{get requestFullscreen(){return deny();}}};
+ const nav={userAgent:'Mozilla/5.0 BiliApp/82000100'};
+ const res=await requestGameFullscreen({doc,nav,win:{},screenObject:{},native:false,requestToyImmersive:deny});
+ assert.deepEqual(res,{fullscreen:false,reason:'denied'});
+});
 test('unsupported, denied and missing-gesture paths fail without crashing the game',async()=>{
  assert.equal((await requestGameFullscreen({doc:{documentElement:{}},nav:{},screenObject:{},native:false})).reason,'unsupported');
  const doc={documentElement:{requestFullscreen(){throw Error('denied');}}};assert.equal((await requestGameFullscreen({doc,nav:{userActivation:{isActive:false}},screenObject:{},native:false})).reason,'gesture');assert.equal((await requestGameFullscreen({doc,nav:{},screenObject:{},native:false})).reason,'denied');

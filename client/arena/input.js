@@ -228,12 +228,7 @@ export function controls({
       angles.pitch = Math.max(-1.48, Math.min(1.48, angles.pitch + d.pitch));
     },
     onRoom: () => pause(true),
-    onFullscreen: () => {
-      const p = document.fullscreenElement
-        ? document.exitFullscreen?.()
-        : document.documentElement.requestFullscreen?.();
-      p?.catch(() => {});
-    },
+    onFullscreen: () => guard.isFullscreen() ? guard.exitFullscreenLock() : guard.requestFullscreenOnly(),
   });
   const guard = new DesktopShortcutGuard({
     storage: preferences,
@@ -592,7 +587,7 @@ export function controls({
     motion(dt, alive, aim) {
       if (!touch.enabled) {
         if (live() && alive && fallback && !locked()) {
-          if (unlocked.missedExit(performance.now()) && !document.fullscreenElement && unlocked.settleSuspectExit()) {
+          if (unlocked.missedExit(performance.now()) && !guard.isFullscreen() && unlocked.settleSuspectExit()) {
             // Keep edge turning: the cursor may still be resting inside the edge band.
             keys.cancelMouseButtons();
             send();

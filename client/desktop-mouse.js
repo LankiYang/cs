@@ -127,11 +127,19 @@ export function mountMouseRecovery(onResume) {
   return { button, outside };
 }
 
+// Do not request pointer capture if this document cannot observe the owner.
+// This function is also called on every input frame.
+let deniedOwnerDocument;
 export function getPointerLockElement(){
-  return document.pointerLockElement||document.webkitPointerLockElement||document.mozPointerLockElement||null;
+  const doc=globalThis.document;
+  if(!doc||deniedOwnerDocument===doc)return null;
+  try{return doc.pointerLockElement||doc.webkitPointerLockElement||doc.mozPointerLockElement||null;}
+  catch{deniedOwnerDocument=doc;return null;}
 }
 export function supportsElementPointerLock(el){
-  return Boolean(el&&(typeof el.requestPointerLock==='function'||typeof el.webkitRequestPointerLock==='function'||typeof el.mozRequestPointerLock==='function'));
+  if(deniedOwnerDocument&&deniedOwnerDocument===globalThis.document)return false;
+  try{return Boolean(el&&(typeof el.requestPointerLock==='function'||typeof el.webkitRequestPointerLock==='function'||typeof el.mozRequestPointerLock==='function'));}
+  catch{return false;}
 }
 export function requestElementPointerLock(el,options){
   if(typeof el?.requestPointerLock==='function'){
@@ -142,7 +150,8 @@ export function requestElementPointerLock(el,options){
   throw new Error('PointerLockUnsupported');
 }
 export function exitDocumentPointerLock(){
-  (document.exitPointerLock||document.webkitExitPointerLock||document.mozExitPointerLock)?.call(document);
+  try{(document.exitPointerLock||document.webkitExitPointerLock||document.mozExitPointerLock)?.call(document);}
+  catch{/* Some embedded documents reject even a release with no active lock. */}
 }
 
 // Reuse the caller's angles so high-frequency pointer events don't allocate.

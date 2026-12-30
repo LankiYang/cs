@@ -1,3 +1,5 @@
+import { fullscreenActive } from '../shared/mobile-fullscreen.js';
+
 const STORAGE_KEY = 'dust2.desktop-guard.v1';
 
 // Keys locked via W3C Keyboard Lock API while in desktop fullscreen.
@@ -72,12 +74,14 @@ export class DesktopShortcutGuard {
     this.keyboardLocked = false;
     this.escapeLocked = false;
     this.keyboardLockDenied = false;
+    this.fullscreenBlocked = false;
     this.lastCtrlHintAt = 0;
     this.ctrlHintShownForMatch = false;
     this.listeners = new Set();
     this.autoFullscreen = this._loadAutoFullscreen();
 
     this._onFullscreenChange = () => {
+      this.fullscreenBlocked = false;
       if (this.isFullscreen()) {
         if (!this.isTouchDevice()) void this.lockKeyboard();
       } else {
@@ -140,16 +144,25 @@ export class DesktopShortcutGuard {
   }
 
   isFullscreenSupported() {
-    const el = this.doc?.documentElement;
-    return Boolean(el && typeof el.requestFullscreen === 'function' && this.doc?.fullscreenEnabled !== false);
+    // In a restricted frame even *reading* fullscreenEnabled can throw or
+    // emit a WebKit policy warning. Do not probe again on every UI refresh.
+    if (this.fullscreenBlocked) return false;
+    try {
+      if (typeof this.doc?.documentElement?.requestFullscreen !== 'function') return false;
+      this.fullscreenBlocked = this.doc.fullscreenEnabled === false;
+    } catch {
+      this.fullscreenBlocked = true;
+    }
+    return !this.fullscreenBlocked;
   }
 
   isKeyboardLockSupported() {
-    return Boolean(!this.keyboardLockDenied && this.nav?.keyboard && typeof this.nav.keyboard.lock === 'function');
+    try { return !this.keyboardLockDenied && typeof this.nav?.keyboard?.lock === 'function'; }
+    catch { return false; }
   }
 
   isFullscreen() {
-    return Boolean(this.doc?.fullscreenElement);
+    return fullscreenActive(this.doc);
   }
 
   getState() {
@@ -176,21 +189,26 @@ export class DesktopShortcutGuard {
   }
 
   async lockKeyboard() {
-    if (!this.isFullscreen() || !this.nav?.keyboard || typeof this.nav.keyboard.lock !== 'function') {
+    let keyboard;
+    try {
+      const candidate = this.isFullscreen() && this.nav?.keyboard;
+      if (typeof candidate?.lock === 'function') keyboard = candidate;
+    } catch {}
+    if (!keyboard) {
       this.keyboardLocked = false;
       this.escapeLocked = false;
       this._notify();
       return false;
     }
     try {
-      await this.nav.keyboard.lock([...LOCKED_GAME_KEYS]);
+      await keyboard.lock([...LOCKED_GAME_KEYS]);
       this.keyboardLocked = true;
       this.escapeLocked = true;
       this.keyboardLockDenied = false;
     } catch {
       // Fallback: if a browser rejects locking 'Escape' specifically, still lock Ctrl+W/Tab.
       try {
-        await this.nav.keyboard.lock([...FALLBACK_LOCKED_KEYS]);
+        await keyboard.lock([...FALLBACK_LOCKED_KEYS]);
         this.keyboardLocked = true;
         this.escapeLocked = false;
         this.keyboardLockDenied = false;
@@ -205,11 +223,7 @@ export class DesktopShortcutGuard {
   }
 
   unlockKeyboard() {
-    if (this.keyboardLocked || this.nav?.keyboard?.unlock) {
-      try {
-        this.nav?.keyboard?.unlock?.();
-      } catch {}
-    }
+    try { this.nav?.keyboard?.unlock?.(); } catch {}
     this.keyboardLocked = false;
     this.escapeLocked = false;
   }
@@ -245,11 +259,7 @@ export class DesktopShortcutGuard {
 
   async exitFullscreenLock() {
     this.unlockKeyboard();
-    if (this.isFullscreen() && typeof this.doc?.exitFullscreen === 'function') {
-      try {
-        await this.doc.exitFullscreen();
-      } catch {}
-    }
+    try { if (this.isFullscreen()) await this.doc.exitFullscreen?.(); } catch {}
     this._notify();
     return this.getState();
   }

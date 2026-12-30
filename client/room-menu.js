@@ -1,4 +1,5 @@
 import './room-menu.css';
+import {exitDocumentPointerLock} from './desktop-mouse.js';
 import {PERFORMANCE_MAPS} from '../shared/performance-map-pool.js';
 
 export class RoomMenu {
@@ -21,7 +22,7 @@ export class RoomMenu {
       send({type:b.dataset.action,team:b.dataset.team,seat:Number(b.dataset.seat),...(b.dataset.action==='setSeatBot'?{enabled:b.dataset.enabled==='true'}:{})});
     });
   }
-  open(){this.element.hidden=false;(document.exitPointerLock||document.webkitExitPointerLock||document.mozExitPointerLock)?.call(document);this.element.querySelector('.room-close').focus();}
+  open(){this.element.hidden=false;exitDocumentPointerLock();this.element.querySelector('.room-close').focus();}
   close(resume=false){this.element.hidden=true;this.onClose?.(resume);}
   update(snapshot,myId){
     this.snapshot=snapshot;this.myId=myId;if(!snapshot?.seats)return;
