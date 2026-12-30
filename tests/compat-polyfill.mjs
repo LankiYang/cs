@@ -105,7 +105,7 @@ test('vite build target and built JS bundles avoid ES2022 static blocks and Safa
   assert.match(viteConfigSrc, /safari14|ios14/, 'vite.config.js should include Safari/iOS 14 compatibility target');
 
   const checkFiles = [];
-  const distAssetsDir = path.join(ROOT, 'dist', 'assets');
+  const distAssetsDir = path.join(process.env.PERF_GAME_DIST || path.join(ROOT, 'dist'), 'assets');
   if (fs.existsSync(distAssetsDir)) {
     for (const name of fs.readdirSync(distAssetsDir)) {
       if (name.endsWith('.js')) checkFiles.push(path.join(distAssetsDir, name));

@@ -12,12 +12,16 @@ const { values } = parseArgs({ options: {
   root: { type: 'string', default: fileURLToPath(new URL('../', import.meta.url)) },
   output: { type: 'string' }, rooms: { type: 'string', default: '4' },
   trials: { type: 'string', default: '3' },
+  seconds: { type: 'string', default: '5' }, kind: { type: 'string' },
   diagnose: { type: 'boolean' },
 } });
 const root = resolve(values.root);
-const rooms = Number(values.rooms), trials = Number(values.trials);
+const rooms = Number(values.rooms), trials = Number(values.trials), seconds = Number(values.seconds);
+const kinds = ['packed', 'change', 'moving', 'breach'];
 assert.ok(Number.isInteger(rooms) && rooms >= 1 && rooms <= 32);
 assert.ok(Number.isInteger(trials) && trials >= 0 && trials <= 100);
+assert.ok(Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600, '--seconds must be 1–3600');
+assert.ok(values.kind === undefined || kinds.includes(values.kind), '--kind must be one of ' + kinds.join(', '));
 const load = name => import(pathToFileURL(resolve(root, name + '.js')));
 const { PveMatch } = await load('server/pve/match');
 const { pyramid } = await load('server/pve/pyramid');
@@ -113,26 +117,26 @@ function record(name, spec) {
 
 // Measure the sum of all rooms on one worker, including simultaneous changes.
 // Bootstrap and fixture construction are excluded. The layout changes and
-// moving object use the same authoritative APIs as in a match.
-function measure(kind, samples) {
-  // Count only dynamic fields (including breach plans). Keep the shared
-  // navigation graph untouched, including when testing an older checkout.
-  let trees = 0;
-  const graph = samples ? { ...nav, field(...args) { trees++; return nav.field(...args); } } : nav;
-  const matches = list(rooms, () => {
+// moving object use the same authoritative APIs as in a match. --seconds
+// controls simulated time per trial, independent of wall time and warmup.
+async function measure(kind, duration = 5, diagnostics) {
+  function makeRoom() {
     const data = prepare(kind === 'moving' ? { start: merge, player: [-4, -15] } :
-      kind === 'breach' ? cases.breach : cases.packed, graph);
+      kind === 'breach' ? cases.breach : cases.packed, diagnostics?.graph ?? nav);
     if (kind === 'moving') assert.ok(data.m.setEntityView('1', { form: 'crate' }));
     return data;
-  });
-  const times = [];
-  for (let f = 0; f < tickRate * 5; f++) {
-    const roomMs = samples && [];
-    const before = samples && cpuUsage();
+  }
+  const matches = list(rooms, makeRoom);
+  const rebuild = { rooms: 0, ms: 0, maxMs: 0, firstAfterFrame: null };
+  const times = new Float64Array(tickRate * duration), slowFrames = [];
+  let maxIndex = 0, overBudget = 0;
+  for (let i = 0; i < times.length; i++) {
+    const roomMs = diagnostics && [];
+    const before = diagnostics && cpuUsage();
     const start = performance.now();
     let previous = start;
     for (const data of matches) {
-      const { m, guard } = data;
+      const { m, guard } = data, f = m.frames;
       if (kind === 'moving') {
         assert.ok(m.input('1', { seq: f, round: m.round, life: guard.state.life,
           yaw: 0, pitch: 0, right: f % 60 < 30 ? 0.5 : -0.5 }));
@@ -147,62 +151,109 @@ function measure(kind, samples) {
         }
       }
       m.step();
-      assert.ok(!m.state.winner);
-      if (samples) {
+      if (diagnostics) {
         const now = performance.now();
         roomMs.push(now - previous);
         previous = now;
       }
     }
     const end = performance.now();
-    if (samples) {
-      const { user, system } = cpuUsage(before);
-      samples.push({ start, end, roomMs, cpuMs: (user + system) / 1000, trees });
-      trees = 0;
+    const ms = end - start;
+    times[i] = ms;
+    const frame = i + 1;
+    const details = diagnostics?.sample(frame, start, end, roomMs, before);
+    if (ms > times[maxIndex]) maxIndex = i;
+    if (ms > 1000 / tickRate) {
+      overBudget++;
+      slowFrames.push(details ?? { frame, ms });
+      slowFrames.sort((a, b) => b.ms - a.ms);
+      if (slowFrames.length > 8) slowFrames.pop();
     }
-    times.push(end - start);
+    if (diagnostics && (frame % (tickRate * 5) === 0 || frame === times.length)) await diagnostics.flush();
+    // A finished match has a no-op step. Replace only finished rooms, outside
+    // the timed section, and restart each room's input sequence with its clock.
+    if (matches.some(({ m }) => m.state.winner)) {
+      assert.ok(duration > 5, 'Match ended during the original five-second fixture');
+      if (frame === times.length) break;
+      const begin = performance.now();
+      for (let r = 0; r < rooms; r++) {
+        if (!matches[r].m.state.winner) continue;
+        matches[r] = makeRoom();
+        rebuild.rooms++;
+      }
+      const elapsed = performance.now() - begin;
+      rebuild.ms += elapsed;
+      rebuild.maxMs = Math.max(rebuild.maxMs, elapsed);
+      rebuild.firstAfterFrame ??= frame;
+    }
   }
   // Frame 1 is the first match step (input seq 0). Preserve the indices
   // before sorting, even when no frame exceeded the 30 Hz budget.
   const first = times[0];
-  const maxFrame = times.indexOf(Math.max(...times)) + 1;
-  const slow = [];
-  times.forEach((ms, i) => {
-    if (ms > 1000 / tickRate) slow.push({ frame: i + 1, ms });
-  });
-  slow.sort((a, b) => b.ms - a.ms);
-  times.sort((a, b) => a - b);
+  times.sort();
   return { kind, ticks: times.length, first, mean: times.reduce((a, b) => a + b) / times.length,
     p95: times[Math.ceil(times.length * 0.95) - 1], p99: times[Math.ceil(times.length * 0.99) - 1],
-    max: times.at(-1), maxFrame, overBudget: slow.length, slowFrames: slow.slice(0, 8) };
+    max: times.at(-1), maxFrame: maxIndex + 1, overBudget, slowFrames,
+    rebuild: duration > 5 ? rebuild : undefined };
 }
 
 // Older supported Node versions only expose process-wide CPU usage.
 const cpuUsage = process.threadCpuUsage ?? process.cpuUsage;
 async function diagnose(kind) {
   const samples = [], gc = [];
+  const totals = { cpuSource: process.threadCpuUsage ? 'thread' : 'process',
+    cpuMs: 0, gcMs: 0, trees: 0, fieldMs: 0, roomMs: list(rooms, () => 0), windows: [] };
   const observer = new PerformanceObserver(list => gc.push(...list.getEntries()));
-  observer.observe({ entryTypes: ['gc'] });
-  try {
-    const result = measure(kind, samples);
+  // Time dynamic field construction and lazy expansion, including breach plans.
+  // Leave the static graph untouched, including when testing an older checkout.
+  let trees = 0, fieldMs = 0;
+  const graph = { ...nav, field(...args) {
+    const start = performance.now(), tree = nav.field(...args);
+    fieldMs += performance.now() - start;
+    trees++;
+    const { expand } = tree;
+    if (expand) tree.expand = (...starts) => {
+      const before = performance.now();
+      const result = expand.apply(tree, starts);
+      fieldMs += performance.now() - before;
+      return result;
+    };
+    return tree;
+  } };
+  function sample(frame, start, end, roomMs, before) {
+    const { user, system } = cpuUsage(before);
+    const details = { frame, ms: end - start, roomMs, cpuMs: (user + system) / 1000, trees, fieldMs, gcMs: 0 };
+    samples.push({ start, end, details });
+    trees = fieldMs = 0;
+    return details;
+  }
+  const metrics = ['cpuMs', 'gcMs', 'trees', 'fieldMs'];
+  async function flush() {
     // GC notifications are asynchronous. Drain outside the timed loop and
     // attribute only the part of each event overlapping a measured frame.
     await setImmediate();
     gc.push(...observer.takeRecords());
-    const frames = samples.map(({ start, end, ...details }, i) => {
-      let gcMs = 0;
+    const window = { frame: samples.at(-1).details.frame, cpuMs: 0, gcMs: 0, trees: 0, fieldMs: 0,
+      max: 0, memory: process.memoryUsage() };
+    for (const { start, end, details } of samples) {
       for (const { startTime, duration } of gc) {
-        gcMs += Math.max(0, Math.min(end, startTime + duration) - Math.max(start, startTime));
+        details.gcMs += Math.max(0, Math.min(end, startTime + duration) - Math.max(start, startTime));
       }
-      return { frame: i + 1, ms: end - start, ...details, gcMs };
-    });
-    const sum = get => frames.reduce((total, frame) => total + get(frame), 0);
-    result.diagnostics = {
-      cpuSource: process.threadCpuUsage ? 'thread' : 'process',
-      cpuMs: sum(f => f.cpuMs), gcMs: sum(f => f.gcMs), trees: sum(f => f.trees),
-      roomMs: list(rooms, i => sum(f => f.roomMs[i])), peak: frames[result.maxFrame - 1],
-    };
-    result.slowFrames = result.slowFrames.map(({ frame }) => frames[frame - 1]);
+      for (const key of metrics) window[key] += details[key];
+      for (let r = 0; r < rooms; r++) totals.roomMs[r] += details.roomMs[r];
+      window.max = Math.max(window.max, details.ms);
+      if (!totals.peak || details.ms > totals.peak.ms) totals.peak = details;
+    }
+    for (const key of metrics) totals[key] += window[key];
+    totals.windows.push(window);
+    // Keep only one window of frame data so the probe itself doesn't grow
+    // proportionally to the number of ticks × rooms in a long run.
+    samples.length = gc.length = 0;
+  }
+  observer.observe({ entryTypes: ['gc'] });
+  try {
+    const result = await measure(kind, seconds, { graph, sample, flush });
+    result.diagnostics = totals;
     return result;
   } finally {
     observer.disconnect();
@@ -211,11 +262,11 @@ async function diagnose(kind) {
 const routes = Object.entries(cases).map(([name, spec]) => record(name, spec));
 const stats = [];
 if (trials) {
-  const kinds = ['packed', 'change', 'moving', 'breach'];
-  for (const k of kinds) measure(k);
+  const selected = values.kind ? [values.kind] : kinds;
+  for (const k of selected) await measure(k);
   for (let i = 0; i < trials; i++) {
-    for (const k of kinds) stats.push(values.diagnose ? await diagnose(k) : measure(k));
-    kinds.push(kinds.shift());
+    for (const k of selected) stats.push(values.diagnose ? await diagnose(k) : await measure(k, seconds));
+    selected.push(selected.shift());
   }
 }
 const data = JSON.stringify({

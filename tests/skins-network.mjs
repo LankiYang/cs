@@ -46,9 +46,13 @@ const waitPlayer = (peer, id, predicate, after = 0) => peer.waitFor(message => m
 
 async function equip(peer, weapon, skin, extra = {}) {
   await delay(Math.max(0, peer.lastEquip + 280 - Date.now()));
-  const after = peer.mark(); peer.lastEquip = Date.now();
+  const after = peer.mark();
   peer.send({ type: 'equipSkin', weapon, skin, ...extra });
-  return peer.waitFor(message => message.type === 'skinEquipped' || message.type === 'error', after);
+  const response = await peer.waitFor(message => message.type === 'skinEquipped' || message.type === 'error', after);
+  // Pace normal requests from the reply. A delayed write can otherwise put
+  // two messages inside the server's rate limit despite a 280 ms client gap.
+  peer.lastEquip = Date.now();
+  return response;
 }
 
 function clearLane() {
@@ -148,11 +152,12 @@ test('skin loadouts remain cosmetic across real WebSocket joins, equips and resp
 
   await t.test('rate-limited rapid equips do not mutate the acknowledged server selection', async () => {
     await delay(Math.max(0, owner.lastEquip + 280 - Date.now()));
-    const mark = owner.mark(); owner.lastEquip = Date.now();
+    const mark = owner.mark();
     owner.send({ type: 'equipSkin', weapon: 'ak47', skin: 'ak47-fire-serpent' });
     owner.send({ type: 'equipSkin', weapon: 'ak47', skin: 'ak47-vulcan' });
     const ack = await owner.waitFor(m => m.type === 'skinEquipped', mark);
     const error = await owner.waitFor(m => m.type === 'error', mark);
+    owner.lastEquip = Date.now();
     assert.equal(ack.skin, 'ak47-fire-serpent'); assert.equal(error.code, 'SKIN_RATE');
     assert.equal(player.skins.ak47, 'ak47-fire-serpent');
     await waitPlayer(observer, id, p => p.skinId === 'ak47-fire-serpent', observer.mark());
