@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import dgram from 'node:dgram';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -338,10 +340,18 @@ test('createGameSocket tries dynamic preferred wsFallbackUrls first and fails ov
 
 test('WebRTC UDP DataChannel end-to-end join, delta snapshots, and multi-shard routing', { skip: !installed || !ndc, timeout: 90000 }, async (t) => {
   const udpPort = await pickFreeUdpPort();
-  const gateway = spawn(process.execPath, ['server/performance-maps.js'], {
+  const host = '127.0.0.1';
+  const dir = await mkdtemp(path.join(tmpdir(), 'rtc-shards-'));
+  // Use the same native UDP mux binding as the browser QA. Merely setting
+  // the SDP address still lets ICE gather candidates on unrelated adapters.
+  const gateway = spawn(process.execPath, ['--expose-gc', 'scripts/qa-fps-rtc.mjs', '--gateway'], {
     cwd: repo,
     env: {
-      ...process.env,
+      PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TEMP: dir, TMP: dir,
+      PERF_HOST: host, PERF_RTC_LOCAL_IP: host, PERF_RTC_PUBLIC_IP: host,
+      PERF_TOY_IDENTITY_MODE: 'off', PERF_TELEMETRY_DIR: path.join(dir, 'telemetry'),
+      PERF_REPORT_FILE: path.join(dir, 'reports.json'), PERF_MAIL_CONFIG: path.join(dir, 'mail.json'),
+      PERF_AC_BAN_FILE: path.join(dir, 'bans.json'), PERF_GAME_DIST: process.env.PERF_GAME_DIST,
       PORT: '0',
       PERF_MAP_ROOT: packs,
       PERF_MAX_WORKERS: '4',
@@ -360,8 +370,10 @@ test('WebRTC UDP DataChannel end-to-end join, delta snapshots, and multi-shard r
       try { pc.close(); } catch {}
     }
     if (gateway.connected) gateway.disconnect();
-    await exited;
+    const status = await exited;
     try { ndc?.cleanup?.(); } catch {}
+    await rm(dir, { recursive: true, force: true });
+    assert.deepEqual(status, [0, null], 'local gateway exited abnormally');
   });
 
   let log = '', origin;
@@ -386,7 +398,7 @@ test('WebRTC UDP DataChannel end-to-end join, delta snapshots, and multi-shard r
   const config = await configRes.json();
 
   async function openRtcClient({ dual = false } = {}) {
-    const pc = new ndc.PeerConnection('test-rtc-client-' + peers.size, { iceServers: [] });
+    const pc = new ndc.PeerConnection('test-rtc-client-' + peers.size, { iceServers: [], bindAddress: host });
     peers.add(pc);
     let localSdp = null;
     let gatherDone = false;
@@ -425,6 +437,11 @@ test('WebRTC UDP DataChannel end-to-end join, delta snapshots, and multi-shard r
     assert.equal(answer.type, 'answer');
     assert.ok(!answer.sdp.includes('\r\n\r\n'), 'answer SDP must not contain blank lines (strict Chrome RFC 4566 parser)');
     assert.ok(answer.sdp.includes(String(udpPort)), 'answer SDP should advertise server UDP mux port');
+    for (const sdp of [offerSdp, answer.sdp]) {
+      const endpoints = sdp.split(/\r?\n/).filter(line => line.startsWith('a=candidate:'));
+      assert.ok(endpoints.length > 0, 'missing local ICE candidate');
+      for (const line of endpoints) assert.equal(line.split(' ')[4], host, 'unexpected ICE interface');
+    }
     pc.setRemoteDescription(answer.sdp, 'answer');
     await dcOpen;
 

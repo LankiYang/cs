@@ -1,5 +1,5 @@
 // Real Toy ZIP and real local rooms. Only endpoint values are replaced in memory.
-// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only]
+// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -20,6 +20,15 @@ const faults = process.argv.includes('--faults');
 const useWebKit = process.argv.includes('--webkit');
 const embedded = process.argv.includes('--embed');
 const logicOnly = process.argv.includes('--logic-only');
+const rotate = process.argv.includes('--rotate');
+// Viewport width, height and CSS safe insets in top/right/bottom/left order.
+// These cases exercise layout only. The host SDK and hardware are not simulated.
+const screens = [
+  { device: 'iPhone SE', dpr: 2, wide: [667,375,0,0,0,0], tall: [375,667,20,0,0,0] },
+  { device: 'iPhone 13', dpr: 3, wide: [844,390,0,47,21,47], tall: [390,844,47,0,34,0] },
+  { device: 'Pixel 7', dpr: 2, wide: [915,412,0,0,16,34], tall: [412,915,28,0,16,0] },
+  { device: 'iPad (gen 7)', dpr: 2, wide: [1024,768,24,0,20,0], tall: [768,1024,24,0,20,0] },
+];
 const repeat = Number(process.argv.find(arg => arg.startsWith('--repeat='))?.slice(9) ?? 1);
 assert.ok(Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 20, '--repeat requires 1 to 20 sessions');
 const cacheFaults = ['read-denied', 'open-stalled', 'read-stalled', 'write-stalled', 'write-denied'];
@@ -135,7 +144,11 @@ try {
   });
   console.log('Browser', browser.browserType().name(), browser.version());
   for (const [mode, map] of modes) {
-    for (const touch of [false, true]) await play(mode, map, touch);
+    if (rotate) {
+      for (const screen of screens) await play(mode, map, true, '', screen);
+    } else {
+      for (const touch of [false, true]) await play(mode, map, touch);
+    }
   }
   if (faults) {
     await play('deathmatch', 'de_dust2', false, 'manifest');
@@ -144,8 +157,9 @@ try {
     for (const fault of cacheFaults) await play('deathmatch', 'de_dust2', true, fault);
     for (const args of controlFaults) await play(...args);
   }
-  console.log('PASS', modes.length * 2, 'cold sessions and',
-    2 * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
+  const variants = rotate ? screens.length : 2;
+  console.log('PASS', modes.length * variants, 'cold sessions and',
+    variants * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
     faults ? 5 + cacheFaults.length + controlFaults.length : 0, 'fault cases');
 } finally {
   try { await browser?.close(); }
@@ -162,6 +176,7 @@ try {
 }
 
 function visits([mode, map]) {
+  if (rotate) return repeat;
   return Math.max(repeat, mode === 'defuse' && !rt.bundledMaps.includes(map) ? 2 : 1);
 }
 
@@ -211,7 +226,49 @@ async function verifyEdgeTurn(page, frame) {
   await move(center);
 }
 
-async function play(mode, map, touch, fault = '') {
+async function applyInsets(frame, dims) {
+  await frame.evaluate(([, , ...insets]) => {
+    const root = document.documentElement;
+    for (const [i, dir] of ['top', 'right', 'bottom', 'left'].entries())
+      root.style.setProperty('--toy-safe-' + dir, insets[i] + 'px', 'important');
+    document.body.classList.add('toy-host');
+    window.dispatchEvent(new Event('resize'));
+  }, dims);
+}
+
+async function verifyRotations(page, frame, screen, mode, map) {
+  for (const orientation of ['wide', 'tall', 'wide']) {
+    const dims = screen[orientation];
+    await page.setViewportSize({ width: dims[0], height: dims[1] });
+    await applyInsets(frame, dims);
+    await frame.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, dims);
+    await frame.waitForSelector('#touch-controls:not([hidden]) .touch-fire');
+    // Allow the resize handler and the layout transition to settle.
+    await delay(560);
+    const result = await frame.evaluate(([width, height, top, right, bottom, left]) => {
+      const shown = [], blocked = [];
+      let enabled = 0;
+      for (const el of document.querySelectorAll('#touch-controls [data-layout-id]')) {
+        const box = el.getBoundingClientRect();
+        if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') continue;
+        shown.push(el.dataset.layoutId);
+        if (el.disabled) continue;
+        enabled++;
+        const x = box.x + box.width/2, y = box.y + box.height/2;
+        if (x < left || x >= width-right || y < top || y >= height-bottom ||
+            !el.contains(document.elementFromPoint(x, y))) blocked.push(el.dataset.layoutId);
+      }
+      const missing = ['fire', 'move', 'jump', 'menu'].filter(name => !shown.includes(name));
+      return { missing, blocked, shown: shown.length, enabled };
+    }, dims);
+    const stats = { device: screen.device, dpr: screen.dpr, mode, map, orientation, dims, ...result };
+    console.log('MOBILE', JSON.stringify(stats));
+    assert.deepEqual(result.missing, [], 'Missing essential control');
+    assert.deepEqual(result.blocked, [], 'Control center outside safe area or covered');
+  }
+}
+
+async function play(mode, map, touch, fault = '', screen = null) {
   const count = fault ? 1 : visits([mode, map]);
   // WebKit's ephemeral context drops Cache entries on navigation even on
   // an empty page. Give warm runs a fresh, disposable on-disk profile.
@@ -220,6 +277,11 @@ async function play(mode, map, touch, fault = '') {
     ...devices[touch ? 'iPhone 13' : useWebKit ? 'Desktop Safari' : 'Desktop Chrome'], deviceScaleFactor: 1,
     viewport: touch ? {width: 844, height: 390} : {width: 1366, height: 768}, serviceWorkers: 'block',
   };
+  if (screen) {
+    assert.ok(devices[screen.device], 'Unknown emulation device ' + screen.device);
+    Object.assign(options, devices[screen.device], { deviceScaleFactor: screen.dpr,
+      viewport: { width: screen.wide[0], height: screen.wide[1] } });
+  }
   const context = profile ? await webkit.launchPersistentContext(profile, options) : await browser.newContext(options);
   const page = context.pages()[0] ?? await context.newPage();
   let p = page.mainFrame();
@@ -344,6 +406,7 @@ async function play(mode, map, touch, fault = '') {
     }
     for (let i = 0; i < count; i++) {
       requests.length = 0;
+      if (screen) await applyInsets(p, screen.wide);
       await act('#openCustomModal');
       await act('[data-custom-mode=' + mode + ']');
       await act('#customMapGrid [data-map=' + map + ']');
@@ -378,6 +441,7 @@ async function play(mode, map, touch, fault = '') {
         const name = touch ? rt.assetManifestMobileName : rt.assetManifestName;
         assert.ok(requests.includes(base + 'assets/' + name), 'Expected ' + name);
       }
+      if (screen) await applyInsets(p, screen.wide);
       await enterBattle();
       const readyMs = Math.round(performance.now() - start);
       if (fault === 'fullscreen-denied' || fault === 'mouse-denied') {
@@ -399,6 +463,7 @@ async function play(mode, map, touch, fault = '') {
       }
       if (await p.isVisible('#pause-menu[data-entry=first] #resume-button')) await enterBattle();
       await p.waitForSelector('#pause-menu', { state: 'hidden' });
+      if (screen) await verifyRotations(page, p, screen, mode, map);
       if (embedded && !touch && (!fault || fault === 'mouse-denied') && !i && mode === 'deathmatch' && map === 'de_dust2')
         await verifyEdgeTurn(page, p);
       if (fault === 'mouse-denied')
