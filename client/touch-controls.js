@@ -1,4 +1,5 @@
 import {bindTouchActions} from './touch-actions.js';
+import {getPointerLockElement} from './desktop-mouse.js';
 import {mountTouchLayout} from './touch-layout-editor.js';
 import {TouchInput,normalizeTouch,touchLookDelta,touchModeEnabled,touchActionKind} from '../shared/touch-input.js';
 import {deviceTypeToTouchMode,getStoredDeviceType,setStoredDeviceType,subscribeDeviceType} from './device-profile.js';
@@ -118,7 +119,7 @@ export class TouchControls {
    this.element.hidden=true;
    return;
   }
-  const pointerLockedNow=Boolean(typeof document!=='undefined'&&(document.pointerLockElement||document.webkitPointerLockElement||document.mozPointerLockElement));
+  const pointerLockedNow=Boolean(getPointerLockElement());
   // Never let a transient `(pointer: coarse)` media query flicker steal an active desktop pointer lock in auto mode.
   const enabled=(this.settings.mode==='auto'&&pointerLockedNow&&!this.touchObserved)
    ? false

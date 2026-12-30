@@ -19,6 +19,7 @@ const all = process.argv.includes('--all');
 const faults = process.argv.includes('--faults');
 const useWebKit = process.argv.includes('--webkit');
 const embedded = process.argv.includes('--embed');
+const logicOnly = process.argv.includes('--logic-only');
 const repeat = Number(process.argv.find(arg => arg.startsWith('--repeat='))?.slice(9) ?? 1);
 assert.ok(Number.isSafeInteger(repeat) && repeat >= 1 && repeat <= 20, '--repeat requires 1 to 20 sessions');
 const cacheFaults = ['read-denied', 'open-stalled', 'read-stalled', 'write-stalled', 'write-denied'];
@@ -26,6 +27,11 @@ const controlFaults = [
   ['deathmatch', 'de_dust2', false, 'fullscreen-denied'],
   ['defuse', 'de_inferno', true, 'fullscreen-denied'],
   ['deathmatch', 'de_dust2', false, 'mouse-denied'],
+  ['deathmatch', 'de_dust2', true, 'mouse-denied'],
+  ['defuse', 'de_inferno', false, 'mouse-denied'],
+  ['defuse', 'de_inferno', true, 'mouse-denied'],
+  ['infection', 'de_pyramid', false, 'mouse-denied'],
+  ['infection', 'de_pyramid', true, 'mouse-denied'],
 ];
 const files = unzipSync(await readFile(zip));
 const runtimeFile = Object.keys(files).find(name => /^runtime-config-[\da-f]+\.js$/.test(name));
@@ -101,6 +107,7 @@ const gateway = spawn(process.execPath, ['server/performance-maps.js'], {
   env: {
     PATH: process.env.PATH, HOME: tmp, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
     PERF_HOST: host, PORT: '0', PERF_ALLOWED_ORIGINS: web,
+    ...(logicOnly ? { PERF_LOGIC_GATEWAY_ONLY: '1', PERF_DISABLE_LOCAL_ASSETS: '1' } : {}),
     PERF_MAP_BASE_URL: bases.mapBaseURL, PERF_ASSET_BASE_URL: bases.assetBaseURL,
     PERF_INFECTION: '1', INFECTION_LOGIC_ONLY: '1', PERF_MAX_HUMANS: '28', PERF_MAX_WORKERS: '2',
     PERF_STRICT_HEAVY_LOCK: '0', PERF_IDLE_MS: '5000',
@@ -392,8 +399,10 @@ async function play(mode, map, touch, fault = '') {
       }
       if (await p.isVisible('#pause-menu[data-entry=first] #resume-button')) await enterBattle();
       await p.waitForSelector('#pause-menu', { state: 'hidden' });
-      if (embedded && !touch && !fault && !i && mode === 'deathmatch' && map === 'de_dust2')
+      if (embedded && !touch && (!fault || fault === 'mouse-denied') && !i && mode === 'deathmatch' && map === 'de_dust2')
         await verifyEdgeTurn(page, p);
+      if (fault === 'mouse-denied')
+        assert.equal(await p.evaluate(() => window.permissionReads), 1, 'Repeated pointer lock probes after denial');
       if (repeat > 1) await p.waitForFunction(() => toyQA.frames >= 15);
       assert.equal(await p.evaluate(() => toyQA.contextLosses), 0, 'Lost WebGL context');
       if (!await p.isVisible('#leave-button')) {
