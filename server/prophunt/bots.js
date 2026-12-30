@@ -2,6 +2,11 @@ import { entityForm, huntForms } from '../../shared/entity-forms.js';
 import { clearLine, distance, eye } from '../engine/arena-world.js';
 import { follow, steer } from '../engine/arena-navigation.js';
 
+export const huntBotDefaults = Object.freeze({
+  scanSeconds: 0.19,
+  probeRange: 17,
+});
+
 // Ground-level circuits through Pyramid's courtyards, trench and side halls.
 // Each hunter joins near its spawn, then alternates directions by seat.
 const circuit = [
@@ -74,9 +79,9 @@ function visible(origin, body, item, items) {
 // IDs are opaque handles for matching successive visible samples only.
 // A motion clue preempts an ordinary inspection. Distance and bearing break
 // ties so neither the incoming order nor random aliases affect decisions.
-function observe(a, m, items, origin) {
+function observe(a, m, items, origin, { scanSeconds, probeRange }) {
   const now = a.now;
-  m.scanAt = now + 0.19;
+  m.scanAt = now + scanSeconds;
   for (const [id, sample] of m.seen) if (now - sample.at > 95) m.seen.delete(id);
   let best;
   for (const item of items) {
@@ -88,7 +93,7 @@ function observe(a, m, items, origin) {
     const sample = { x, y, z, at: now, motion: moved ? now + 1.6 : old?.motion, checked: old?.checked };
     m.seen.set(id, sample);
     const moving = sample.motion > now;
-    if (!moving && (sample.checked || now < m.probeAt || aim.d > 17)) continue;
+    if (!moving && (sample.checked || now < m.probeAt || aim.d > probeRange)) continue;
     if (m.lock && (!moving || m.lock.id === id || m.lock.moving)) continue;
     const score = aim.d + (moving ? 0 : 30);
     if (!best || score < best.score || (score === best.score && aim.yaw < best.yaw)) {
@@ -98,11 +103,11 @@ function observe(a, m, items, origin) {
   if (best) m.lock = { ...best, ready: now + (best.moving ? 0.18 : 0.4), shots: a.shots ?? 0 };
 }
 
-function hunt(a, m, nav, items) {
+function hunt(a, m, nav, items, behavior) {
   const origin = eye(a.body);
   const slot = a.kit?.slots[a.kit.slot];
   if (slot && !slot.ammo && !slot.reserve) a.input.slot = 1;
-  if (a.now >= m.scanAt && !a.body.ladderId) observe(a, m, items, origin);
+  if (a.now >= m.scanAt && !a.body.ladderId) observe(a, m, items, origin, behavior);
   const lock = m.lock;
   if (lock) {
     const item = items.find(p => p.id === lock.id);
@@ -204,7 +209,7 @@ function hide(a, m, nav, items, active, remaining) {
   }
 }
 
-export function huntBotInput(a, { nav, world, phase, remaining, now, seed }) {
+export function huntBotInput(a, { nav, world, phase, remaining, now, seed, behavior = huntBotDefaults }) {
   a.now = now;
   a.input = { yaw: a.body.yaw, pitch: a.body.pitch, forward: 0, right: 0, fire: false };
   if (phase !== 'active' && (phase !== 'warmup' || a.state.role !== 'hider')) return;
@@ -214,5 +219,5 @@ export function huntBotInput(a, { nav, world, phase, remaining, now, seed }) {
   }
   const items = world?.items ?? [];
   if (a.state.role === 'hider') hide(a, a.hunt, nav, items, phase === 'active', remaining);
-  else hunt(a, a.hunt, nav, items);
+  else hunt(a, a.hunt, nav, items, behavior);
 }

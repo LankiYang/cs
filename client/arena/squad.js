@@ -1,4 +1,4 @@
-import { mountSunBlade, mirrorGrip } from './sun-blades.js';
+import { mountSunBlade, mirrorGrip } from '../infection/sun-blades.js';
 import { loadedSkin, requestSkin, weaponSkinId } from '../skin-assets.js';
 import { gameGLTFLoader } from '../gltf-loader.js';
 import { getStaticRuntime } from '../../shared/static-runtime.js';

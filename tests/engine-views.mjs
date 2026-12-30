@@ -4,9 +4,9 @@ import { Box3, PerspectiveCamera, Scene } from 'three';
 import { entityForm } from '../shared/entity-forms.js';
 import { infectionRoles } from '../shared/infection.js';
 import { EntityViews } from '../client/entity-views.js';
-import { actors } from '../client/infection/visuals.js';
-import { infectionFrame } from '../client/infection/presentation.js';
-import { feedback } from '../client/infection/feedback.js';
+import { actors } from '../client/arena/visuals.js';
+import { arenaFrame } from '../client/arena/presentation.js';
+import { feedback } from '../client/arena/feedback.js';
 import { RemotePlayers } from '../client/remote-players.js';
 
 const crate = Object.freeze({ id: '__proto__', form: 'crate', x: 1, y: 2, z: -4 });
@@ -59,7 +59,7 @@ test('arena swaps a human for a prop without interpolated bodies or stale footst
   const teamOf = () => 'CT';
   function frame(tick, players, props) {
     const state = { tick, time: tick / 30, phase: 'active', players, props, drops: [] };
-    const { snapshot } = infectionFrame({ state, me, teamOf });
+    const { snapshot } = arenaFrame({ state, me, teamOf });
     models.sync(snapshot);
     history.push(snapshot, tick * 1000 / 30);
     fx.update(state, me, 0, teamOf, false, me);

@@ -1,77 +1,4 @@
 import { infectionRules } from '../../shared/infection.js';
-import { defenseSnapshot } from '../pve/presentation.js';
-import { getWeapon } from '../../shared/weapons.js';
-
-// A seat reserved for next round may still be occupied by a hidden bot.
-// The observer needs a camera fallback, not that bot's identity or pose.
-export function localViewer(state, id, waiting, center) {
-  const player = state.players.find(p => p.id === id);
-  if (player || !waiting) return player;
-  return {
-    id, status: 'out', role: state.hunt ? 'hunter' : 'scout', life: 0, hp: 0, maxHp: 100,
-    x: center[0], y: 0, z: center[1], height: 1.8, yaw: 0, pitch: 0,
-  };
-}
-
-// Convert one server update to the common HUD, observer and radar shapes.
-// Only the local player gets private kit information.
-export function infectionFrame({ mode = 'infection', state, me, kit, waiting, room, teamOf }) {
-  const slot = kit?.slots[kit.slot],
-    now = state.time;
-  const viewer = {
-    ...me,
-    waiting,
-    team: teamOf(me),
-    health: me.hp,
-    maxHealth: me.maxHp,
-    alive: !waiting && me.status === 'alive',
-    inventory: kit?.slots.map((s) => s.id) || [],
-    weapon: slot?.id || 'knife',
-    slot: kit ? kit.slot + 1 : 3,
-    ammo: slot?.ammo,
-    reserve: slot?.reserve,
-    utilityCounts: { hegrenade: kit?.grenades || 0 },
-    reloadRemaining: Math.max(0, (kit?.reload || 0) - now),
-  };
-  const scores = { CT: 0, T: 0 };
-  const players = state.players.map((p) => {
-    const team = teamOf(p);
-    if (p.status !== 'out') scores[team]++;
-    return {
-      ...p,
-      lifeId: p.life,
-      team,
-      alive: p.status === 'alive',
-      crouch: p.height < 1.6,
-      spawnProtectionRemaining: p.immune ? 1 : 0,
-      name: '#' + p.id,
-    };
-  });
-  return {
-    viewer,
-    snapshot: {
-      room,
-      players,
-      ...(state.props ? { props: state.props } : {}),
-      grenades: (state.grenades || []).map(([x, y, z, id, vx, vy, vz], i) => ({
-        id: id ?? 'legacy-' + i,
-        weapon: 'hegrenade',
-        x,
-        y,
-        z,
-        vx,
-        vy,
-        vz,
-      })),
-      mode,
-      tick: state.tick,
-      time: now * 1000,
-      round: { phase: state.phase, number: state.round },
-      ...(mode === 'pve' ? defenseSnapshot(state, scores) : mode === 'prophunt'
-        ? { scores: { CT: state.hunt.hunters, T: state.hunt.hiders } } : { scores }),
-    },
-  };
-}
 
 const shield = Object.freeze({ label: '护盾', ariaLabel: '开启护盾', kind: 'skill', required: true });
 const transform = Object.freeze({ label: '变身', ariaLabel: '变身守卫', kind: 'skill', required: true });
@@ -81,42 +8,6 @@ export function infectionSkill(skill, phase, playable) {
   if (skill === 'shield') return shield;
   if (skill === 'transform' && phase === 'finale') return transform;
   return null;
-}
-
-export function infectionTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }) {
-  const slot = { hidden: !kit };
-  return {
-    buy: { hidden: !alive, disabled: !warm },
-    inspect: action || { hidden: !kit },
-    utility: { ...slot, label: '雷 ×' + (kit?.grenades || 0), disabled: !kit?.grenades || warm },
-    interact: { hidden: !near },
-    altFire: { hidden: alive ? weapon !== 'knife' && !(getWeapon(weapon).zoomFovs?.length > 1) : !canCycle },
-    reload: { hidden: weapon === 'knife' },
-    primary: slot,
-    secondary: slot,
-    knife: slot,
-    bomb: { hidden: true },
-    fire: alive && !kit ? { label: '轻击' } : undefined,
-    ...(disguised && alive && {
-      buy: { hidden: true }, fire: { hidden: true }, altFire: { hidden: true }, reload: { hidden: true },
-    }),
-  };
-}
-
-const utilityEvents = { throw: 'grenade_thrown', bounce: 'grenade_bounce', blast: 'explosion' };
-export function infectionUtilityEvent(event) {
-  if (!Object.hasOwn(utilityEvents, event.kind) || !event.at) return null;
-  const [x, y, z] = event.at;
-  return { type: utilityEvents[event.kind], weapon: 'hegrenade', shooterId: event.id, origin: { x, y, z } };
-}
-
-// These are delivered in error envelopes but do not end the match.
-export function handleInfectionNotice({ code, message }, shop, notice) {
-  if (['BUY_REJECTED', 'REFUND_REJECTED', 'BUY_RATE'].includes(code)) {
-    shop.result({ ok: false, message });
-  } else if (code !== 'AFK_WARNING') return false;
-  notice(message);
-  return true;
 }
 
 // Keep temporary downs and permanent eliminations distinct from native kill stats.
@@ -149,6 +40,44 @@ function infectionStatus(state, me, waiting, wins, totalRounds) {
 }
 
 export const infectionPresentation = {
+  intro: {
+    description: '占领高台，守住通道。最后三名队员可变身守卫。',
+    team: '随机感染',
+    tip: '枪击可以暂时击倒感染者，近战可永久淘汰。',
+  },
+  action: (me, spec, state, playable) => infectionSkill(spec.skill, state.phase, playable),
+  unarmed(me, spec, personal) {
+    const cooldown = me.shield ? '护盾生效' : personal?.cooldown ? '冷却 ' + personal.cooldown + ' 秒' : '近战';
+    return { weapon: spec.claw ? '感染利爪' : '守卫双刃', skin: cooldown, hint: cooldown };
+  },
+  record: (progress, event, fields) => progress.recordInfectionEvent(event, fields),
+  events: ['origin', 'infect', 'transform', 'evolve', 'finale'],
+  feed: {
+    origin: '初始感染', infect: '感染', down: '击倒', respawn: '复活', evolve: '进化',
+    transform: '变身守卫', shield: '开启护盾',
+  },
+  noticeTone: e => e.kind === 'infect' ? 124 : 600,
+  onEvent(e, { id, tone, notice }) {
+    if (e.kind === 'finale') {
+      notice('最后防线 · 队员可主动变身守卫');
+      tone(710, 0.55);
+    }
+    if (e.id !== id || !['origin', 'infect', 'transform', 'evolve', 'shield'].includes(e.kind)) return;
+    const flash = document.getElementById('pulse');
+    flash.style.setProperty('--tint', e.kind === 'transform' ? '#ffbd3e' : e.kind === 'shield' ? '#42dfff' : '#ea472b');
+    flash.getAnimations?.().forEach(x => x.cancel());
+    flash.animate?.([{ opacity: 0 }, { opacity: 0.89, offset: 0.14 }, { opacity: 0 }], { duration: 670 });
+    tone(e.kind === 'transform' ? 1140 : 174, 0.62, 0.16);
+  },
+  afterNotice(e, display) {
+    if (e.kind === 'infect') display.damage();
+  },
+  localNotice(e, roleName) {
+    if (e.kind === 'infect') return '被 #' + e.by + ' 感染 · 你已成为' + roleName;
+    if (e.kind === 'origin') return '初始感染 · ' + roleName;
+    if (e.kind === 'transform') return '守卫觉醒 · 双刃可永久淘汰感染者';
+    if (e.kind === 'down') return '被击倒 · ' + infectionRules.respawn + ' 秒后复活';
+  },
   loading: '空位自动补齐 · 开战后加入下回合入场',
   teams: { CT: '人类', T: '感染' },
   headers: ['玩家', '身份', '等级', '生命', '状态', '得分'],

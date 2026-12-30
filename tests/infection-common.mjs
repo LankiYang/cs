@@ -122,9 +122,9 @@ test('Infection spectators follow living allies, late joiners may watch either s
 });
 
 test('AFK warnings and shop failures leave the match running, kicks and join errors remain terminal', async () => {
-  const { handleInfectionNotice } = await import('../client/infection/presentation.js');
+  const { handleArenaNotice } = await import('../client/arena/presentation.js');
   const messages = [], purchases = [];
-  const handle = (code) => handleInfectionNotice({ code, message: code },
+  const handle = (code) => handleArenaNotice({ code, message: code },
     { result: (r) => purchases.push(r) }, (m) => messages.push(m));
   assert.equal(handle('AFK_WARNING'), true);
   assert.equal(purchases.length, 0);

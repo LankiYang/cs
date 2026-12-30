@@ -1,6 +1,6 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
 import { resolveCombat } from '../engine/combat-events.js';
-import { push, startLife } from '../engine/actor-effects.js';
+import { actorState, applyHitImpulse, canAct, startLife } from '../engine/actor-effects.js';
 import { DamageableObjective } from '../engine/objectives.js';
 import { GroupSteering } from '../engine/group-steering.js';
 import { assault } from './bots.js';
@@ -23,12 +23,10 @@ function defenderSpawn(id) {
   const { x, y, z, yaw, spacing } = pyramid.defenderLine;
   return { x: x + (Number(id) - (capacity + 1) / 2) * spacing, y, z, yaw };
 }
-const actorState = (id, role, hp) => ({
-  id, role, hp, maxHp: hp, life: 1, level: 1, score: 0, status: 'alive',
-  disconnectedAt: null, shieldUntil: 0, immuneUntil: 0, readyAt: 0,
-});
 
 export class PveMatch extends ArenaMatch {
+  static botDefaults = Object.freeze({ ...pyramid.behavior });
+
   constructor({ catalog: available = infectionRoles, roster, ...options }) {
     const { catalog, waves } = resolveWaves(available, roster);
     const players = seats.map(id => ({ ...actorState(id, 'scout', 100), hp: 0, status: 'out', life: 0 }));
@@ -42,7 +40,6 @@ export class PveMatch extends ArenaMatch {
     this.playerIds = seats;
     this.onCombat = options.onCombat;
     this.members = new Set();
-    this.behavior = Object.freeze({ ...pyramid.behavior, ...options.behavior });
     this.objective = new DamageableObjective(pyramid.objective, objectiveAttack);
     // The objective keeps its original owner even when a defender switches sides.
     this.objectiveFaction = options.objectiveFaction ?? this.factions.ofActor(this.actors.get(seats[0])) ?? catalog.scout.team;
@@ -58,7 +55,7 @@ export class PveMatch extends ArenaMatch {
     for (const a of this.actors.values()) a.bot = false;
   }
   get hasOnlineDefender() {
-    return this.state.players.some(p => p.status === 'alive' && p.disconnectedAt === null);
+    return this.state.players.some(canAct);
   }
   get joinable() {
     return !this.state.winner && (this.state.phase === 'warmup' ||
@@ -76,7 +73,7 @@ export class PveMatch extends ArenaMatch {
     return this.factions.relation(this.factions.ofActor(a), this.objectiveFaction) === 'hostile';
   }
   acceptsInput(a, msg) {
-    return super.acceptsInput(a, msg) && live(a) && a.state.disconnectedAt === null && !this.state.winner;
+    return super.acceptsInput(a, msg) && canAct(a.state) && !this.state.winner;
   }
   refund() {
     return { ok: false, message: '守点模式不支持退款。' };
@@ -175,7 +172,7 @@ export class PveMatch extends ArenaMatch {
         this.signal(kind, id, hit);
         this.onCombat?.(event);
       });
-      if (result === 'hit' && c.impulse) push(t, c.from ?? a.body, c.impulse, c.head, now);
+      if (result === 'hit') applyHitImpulse(t, c, a, now);
     }
   }
   finish(reason) {

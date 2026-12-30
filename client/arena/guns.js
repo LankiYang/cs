@@ -1,5 +1,5 @@
 import { getStaticRuntime } from '../../shared/static-runtime.js';
-import { mountSunBlade, mirrorGrip, wristPose, edgeWake } from './sun-blades.js';
+import { mountSunBlade, mirrorGrip, wristPose, edgeWake } from '../infection/sun-blades.js';
 import { gameGLTFLoader } from '../gltf-loader.js';
 import { readRoomModel } from '../role-models.js';
 import { ViewWeapon, loadWeaponAnimations } from '../viewmodel.js';
@@ -13,7 +13,7 @@ import { readLocalEquipment } from '../toy-cloud-progress.js';
 
 // First-person human weapons use the team's rig, assets, LRU and glove binding.
 // The guardian needs a distinct cache entry with two blades and a mirrored grip.
-export class InfectionWeapons extends ViewWeapon {
+export class ArenaWeapons extends ViewWeapon {
   constructor(camera) {
     const motion = new Map();
     super(camera, { animationsFor: (id) => motion.get(id) });

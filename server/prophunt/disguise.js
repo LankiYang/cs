@@ -1,3 +1,4 @@
+import { useCooldown } from '../engine/actor-effects.js';
 import { huntForms } from '../../shared/entity-forms.js';
 import { createPlayerState, isHullClear } from '../../shared/physics.js';
 
@@ -81,16 +82,17 @@ export function revealDisguises(match) {
 }
 
 export function cycleDisguise(match, a, now) {
-  if (a?.state.role !== 'hider' || a.state.status !== 'alive' || !Number.isFinite(now) || now < a.formReadyAt)
-    return false;
-  const index = huntForms.findIndex(form => form.id === a.form);
-  if (index < 0) return false;
-  const next = huntForms[(index + 1) % huntForms.length];
-  if (match.state.phase !== 'warmup' && match.state.phase !== 'active') return false;
-  const visibleTo = match.state.phase === 'warmup' ? hidden : null;
-  const changed = match.setEntityView(a.id, { form: next.id, visibleTo });
-  a.formHintUntil = now + 1.5;
-  a.formHint = changed ? '已变成' + next.name : '空间不足，移到空处再变形';
-  if (changed) a.formReadyAt = now + cooldown;
-  return changed;
+  if (a?.state.role !== 'hider' || a.state.status !== 'alive') return false;
+  const { phase } = match.state;
+  if (phase !== 'warmup' && phase !== 'active') return false;
+  return useCooldown(a, 'formReadyAt', now, cooldown, () => {
+    const index = huntForms.findIndex(form => form.id === a.form);
+    if (index < 0) return false;
+    const next = huntForms[(index + 1) % huntForms.length];
+    const visibleTo = phase === 'warmup' ? hidden : null;
+    const changed = match.setEntityView(a.id, { form: next.id, visibleTo });
+    a.formHintUntil = now + 1.5;
+    a.formHint = changed ? '已变成' + next.name : '空间不足，移到空处再变形';
+    return changed;
+  });
 }

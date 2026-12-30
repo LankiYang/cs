@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Room } from '../server/infection/rooms.js';
 import { protocol } from '../shared/infection.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
-import { localViewer, infectionFrame } from '../client/infection/presentation.js';
+import { localViewer, arenaFrame } from '../client/arena/presentation.js';
 import { entityForm } from '../shared/entity-forms.js';
 
 const map = { spawns: [{ x: 0, y: 0, z: 1 }] };
@@ -193,7 +193,7 @@ test('waiting on a bot seat confers no ownership or camera access', () => {
   const me = localViewer(state, bot.id, true, [3, 4]);
   assert.equal(me.status, 'out');
   assert.equal(me.x, 3);
-  const { snapshot } = infectionFrame({ state, me, waiting: true, teamOf: () => 'CT' });
+  const { snapshot } = arenaFrame({ state, me, waiting: true, teamOf: () => 'CT' });
   assert.ok(!snapshot.players.some(p => p.id === bot.id));
 });
 

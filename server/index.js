@@ -28,8 +28,8 @@ import {serverDownloadConfig,sendDownloadConfig} from './download-config.js';
 import { verifyJoinToken } from './join-token.js';
 import { startControlPlaneReporter } from './control-plane-client.js';
 import { decodeInputBinary, encodeSnapshotBinary } from '../shared/binary-protocol.js';
-import { SnapshotSender } from './snapshot-stream.js';
-import { encodeDeltaSnapshot } from '../shared/snapshot-delta.js';
+import { SnapshotChannel } from './engine/snapshot-channel.js';
+import { socketHeartbeat } from './engine/socket-heartbeat.js';
 import { computeSideVisibleEnemies, maskHiddenEnemy } from './visibility-culling.js';
 import { clusterIpHash, formatBanRemaining } from './ban-store.js';
 import { isInputEnvelope, decodeInputEnvelope } from '../shared/input-envelope.js';
@@ -398,9 +398,9 @@ export async function startGameServer({
     // Rejected connections can still receive invalid frames while closing.
     socket.on('error', () => {});
     if (wss.clients.size > maxWsConnections) { workerMetrics.wsConnectionsRejected++; socket.close(1013, 'Server busy'); return; }
-    socket.isAlive = true; socket.playerId = null; socket.roomCode = null; socket.binaryProtocol = 0; socket.lastBinaryPlayers = null;
-    socket.snapshotDelta = 0; socket.lastDeltaSnap = null; socket.reconnectOptIn = false; socket.resumeToken = null;
-    socket.ackDelta = 0; socket.snapshots = null; socket.measuredRtts = []; socket.inputKey = null;
+    socket.playerId = null; socket.roomCode = null; socket.binaryProtocol = 0; socket.lastBinaryPlayers = null;
+    socket.snapshotDelta = 0; socket.reconnectOptIn = false; socket.resumeToken = null;
+    socket.snapshots = null; socket.measuredRtts = []; socket.inputKey = null;
     socket.gatewayBufferedBytes = 0; socket.lastSnapshotSentAt = 0; socket.pendingEvents = []; socket.lastClientRtt = 0; socket.legacySkipToggle = false;
     const remoteAddr = String(req?.socket?.remoteAddress || '');
     const isLoopbackProxy = remoteAddr === '127.0.0.1' || remoteAddr === '::1' || remoteAddr === '::ffff:127.0.0.1';
@@ -415,16 +415,11 @@ export async function startGameServer({
     socket.verifiedUid = socket.fromGateway && typeof req?.headers?.['x-cs2-verified-uid'] === 'string'
       ? req.headers['x-cs2-verified-uid'].trim().slice(0, 128)
       : '';
-    socket.pingSentAt = 0;
     try { socket.handshakeToken = req?.url ? new URL(req.url, 'http://localhost').searchParams.get('token') : null; }
     catch { socket.handshakeToken = null; }
     socket.tokens = 150; socket.tokensAt = Date.now(); socket.strikes = 0; socket.connectedAt = Date.now(); socket.buyAt = 0;
-    socket.on('pong', () => {
-      socket.isAlive = true;
-      if (!socket.fromGateway && socket.pingSentAt > 0 && socket.playerId) {
-        telemetry.recordServerRtt(socket.playerId, performance.now() - socket.pingSentAt);
-        socket.pingSentAt = 0;
-      }
+    socket.heartbeat = socketHeartbeat(socket, socket.fromGateway ? null : rtt => {
+      if (socket.playerId) telemetry.recordServerRtt(socket.playerId, rtt);
     });
     socket.on('message', (data, binary) => {
       const now = Date.now();
@@ -454,10 +449,8 @@ export async function startGameServer({
         return;
       }
       const applyClientAck = (ackSid) => {
-        const record = socket.snapshots?.acknowledge(ackSid);
-        if (!record) return;
-        const measured = now - record.sentAt;
-        if (measured >= 1 && measured <= 2000) {
+        const measured = socket.snapshots?.acknowledge(ackSid, now)?.rtt;
+        if (measured != null) {
           socket.measuredRtts.push(measured);
           if (socket.measuredRtts.length > 12) socket.measuredRtts.shift();
           const sorted = [...socket.measuredRtts].sort((a,b)=>a-b);
@@ -588,8 +581,7 @@ export async function startGameServer({
           const player = room.addHuman(socket, settings); socket.playerId = player.id; socket.roomCode = room.code;
           socket.binaryProtocol = msg.binaryProtocol === 2 ? 2 : 0;
           socket.snapshotDelta = socket.binaryProtocol === 0 && msg.snapshotDelta === 1 ? 1 : 0;
-          socket.ackDelta = socket.snapshotDelta === 1 && msg.ackDelta === 1 ? 1 : 0;
-          socket.snapshots = socket.ackDelta ? new SnapshotSender() : null;
+          socket.snapshots = socket.snapshotDelta ? new SnapshotChannel(msg) : null;
           socket.measuredRtts = [];
           socket.inputKey = randomBytes(16);
           socket.reconnectOptIn = msg.reconnect === true;
@@ -640,14 +632,11 @@ export async function startGameServer({
           if (socket.binaryProtocol === 2) {
             socket.lastBinaryPlayers = new Map(initialSnap.players.map(p => [p.id, { ...p }]));
             if (socket.readyState === WebSocket.OPEN) socket.send(encodeSnapshotBinary(initialSnap, null), { compress: false });
-          } else if (socket.ackDelta === 1) {
+          } else if (socket.snapshots) {
             const playerSnap = snapshotForPlayer(initialSnap, player.id);
             const initial = socket.snapshots.encode(playerSnap, now);
-            send(socket, { ...playerSnap, sid: initial.sid });
-          } else if (socket.snapshotDelta === 1) {
-            const playerSnap = snapshotForPlayer(initialSnap, player.id);
-            socket.lastDeltaSnap = playerSnap;
-            send(socket, playerSnap);
+            // The initial full frame includes events even on an ACK connection.
+            send(socket, socket.snapshots.usesAck ? { ...playerSnap, sid: initial.sid } : initial);
           } else {
             send(socket, initialSnap);
           }
@@ -660,7 +649,7 @@ export async function startGameServer({
       else if(msg.type==='requestWeapon'||msg.type==='donateWeapon'){resetAfkState(socket,now);const result=msg.type==='requestWeapon'?room.requestWeapon(socket.playerId,msg.weapon):room.donateWeapon(socket.playerId,msg.playerId,msg.weapon);if(!result.ok)error(socket,'TEAM_GEAR_REJECTED',result.message);else send(socket,{type:'teamGear',...result});}
       else if (msg.type === 'input') {
         if (msg.ackSid !== undefined) applyClientAck(msg.ackSid);
-        const inputOk = room.receiveInput(socket.playerId, msg, { allowUnordered: socket.ackDelta === 1 && socket.transport === 'udp' });
+        const inputOk = room.receiveInput(socket.playerId, msg, { allowUnordered: socket.snapshots?.usesAck === true && socket.transport === 'udp' });
         if (inputOk && isActiveInputMessage(socket, msg)) resetAfkState(socket, now);
         telemetry.recordInput(socket.playerId, msg, inputOk, Boolean(room.players.get(socket.playerId)?.alive));
         if (!inputOk) { if (++socket.strikes > 100) socket.close(1008, 'Invalid input'); }
@@ -805,12 +794,13 @@ export async function startGameServer({
           // 1) When client transport queue exceeds 24 KB, skip intermediate movement ticks while preserving events.
           // 2) For legacy single-channel ordered UDP clients experiencing SCTP queue buildup (reported RTT > 350ms),
           //    pace down to 7.5 Hz until the ordered stream drains back below 350ms.
-          const legacyUdpBacklogged = socket.transport === 'udp' && !socket.ackDelta && socket.lastClientRtt > 350;
+          const stream = socket.snapshots;
+          const legacyUdpBacklogged = socket.transport === 'udp' && !stream?.usesAck && socket.lastClientRtt > 350;
           if (legacyUdpBacklogged) socket.legacySkipToggle = !socket.legacySkipToggle;
           else socket.legacySkipToggle = false;
           const shouldCoalesce = (effectiveBuffered > 24576 && (nowWall - socket.lastSnapshotSentAt) < 250)
             || (legacyUdpBacklogged && socket.legacySkipToggle && !(sideSnap.events?.length));
-          if (!socket.ackDelta && socket.snapshotDelta === 1 && socket.lastDeltaSnap && socket.binaryProtocol !== 2 && shouldCoalesce) {
+          if (stream && !stream.usesAck && stream.baseline && shouldCoalesce) {
             if (sideSnap.events?.length && socket.pendingEvents.length < 128) {
               for (const ev of sideSnap.events) socket.pendingEvents.push(ev);
             }
@@ -820,42 +810,36 @@ export async function startGameServer({
             const frame = encodeSnapshotBinary(sideSnap, socket.lastBinaryPlayers);
             socket.lastBinaryPlayers = new Map(sideSnap.players.map(p => [p.id, { ...p }]));
             socket.send(frame, { compress: false });
-          } else if (socket.ackDelta === 1) {
-            const playerSnap = snapshotForPlayer(sideSnap, socket.playerId);
-            if (playerSnap.events?.length) {
-              // Gameplay events always travel on the reliable ordered channel for 100% delivery.
-              socket.send(JSON.stringify({ type: 'events', events: playerSnap.events }));
+          } else if (stream) {
+            const view = snapshotForPlayer(sideSnap, socket.playerId);
+            if (stream.usesAck && view.events?.length) {
+              // Gameplay events use the reliable channel even if the state is throttled.
+              socket.send(JSON.stringify({ type: 'events', events: view.events }));
             }
-            const packet = socket.snapshots.encode(playerSnap, nowWall);
-            if (packet) socket.send(JSON.stringify(packet));
-          } else if (socket.snapshotDelta === 1 && socket.lastDeltaSnap) {
-            const playerSnap = snapshotForPlayer(sideSnap, socket.playerId);
-            let payload;
-            if (socket.pendingEvents.length > 0) {
-              const merged = { ...playerSnap, events: [...socket.pendingEvents.splice(0), ...(playerSnap.events || [])] };
-              payload = JSON.stringify(encodeDeltaSnapshot(merged, socket.lastDeltaSnap));
-            } else if (playerSnap === sideSnap) {
-              let byPrev = deltaViews.get(side);
-              if (!byPrev) { byPrev = new Map(); deltaViews.set(side, byPrev); }
-              payload = byPrev.get(socket.lastDeltaSnap);
-              if (payload === undefined) {
-                payload = JSON.stringify(encodeDeltaSnapshot(playerSnap, socket.lastDeltaSnap));
-                byPrev.set(socket.lastDeltaSnap, payload);
+            // Only ordered clients with the identical side projection share serialized
+            // deltas. Never cache a player's predictions, ACK IDs or queued events.
+            const shared = !stream.usesAck && view === sideSnap && !socket.pendingEvents.length;
+            let cache;
+            if (shared) {
+              cache = deltaViews.get(side);
+              if (!cache) {
+                cache = new Map();
+                deltaViews.set(side, cache);
               }
-            } else {
-              payload = JSON.stringify(encodeDeltaSnapshot(playerSnap, socket.lastDeltaSnap));
             }
-            socket.lastDeltaSnap = playerSnap;
-            socket.send(payload);
+            let packet = stream.encode(view, nowWall, { cache });
+            if (shared) {
+              if (!jsonViews.has(packet)) jsonViews.set(packet, JSON.stringify(packet));
+              socket.send(jsonViews.get(packet));
+            } else if (packet) {
+              if (socket.pendingEvents.length) {
+                packet = { ...packet, events: [...socket.pendingEvents.splice(0), ...(view.events || [])] };
+              }
+              socket.send(JSON.stringify(packet));
+            }
           } else {
-            if (socket.snapshotDelta === 1) {
-              const playerSnap = snapshotForPlayer(sideSnap, socket.playerId);
-              socket.lastDeltaSnap = playerSnap;
-              socket.send(JSON.stringify(playerSnap));
-            } else {
-              if (!jsonViews.has(side)) jsonViews.set(side, JSON.stringify(sideSnap));
-              socket.send(jsonViews.get(side));
-            }
+            if (!jsonViews.has(sideSnap)) jsonViews.set(sideSnap, JSON.stringify(sideSnap));
+            socket.send(jsonViews.get(sideSnap));
           }
           socket.lastSnapshotSentAt = nowWall;
         }
@@ -885,10 +869,9 @@ export async function startGameServer({
       }
     }
     for (const socket of wss.clients) {
-      if (!socket.isAlive || (!socket.playerId && nowMs - socket.connectedAt > 20000)) { socket.terminate(); continue; }
-      socket.isAlive = false;
-      if (!socket.fromGateway) socket.pingSentAt = performance.now();
-      socket.ping();
+      // Rejected connections can remain in the set until the close handshake.
+      if (!socket.heartbeat || (!socket.playerId && nowMs - socket.connectedAt > 20000)) socket.terminate();
+      else socket.heartbeat();
     }
   }, 10000);
   try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(); }); }); }

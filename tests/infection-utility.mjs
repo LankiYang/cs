@@ -5,7 +5,7 @@ import { arenaUtility } from '../server/engine/arena-combat.js';
 import { GrenadeSimulation } from '../server/grenades.js';
 import { loadMap } from '../server/infection/maps.js';
 import { createPlayerState, raycastWorldContact, raycastGrenadeWorld } from '../shared/physics.js';
-import { infectionFrame, infectionUtilityEvent } from '../client/infection/presentation.js';
+import { arenaFrame, arenaUtilityEvent } from '../client/arena/presentation.js';
 import { ProjectileEffects } from '../client/projectile-effects.js';
 import { markSkinFailed } from '../client/skin-assets.js';
 import { utilitySound } from '../client/utility-audio.js';
@@ -48,7 +48,7 @@ test('a quick HE throw matches the team projectile through contact and bounces',
   assert.equal(events[0].kind, 'throw');
   assert.ok(events.some((e) => e.kind === 'bounce'));
   assert.equal(events.filter((e) => e.kind === 'blast').length, 1);
-  const sounds = events.map((e) => utilitySound(infectionUtilityEvent(e), pose, pose.id)?.bank);
+  const sounds = events.map((e) => utilitySound(arenaUtilityEvent(e), pose, pose.id)?.bank);
   assert.ok(sounds.includes('heThrow') && sounds.includes('grenadeBounce') && sounds.includes('heExplosion'));
 });
 
@@ -101,7 +101,7 @@ test('multiple HE ids survive reordering and share bounded explosion geometry, i
   const scene = new Scene(),
     fx = new ProjectileEffects(scene);
   const sync = (grenades) =>
-    fx.sync(infectionFrame({ state: { time: 0, players: [], grenades }, me: {}, teamOf: () => '' }).snapshot);
+    fx.sync(arenaFrame({ state: { time: 0, players: [], grenades }, me: {}, teamOf: () => '' }).snapshot);
   const first = [1, 2, 3, 'g1', 2, 3, 4],
     second = [10, 2, 2, 'g2', 0, 3, -4];
   sync([first, second]);
@@ -122,7 +122,7 @@ test('multiple HE ids survive reordering and share bounded explosion geometry, i
     geometry = 0;
   fx.blastGeometry.addEventListener('dispose', () => geometry++);
   for (let i = 0; i < 20; i++) {
-    fx.event(infectionUtilityEvent({ kind: 'blast', at: [i, 1, 2], id: i }));
+    fx.event(arenaUtilityEvent({ kind: 'blast', at: [i, 1, 2], id: i }));
     fx.bursts.at(-1).mesh.material.addEventListener('dispose', () => freed++);
   }
   assert.equal(fx.bursts.length, 12);

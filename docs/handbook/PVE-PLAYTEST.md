@@ -24,7 +24,7 @@ npm run play:pve
 
 ## 配置波次
 
-默认配置位于 [pyramid.js](../../server/pve/pyramid.js)。本地试验时可以向房间服务的 `launch` 或 `PveMatch` 构造函数传入 `roster.waves`。下面的临时房间先从三路轮流刷新普通敌人，最后从第一条路线刷新首领。启动它不会修改默认关卡。
+默认配置位于 [pyramid.js](../../server/pve/pyramid.js)。可独立设置[机器人追击、协同与破障参数](FPS-CORE.md#机器人配置)，波次与战术分别传入。本地试验时可以向房间服务的 `launch` 或 `PveMatch` 构造函数传入 `roster.waves`。下面的临时房间先从三路轮流刷新普通敌人，最后从第一条路线刷新首领。启动它不会修改默认关卡。
 
 ```js
 import { launch } from './server/infection/host.js';

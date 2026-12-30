@@ -4,6 +4,11 @@ export { navigation } from '../engine/arena-navigation.js';
 
 const terrain = { clearLine };
 
+// Ranges in metres, durations in simulation seconds.
+export const botDefaults = Object.freeze({
+  thinkSeconds: 0.125, focusSeconds: 3.5, priorityRange: 3, shieldRange: 13,
+});
+
 // No assignment, temporary danger or random state is shared between rooms.
 export function defenses(nav, seed, world, factions) {
   if (!nav?.posts.length) return null;
@@ -106,16 +111,20 @@ function hold(a, nav, seen) {
   }
 }
 
-export function think(a, targets, nav, phase, drops, world, customFactions = false) {
+export function think(a, targets, nav, phase, drops, world, customFactions = false, behavior = botDefaults) {
   const b = a.body,
     now = a.now;
   // Held fire and moving route goals must not survive a change of audience or allegiance.
   const masked = world && world.hasMasks !== false;
   const changed = world && a.botItems !== world.items;
   const id = a.botTarget ?? a.focus;
-  const check = (masked || customFactions) && id != null;
+  // Slower decisions must not extend the normal reaction window when a
+  // target is infected. Reuse the live opponent list between decisions.
+  const slow = behavior.thinkSeconds > botDefaults.thinkSeconds;
+  const check = (masked || customFactions || slow) && id != null;
   const last = check && targets.find(t => t.id === id);
   const lost = check && (!last || (masked && !world.canIdentify(a, last)));
+  if (lost && slow) a.pending = null;
   if (!lost && !changed && now < a.thinkAt) return;
   if (changed) {
     a.botItems = world.items;
@@ -128,7 +137,7 @@ export function think(a, targets, nav, phase, drops, world, customFactions = fal
     a.route = null;
   }
   const sight = world ?? terrain;
-  a.thinkAt = now + 0.125;
+  a.thinkAt = now + behavior.thinkSeconds;
   const scout = !!a.kit,
     guard = a.spec.base === 'guardian';
   const available = targets.map((t) => ({ t, d: distance(b, t.body) })).sort((x, y) => x.d - y.d);
@@ -138,14 +147,14 @@ export function think(a, targets, nav, phase, drops, world, customFactions = fal
   if (!scout && atk) {
     // Finish a pursuit instead of swapping targets every time a pillar occludes one.
     const current = available.find((x) => x.t.id === a.focus);
-    if (!seen || seen.d > 3) {
+    if (!seen || seen.d > behavior.priorityRange) {
       if (current && now < a.focusUntil && (!seen || current.d <= seen.d + 4)) atk = current;
       else if (seen && seen.d < 8) atk = seen;
       else if (!seen || available[0].d + 5 < seen.d) atk = available[0];
     }
     if (atk.t.id !== a.focus || now >= a.focusUntil) {
       a.focus = atk.t.id;
-      a.focusUntil = now + 3.5;
+      a.focusUntil = now + behavior.focusSeconds;
     }
     if (seen !== atk) seen = visible(atk) ? atk : undefined;
   }
@@ -187,7 +196,7 @@ export function think(a, targets, nav, phase, drops, world, customFactions = fal
   const detour = seen && (!scout || d > 15) && world?.blocked(b, t.body);
   const close = d < (guard ? 2.72 : 2.06) && !detour;
   if (!scout) {
-    i.skill = a.spec.skill === 'shield' && !!seen && d < 13;
+    i.skill = a.spec.skill === 'shield' && !!seen && d < behavior.shieldRange;
     i.fire = !!seen && close;
     i.alt = i.fire && guard && t.state.hp > a.spec.blade[0];
   }

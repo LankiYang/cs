@@ -1,9 +1,9 @@
 import { DesktopShortcutGuard } from '../shortcut-guard.js';
 import { mountToyContainer } from '../toy-safe-area.js';
 import { GameChat } from '../chat.js';
-import { infectionRadio } from '../../shared/infection.js';
+import { arenaRadio } from '../../shared/arena.js';
 import { mountPauseTabs, mountPauseDevices, showMatchEntry } from '../pause-tabs.js';
-import { infectionTouchActions } from './presentation.js';
+import { arenaTouchActions } from './presentation.js';
 import {
   UnlockedMouseLook,
   applyLockedDelta,
@@ -12,8 +12,6 @@ import {
   selectResumeDevice,
   mountMouseRecovery,
   moveLook,
-  holdScope,
-  cycleScope,
   getPointerLockElement,
   acquirePointerLock,
   exitDocumentPointerLock,
@@ -21,7 +19,8 @@ import {
 import { PointerLockLookFilter } from '../../shared/pointer-lock-filter.js';
 import { shouldTryUnadjustedPointerLock, shouldTryPointerRawUpdate } from '../../shared/touch-input.js';
 import { getWeapon } from '../../shared/weapons.js';
-import { GameControls, movementInput, formatBinding } from '../controls.js';
+import { GameControls, formatBinding } from '../controls.js';
+import { fpsInput, scopeGesture, spectatorAction } from '../engine/fps-input.js';
 import { TouchControls } from '../touch-controls.js';
 import { MobileAim } from '../mobile-aim.js';
 import { mountSettings, mountMatchSettings } from '../settings-ui.js';
@@ -105,7 +104,7 @@ export function controls({
   const motion = new MobileAim({ storage: preferences, raycast });
   const bind = (a) => formatBinding(keys.bindings[a]?.[0]);
   const chat = new GameChat({
-    commands: infectionRadio,
+    commands: arenaRadio,
     send: sendPacket,
     onOpen() {
       reset();
@@ -166,13 +165,10 @@ export function controls({
         return;
       }
       if (!live() || source === 'clear') return;
-      if (observing && (action === 'fire' || action === 'altFire')) {
-        if (pressed) cycle(action === 'fire' ? 1 : -1);
-        return;
-      }
-      if (action === 'altFire' && gun?.zoomFovs?.length > 1) {
-        if (holdScope(settings.holdToZoom, source)) scope = pressed ? 1 : 0;
-        else if (pressed && zoomed()) scope = cycleScope(gun, scope);
+      if (observing && spectatorAction(action, pressed, cycle)) return;
+      const zoom = action === 'altFire' && scopeGesture(gun, scope, settings.holdToZoom, source, pressed);
+      if (zoom) {
+        if (zoom.hold || (pressed && zoomed())) scope = zoom.level;
         send();
         return;
       }
@@ -511,19 +507,21 @@ export function controls({
     onRaw(until) { lowLatencyUntil = until; },
     rawUntil: () => lowLatencyUntil,
   });
-  function packet() {
-    const down = (a) => live() && keys.down(a);
+  function packet(recoil) {
+    const enabled = live();
     angles.yaw = Math.atan2(Math.sin(angles.yaw), Math.cos(angles.yaw));
+    const { fire2, interact, reload, ...frame } = fpsInput(keys, touch, {
+      ...angles, recoil, moving: enabled, combat: enabled, equipment: enabled,
+    });
+    const zoom = scopeLevel();
     return {
-      ...angles,
-      ...movementInput(keys, touch, live()),
-      fire: down('fire'),
-      ...(scopeLevel() > 1 ? { zoomLevel: 2 } : {}),
-      alt: gun?.zoomFovs?.length > 1 ? scopeLevel() > 0 : down('altFire'),
-      skill: !!skill && down('inspect'),
-      throw: down('utility') || down('drop'),
-      use: down('interact'),
-      reload: down('reload'),
+      ...frame,
+      ...(zoom > 1 ? { zoomLevel: 2 } : {}),
+      alt: gun?.zoomFovs?.length > 1 ? zoom > 0 : fire2,
+      skill: !!skill && enabled && keys.down('inspect'),
+      throw: enabled && (keys.down('utility') || keys.down('drop')),
+      use: interact,
+      reload,
       slot: desired,
     };
   }
@@ -565,7 +563,7 @@ export function controls({
       spectator: !alive,
       canCycle,
       actions: {
-        ...infectionTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }),
+        ...arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }),
         chatTeam: { hidden: !radioEnabled },
       },
     });

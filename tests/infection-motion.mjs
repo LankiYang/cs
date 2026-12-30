@@ -2,7 +2,7 @@ import * as T from 'three';
 import { registerDefaultSkin } from '../client/skin-assets.js';
 import { DEFAULT_SKINS } from '../shared/skins.js';
 import { ViewWeapon } from '../client/viewmodel.js';
-import { InfectionWeapons } from '../client/infection/guns.js';
+import { ArenaWeapons } from '../client/arena/guns.js';
 import { Effects } from '../client/shot-effects.js';
 
 import test from 'node:test';
@@ -50,7 +50,7 @@ test('per-weapon infection motion retains timing, bone paths and quantized rotat
 
 test('infection and team play share the same first-person actions, attachment, flash and trace effects', () => {
   const camera = new T.PerspectiveCamera();
-  const rig = new InfectionWeapons(camera);
+  const rig = new ArenaWeapons(camera);
   for (const method of [
     'buildItem',
     'equip',
@@ -128,7 +128,7 @@ test('leaving during weapon motion cancels the fetch and discards a late decoder
   });
   registerDefaultSkin('ak47', { scene: new T.Group(), animations: [] });
   for (const stage of ['fetch', 'parse']) {
-    const rig = new InfectionWeapons(new T.PerspectiveCamera());
+    const rig = new ArenaWeapons(new T.PerspectiveCamera());
     rig.equipment = { skins: { ak47: DEFAULT_SKINS.ak47 } };
     rig.loadAppearance = async () => ({ agentId: 'ct-sas' });
     const gate = Promise.withResolvers();
@@ -172,7 +172,7 @@ test('infection purchases and room warmup share cosmetic fallback, slot checks a
   assert.equal(weaponSkinId('awp', requested), STARTER_SKINS.awp);
   registerDefaultSkin('ak47', { scene: new T.Group(), animations: [] });
   markSkinFailed(requested);
-  const rig = new InfectionWeapons(new T.PerspectiveCamera());
+  const rig = new ArenaWeapons(new T.PerspectiveCamera());
   try {
     rig.appearance = Promise.resolve({agentId: 'ct-sas'});
     rig.equipment = {skins: {ak47: requested}};

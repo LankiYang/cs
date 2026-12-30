@@ -1,6 +1,7 @@
 import { workerTelemetry } from '../worker-telemetry.js';
 import { leftMatch, retireVacantRoom } from '../room-lifecycle.js';
 import { createRoomLoop } from '../room-loop.js';
+import { socketHeartbeat } from '../engine/socket-heartbeat.js';
 import { newRoomCode, roomPassword, roomAdmissionError } from '../room-access.js';
 import { createWeaponMotionSlicer } from './motion.js';
 import { assetSender } from './assets.js';
@@ -17,7 +18,8 @@ import { navigation } from '../engine/arena-navigation.js';
 import { Room } from './rooms.js';
 import { arenaMode } from '../arena-modes.js';
 import { arsenals } from '../../shared/arena-weapons.js';
-import { tickRate, snapshotTicks, protocol, infectionRoles } from '../../shared/infection.js';
+import { tickRate, snapshotTicks, arenaProtocol as protocol } from '../../shared/arena.js';
+import { infectionRoles } from '../../shared/infection.js';
 import { infectionModelPath } from '../../shared/infection-models.js';
 import { registerRoleModels } from '../role-models.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION, compatibilityError } from '../../shared/online-build.js';
@@ -26,7 +28,7 @@ const base = fileURLToPath(new URL('../../', import.meta.url));
 // shared/physics.js has one global collision world per JS worker.
 let running = false;
 export async function launch(options) {
-  if (running) throw Error('Use a separate process for each infection map');
+  if (running) throw Error('Use a separate process for each arena map');
   running = true;
   try {
     const host = await createHost(options);
@@ -56,10 +58,12 @@ async function createHost({
   maxRooms = 4,
   catalog: availableRoles = infectionRoles,
   roster: configuredRoster = {},
+  behavior: configuredBehavior,
   registry,
   sceneProps,
 } = {}) {
   const rules = arenaMode(mode);
+  const behavior = rules.Match.resolveBehavior(configuredBehavior);
   if (rules.mapKey && rules.mapKey !== key) throw Error('Unsupported arena map');
   // Rooms created later must use the same roster that selected the model files.
   const roster = structuredClone(configuredRoster);
@@ -256,8 +260,7 @@ async function createHost({
       epoch = performance.now();
     const gateway = request.headers['x-cs2-gateway'] === '1' && !!process.env.DUSTII_PRIVATE_MAP_ID;
     const timeout = setTimeout(() => socket.close(4000, '加入超时'), 30000);
-    socket.alive = true;
-    socket.on('pong', () => (socket.alive = true));
+    socket.heartbeat = socketHeartbeat(socket);
     socket.on('error', () => socket.terminate());
     socket.on('close', (code, reason) => {
       clearTimeout(timeout);
@@ -317,7 +320,7 @@ async function createHost({
           if (!room) {
             if (rooms.size >= maxRooms) throw Error('服务器当前房间数量已达上限');
             room = new Room(newRoomCode(rooms), {
-              mode, map, nav, catalog, roster, sceneProps, password, winTarget: join.winTarget, antiCheat, telemetry,
+              mode, map, nav, catalog, roster, behavior, sceneProps, password, winTarget: join.winTarget, antiCheat, telemetry,
             });
           }
           const clientIpHash = gateway && /^[a-f0-9]{12}$/.test(request.headers['x-cs2-client-ip-hash'])
@@ -382,13 +385,7 @@ async function createHost({
     beforePoll(now) {
       if (now >= ping) {
         ping = now + 5000;
-        for (const s of wss.clients) {
-          if (!s.alive) s.terminate();
-          else {
-            s.alive = false;
-            s.ping();
-          }
-        }
+        for (const socket of wss.clients) socket.heartbeat();
       }
     },
     // Actors still advance during the grace period, even when the room is empty.

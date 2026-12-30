@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { infectionFrame, infectionSkill, infectionTouchActions } from '../client/infection/presentation.js';
+import { infectionSkill } from '../client/infection/presentation.js';
+import { arenaFrame, arenaTouchActions } from '../client/arena/presentation.js';
 import { bindTouchActions } from '../client/touch-actions.js';
 
 function button(action, textContent, slot, layoutId = action, aria = null) {
@@ -48,6 +49,7 @@ test('mode frame keeps local equipment private, converts time once and counts re
     players: [me, { id: 2, status: 'down', role: 'ghost' }, { id: 3, status: 'out', role: 'ghost' }],
   };
   const options = {
+    mode: 'infection',
     state,
     me,
     kit,
@@ -55,7 +57,7 @@ test('mode frame keeps local equipment private, converts time once and counts re
     waiting: false,
     teamOf: (p) => (p.role === 'human' ? 'CT' : 'T'),
   };
-  const { viewer, snapshot } = infectionFrame(options);
+  const { viewer, snapshot } = arenaFrame(options);
   assert.deepEqual(snapshot.scores, { CT: 1, T: 1 });
   assert.equal(snapshot.room, options.room);
   assert.equal(snapshot.time, 8500);
@@ -69,7 +71,7 @@ test('mode frame keeps local equipment private, converts time once and counts re
     false
   );
   assert.equal('team' in me, false);
-  const waiting = infectionFrame({ ...options, waiting: true, kit: null }).viewer;
+  const waiting = arenaFrame({ ...options, waiting: true, kit: null }).viewer;
   assert.equal(waiting.alive, false);
   assert.deepEqual(waiting.inventory, []);
 });
@@ -87,7 +89,7 @@ test('temporary skills follow role, phase and life, then restore inspect without
   assert.equal(infectionSkill('transform', 'active', true), null);
   assert.equal(infectionSkill('transform', 'finale', true).label, '变身');
   const transformed = { ...base, slot: 3, slots: [], equipment: false, weapon: 'knife' };
-  transformed.actions = infectionTouchActions({ ...transformed, action });
+  transformed.actions = arenaTouchActions({ ...transformed, action });
   assert.equal(render(transformed), true);
   assert.equal(render(transformed), false, 'no layout re-measure for a repeated state');
   assert.equal(inspect.dataset.actionKind, 'skill');
@@ -96,14 +98,14 @@ test('temporary skills follow role, phase and life, then restore inspect without
   assert.equal(primary.hidden, true);
   assert.equal(utility.hidden, true);
   assert.deepEqual([left.textContent, fire.textContent], ['轻击', '轻击']);
-  assert.equal(render({ ...base, actions: infectionTouchActions({ ...base, kit }) }), true);
+  assert.equal(render({ ...base, actions: arenaTouchActions({ ...base, kit }) }), true);
   assert.equal(inspect.dataset.actionKind, undefined);
   assert.equal(inspect.getAttribute('aria-label'), '检视武器');
   assert.equal(inspect.textContent, '检视');
   assert.equal(primary.hidden, false);
   assert.equal(utility.textContent, '雷 ×2');
   assert.equal(utility.disabled, false);
-  render({ ...base, actions: infectionTouchActions({ ...base, kit: { ...kit, grenades: 0 } }) });
+  render({ ...base, actions: arenaTouchActions({ ...base, kit: { ...kit, grenades: 0 } }) });
   assert.equal(utility.disabled, true);
   render(base);
   assert.equal(utility.textContent, '道具');

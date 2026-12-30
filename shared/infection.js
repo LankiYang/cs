@@ -108,13 +108,13 @@ export function roleCatalog(variants = {}) {
   return Object.freeze(result);
 }
 export const infectionRoles = roleCatalog();
-export const protocol = 'infection-v1';
+export { arenaProtocol as protocol, arenaRadio as infectionRadio } from './arena.js';
 export const infectionRules = Object.freeze({
   warmup: 15,
   startingMoney: arenaRules.startingMoney,
   duration: 180,
   respawn: 5,
-  grace: 12,
+  grace: arenaRules.grace,
   throwRecovery: arenaRules.throwRecovery,
   carrierHp: infectionRoles.carrier.hp,
   alphaHp: infectionRoles.alpha.hp,
@@ -124,7 +124,3 @@ export const infectionRules = Object.freeze({
   moraleStep: 0.12,
   moraleLimit: 6,
 });
-
-export const infectionRadio = Object.freeze([
-  '集合守高点', '一起突破', '附近有敌人', '需要队友支援', '撤退换点', '注意补给',
-]);

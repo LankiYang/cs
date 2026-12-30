@@ -14,7 +14,7 @@ import { tickRate } from '../../shared/arena.js';
 import { canTeamUseWeapon, normalizeWeapon, WEAPONS } from '../../shared/weapons.js';
 import { createPlayerState, isHullClear } from '../../shared/physics.js';
 import { shotPose, loadout, selectWeapon, combat, Drops, arenaUtility } from './arena-combat.js';
-import { cooldownSeconds, immune, shielded, speedScale } from './actor-effects.js';
+import { cooldownSeconds, immune, shielded, skillPressed, speedScale } from './actor-effects.js';
 
 const dt = 1 / tickRate;
 
@@ -24,9 +24,31 @@ const clamp = (n, limit) => (Number.isFinite(n) ? Math.max(-limit, Math.min(limi
 // Shared by arena modes. Input, movement, weapon simulation and snapshots run
 // here. Each mode owns its roster, round clock, bot decisions and resolution.
 export class ArenaMatch {
+  static botDefaults = Object.freeze({});
+
+  // Only the server sets tactics. Resolve before loading a map and also for
+  // directly constructed simulations, using the same mode-specific keys.
+  static resolveBehavior(overrides = {}) {
+    if (!overrides || typeof overrides !== 'object' ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(overrides))) {
+      throw Error('Expected bot behavior settings');
+    }
+    const settings = { ...this.botDefaults };
+    for (const [key, value] of Object.entries(overrides)) {
+      if (!Object.hasOwn(settings, key)) throw Error('Unknown bot behavior setting: ' + key);
+      const valid = typeof settings[key] === 'boolean'
+        ? typeof value === 'boolean'
+        : Number.isFinite(value) && (key.endsWith('Seconds') ? value > 0 : value >= 0);
+      if (!valid) throw Error('Invalid bot behavior setting: ' + key);
+      settings[key] = value;
+    }
+    return Object.freeze(settings);
+  }
+
   constructor({
     map,
     state,
+    behavior,
     seed = 1,
     round = 1,
     catalog,
@@ -36,6 +58,7 @@ export class ArenaMatch {
     nav,
     weapon = 'ak47',
   }) {
+    this.behavior = new.target.resolveBehavior(behavior);
     this.map = map;
     this.catalog = catalog;
     this.factions = factions;
@@ -275,6 +298,7 @@ export class ArenaMatch {
             (this.customFactions && !foes.some(t => t.id === a.botTarget)))) a.pending = null;
         this.botInput(a, foes, this.botWorlds.forViewer(a, this.frames));
       } else if (this.frames - a.lastInput > 12 || a.state.disconnectedAt !== null) a.input = {};
+      const skill = skillPressed(a);
       if (!a.bot) {
         a.held = a.input;
         // Held fire repeats. A held throw or skill must not consume the next charge.
@@ -286,7 +310,7 @@ export class ArenaMatch {
       stepRole(b, { ...i, speedScale: scale }, spec.jump, a.form,
         a.form ? props.filter(p => p.id !== a.id) : props);
       if (b.outOfWorld || b.y < -8) this.relocate(a);
-      if (i.skill && spec.skill && fighting) queue(a, null, spec.skill);
+      if (skill && spec.skill && fighting) queue(a, null, spec.skill);
     }
     separateActors(alive, scenery);
     const release = () => {

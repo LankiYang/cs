@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arenaLink, matchRuntime } from '../client/match-runtime.js';
 import { MatchView } from '../client/match-view.js';
-import { infectionFrame } from '../client/infection/presentation.js';
+import { arenaFrame } from '../client/arena/presentation.js';
 import { defenseStatus, defenseLoading, defensePresentation } from '../client/pve/presentation.js';
 import { encodeDeltaSnapshot, applyDeltaSnapshot } from '../shared/snapshot-delta.js';
 import { parseMatchRoute } from '../shared/static-runtime.js';
@@ -49,7 +49,7 @@ const state = {
 
 test('defense HUD shows the full wave count and a dead defender watches only teammates', () => {
   const me = { ...defender, status: 'out' };
-  const { viewer, snapshot } = infectionFrame({
+  const { viewer, snapshot } = arenaFrame({
     mode: 'pve', state: { ...state, players: [me, ...state.players.slice(1)] },
     me, waiting: false, teamOf: p => p.role === 'scout' ? 'CT' : 'T',
   });

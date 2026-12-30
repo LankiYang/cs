@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Scene, PerspectiveCamera } from 'three';
-import { actors } from '../client/infection/visuals.js';
-import { feedback } from '../client/infection/feedback.js';
+import { actors } from '../client/arena/visuals.js';
+import { feedback } from '../client/arena/feedback.js';
 import { infectionRoles } from '../shared/infection.js';
 
 test('a removed creature leaves its final hit effect but no frozen model between waves', t => {

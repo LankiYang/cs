@@ -1,5 +1,7 @@
 # 新模式接入
 
+先读[通用 FPS 的职责分工和验收范围](FPS-CORE.md)。现有客户端共用同一入口，竞技场的界面和服务端规则分别登记。
+
 ## 选择改动范围
 
 | 需求 | 入口 | 保持共用的部分 |
@@ -82,15 +84,15 @@ const match = new PveMatch({ map, factions, objectiveFaction: 'human' });
 
 ## 复用房间和战斗逻辑
 
-团队、爆破和生化已共用下列模块。增加一种以枪战为主的模式时，优先沿用现有房间和客户端，在玩法层处理角色、胜负和结算差异。
+五种玩法共用下列模块。增加一种以枪战为主的模式时，优先沿用现有房间和客户端，在玩法层处理角色、胜负和结算差异。
 
 | 模块 | 共用的行为 | 玩法或宿主提供的内容 |
 |---|---|---|
 | `server/room-loop.js` | 按固定步长推进房间、定期下发状态，逐房间捕获异常 | 房间集合、有效性检查、推进和发送函数、异常与延迟处理。现有模式每秒模拟 30 次、下发 15 次 |
-| `server/snapshot-stream.js` 和 `shared/snapshot-delta.js` | 为每个连接保留已确认的快照，处理乱序、缺帧和重同步 | 先过滤阵营可见性与私人信息，再编码。只在同一帧、同一可见视图内复用差量。事件需要另行保证投递与去重 |
+| `server/engine/snapshot-channel.js` 和 `shared/snapshot-delta.js` | 为每个连接保留已确认的快照，处理乱序、缺帧和重同步 | 先过滤阵营可见性与私人信息，再编码。只在同一帧、同一可见视图内复用差量。事件需要另行保证投递与去重 |
 | `server/gunfire.js` | 统一开火原点、散布、弹丸、穿透、免伤与基础伤害 | 提供射手姿态和回溯后的目标，按需查询当前目标。用 onHit 汇总命中，等所有弹丸处理完再结算护甲、士气、击退和淘汰 |
 
-客户端按连接创建或重置 SnapshotReceiver。用 accept 还原状态，返回空值时跳过整个更新，包括随帧的个人信息。用 attach 将确认号随输入或心跳发出。服务端每条连接使用独立的 SnapshotSender，换局清空历史时延续序号，防止上局迟到的确认选中新局状态。
+客户端按连接创建或重置 SnapshotReceiver。用 accept 还原状态，返回空值时跳过整个更新，包括随帧的个人信息。用 attach 将确认号随输入或心跳发出。有序差量连接按发包进度保留基线。需要确认的连接由自己的 SnapshotChannel 维护 SnapshotSender，换局清空历史时延续序号，防止上局迟到的确认选中新局状态。全量与二进制连接沿用原格式。
 
 运行 `node --test tests/mode-runtime.mjs tests/infection-play.mjs tests/snapshot-delta.mjs tests/rtc-gateway.mjs`，再用浏览器验证创建和加入房间、开火、切枪、断线、换局及退出。新模式若有独立地图进程，仍需实现进程启动、房间协议及生命周期。
 
@@ -108,7 +110,7 @@ const match = new PveMatch({ map, factions, objectiveFaction: 'human' });
 
 ## 对局界面与操作
 
-- 模式提供一份面向界面的快照和本机视角。时间统一用毫秒，弹药、背包只放在本机视角里。可参考 `client/infection/presentation.js`。公用的 `HUD.updateFrame` 负责房号、连线信息、比分、阵营、血量和装备。回合目标、交互提示和身份技能由具体模式提供。常规模式仍通过 `HUD.update` 调用这条路径。
+- 模式提供一份面向界面的快照和本机视角。时间统一用毫秒，弹药、背包只放在本机视角里。竞技场参考 [arenaFrame](../../client/arena/presentation.js) 与[玩法登记表](../../client/arena/modes.js)。公用的 `HUD.updateFrame` 负责房号、连线信息、比分、阵营、血量和装备。回合目标、交互提示和身份技能由具体模式提供。常规模式仍通过 `HUD.update` 调用这条路径。
 - 用 `HUD.radarFrame` 传入当前镜头的位置和角度。专用地图可以传入自己的底图和投影参数，以及可见的补给位置。观战时焦点跟随正在观看的玩家，玩家可见性规则仍由玩法和服务器决定。
 - `TouchControls.update` 的 `actions` 按输入动作名传递临时显示文字、辅助标签、样式和隐藏、禁用状态。模式只能额外禁用按键。临时必需的按键用 `required` 标记，隐藏的原键在技能结束后自动恢复。模式代码无需查找触摸按钮或修改保存布局。布局在恢复、转屏、修改设置或必需键变化时更新。
 - 运行 `node --test tests/match-presentation.mjs tests/hud-events.test.mjs tests/infection-play.mjs`。本地大厅启动后运行 `PERF_PORT=39759 node scripts/qa-match-touch.mjs` 检查三个模式的按键、布局重测次数与暂停恢复。用 `node scripts/qa-infection.mjs` 单独检查变身、预先隐藏检视键、旋转屏幕、淘汰和观战。

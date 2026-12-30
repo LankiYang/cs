@@ -6,6 +6,8 @@ const { hideSeconds, searchSeconds } = matchModes.modes.prophunt;
 export const huntLoading = {
   description: '躲进日轮石室的陈设里，或从静物中找出对手。',
   team: '猎人 / 躲藏者',
+  equipment: '两局换边',
+  wordmark: '随时随地CS',
   tip: '躲藏者可切换伪装。猎人可在躲藏阶段购枪，两局交换身份。',
   summary: '4 对 4 · 两局换边 · 躲藏 ' + hideSeconds + ' 秒，搜寻 ' + searchSeconds + ' 秒',
 };
@@ -47,6 +49,24 @@ export function huntStatus(state, me, waiting, wins, totalRounds) {
 }
 
 export const huntPresentation = {
+  intro: huntLoading,
+  observerRole: 'hunter',
+  privateRoster: true,
+  preserveFormInput: true,
+  weaponPrefix: '猎人 · ',
+  snapshot: state => ({ scores: { CT: state.hunt.hunters, T: state.hunt.hiders } }),
+  validate: state => !state.hunt && '躲猫猫状态不匹配，请返回大厅重新进入',
+  unarmed: me => ({ weapon: entityForm(me.form)?.name ?? '观战', skin: '', hint: '' }),
+  action: (me, _spec, _state, playable) => me.role === 'hider' && playable ? disguiseAction : null,
+  disguised: me => me.role === 'hider',
+  prompt: huntPrompt,
+  constrainInput(packet, state, me) {
+    if (me.role === 'hunter' && state.phase === 'warmup') {
+      Object.assign(packet, { forward: 0, right: 0, jump: false, crouch: false, fire: false, alt: false, throw: false });
+    }
+  },
+  privateHit: personal => personal?.huntHit,
+  killLabel: '找到躲藏者',
   loading: huntLoading.summary,
   teams: { CT: '猎人', T: '躲藏者' },
   headers: ['玩家', '身份', '伪装', '生命', '状态', '得分'],

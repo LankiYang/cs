@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { infectionTouchActions } from '../client/infection/presentation.js';
+import { arenaTouchActions } from '../client/arena/presentation.js';
 import { routeSockets } from '../client/private-game-config.js';
 import { arsenals } from '../shared/arena-weapons.js';
 import { WEAPONS } from '../shared/weapons.js';
@@ -21,7 +21,7 @@ test('Pyramid advertises only primary slots and rejects pistols in the starting 
 
 test('infection shows alternate fire for scoped weapons, knife and observer cycling', () => {
   const hidden = (weapon, alive = true, canCycle = false) =>
-    infectionTouchActions({ weapon, alive, canCycle }).altFire.hidden;
+    arenaTouchActions({ weapon, alive, canCycle }).altFire.hidden;
   for (const id of ['awp', 'ssg08', 'scar20', 'sg553', 'aug', 'g3sg1', 'knife']) assert.equal(hidden(id), false, id);
   assert.equal(hidden('ak47'), true);
   assert.equal(hidden('knife', false), true);

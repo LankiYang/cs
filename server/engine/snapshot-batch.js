@@ -1,5 +1,3 @@
-import { encodeDeltaSnapshot } from '../../shared/snapshot-delta.js';
-
 // A moving disguise should not force a retransmission of every stationary
 // object. Indices are valid only in the named ACK base, in its opaque ID order.
 function compactMoves(packet, base) {
@@ -29,23 +27,9 @@ export class SnapshotBatch {
   }
 
   encode(peer, now, full, marker) {
-    let packet;
-    if (peer.stream) {
-      packet = peer.stream.encode(this.state, now, { full, marker, cache: this.#patches });
-      if (!packet) return null;
-      if (peer.propMoves) packet = compactMoves(packet, peer.stream.baseline);
-    } else {
-      const base = peer.baseline;
-      if (full || !base) packet = this.state;
-      else {
-        packet = this.#patches.get(base);
-        if (!packet) {
-          packet = encodeDeltaSnapshot(this.state, base);
-          this.#patches.set(base, packet);
-        }
-      }
-      peer.baseline = this.state;
-    }
+    let packet = peer.stream.encode(this.state, now, { full, marker, cache: this.#patches });
+    if (!packet) return null;
+    if (peer.propMoves) packet = compactMoves(packet, peer.stream.baseline);
 
     // Send only the connection-local generation, never the server's scope key.
     // Deltas inherit it from their base. Changing scope always forces a full.

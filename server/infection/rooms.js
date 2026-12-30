@@ -1,14 +1,13 @@
 import { arenaMode } from '../arena-modes.js';
 import { say } from '../team-social.js';
-import { infectionRadio } from '../../shared/infection.js';
 import { afkLimits, initAfkState, resetAfkState, isActiveInputMessage, advanceAfk } from '../afk.js';
 import { RoomLifetime } from '../room-lifecycle.js';
-import { SnapshotSender } from '../snapshot-stream.js';
+import { SnapshotChannel } from '../engine/snapshot-channel.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import { arenaBatch } from './projection.js';
 import { sentViewTime, tickTime } from '../../shared/snapshot-view.js';
 import { arenaPrimary } from '../../shared/arena-weapons.js';
-import { tickRate, snapshotTicks, protocol, infectionRules } from '../../shared/infection.js';
+import { tickRate, snapshotTicks, arenaProtocol, arenaRadio, arenaRules } from '../../shared/arena.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION } from '../../shared/online-build.js';
 
 // The transport authenticates a seat with a random resume key. The game never receives a client-selected ID.
@@ -35,7 +34,7 @@ export class Room {
     this.telemetry = telemetry;
     this.afk = afkLimits(afkKickMs, afkWarnMs);
     this.afkLastCheck = 0;
-    this.options = options;
+    this.options = { ...options, behavior: this.rules.Match.resolveBehavior(options.behavior) };
     this.peers = new Map();
     this.round = 0;
     this.frame = 0;
@@ -51,18 +50,16 @@ export class Room {
   resetStream(peer) {
     peer.views.clear();
     peer.stream?.reset();
-    peer.baseline = null;
     peer.full = true;
     peer.round = this.round;
     peer.eventCursor = peer.confirmedEvent = this.match.serial;
   }
   acknowledge(peer, ackSid) {
-    if (!peer.stream || !peer.socket || this.peers.get(peer.secret) !== peer) return;
-    const confirmed = peer.stream.acknowledge(ackSid);
+    if (!peer.socket || !peer.stream.usesAck || this.peers.get(peer.secret) !== peer) return;
+    const confirmed = peer.stream.acknowledge(ackSid, Date.now());
     if (confirmed) {
       peer.confirmedEvent = confirmed.marker;
-      const rtt = Date.now() - confirmed.sentAt;
-      if (rtt >= 1 && rtt <= 2000) this.telemetry?.recordServerRtt(peer.securityId, rtt);
+      if (confirmed.rtt !== null) this.telemetry?.recordServerRtt(peer.securityId, confirmed.rtt);
     }
     if (ackSid === 0) peer.eventCursor = peer.confirmedEvent;
   }
@@ -202,7 +199,7 @@ export class Room {
   }
   chat(peer, { channel, text }) {
     const actor = this.match.actors.get(peer.id);
-    if (!actor || peer.waiting || !infectionRadio.includes(text))
+    if (!actor || peer.waiting || !arenaRadio.includes(text))
       return { ok: false, message: '请在入场后使用快捷指令' };
     const team = actor.spec.team === 'human' ? 'CT' : 'T';
     const speaker = { id: peer.id, name: '#' + peer.id, team, alive: actor.state.status === 'alive', chatRate: peer.chatRate };
@@ -274,7 +271,7 @@ export class Room {
   }
   connect(socket, join, context = {}) {
     if (join.mode !== undefined && join.mode !== this.mode) throw Error('房间玩法不匹配');
-    if (join.version !== protocol) throw Error('客户端版本不匹配');
+    if (join.version !== arenaProtocol) throw Error('客户端版本不匹配');
     const weapon = arenaPrimary(join.weapon);
     this.lifetime.prune();
     let peer = this.peers.get(join.resumeToken);
@@ -313,8 +310,8 @@ export class Room {
     peer.socket = socket;
     initAfkState(peer, Date.now());
     peer.views = new Map();
-    peer.stream = join.snapshotDelta === 1 && join.ackDelta === 1 ? new SnapshotSender() : null;
-    peer.propMoves = Boolean(peer.stream && join.propMoves === 1);
+    peer.stream = new SnapshotChannel(join);
+    peer.propMoves = peer.stream.usesAck && join.propMoves === 1;
     this.resetStream(peer);
     this.lifetime.joined(peer.secret);
     if (!peer.waiting) this.match.link(peer.id, true, peer.weapon);
@@ -327,11 +324,11 @@ export class Room {
         clientBuild: CLIENT_BUILD,
         rulesVersion: RULES_VERSION,
         assetVersion: ASSET_VERSION,
-        ackDelta: peer.stream ? 1 : 0,
+        ackDelta: peer.stream.usesAck ? 1 : 0,
         ...(peer.propMoves && { propMoves: 1 }),
         id: peer.id,
         resumeToken: peer.secret,
-        reconnectGraceMs: infectionRules.grace * 1000,
+        reconnectGraceMs: arenaRules.grace * 1000,
         resumed,
         room: this.key,
         locked: Boolean(this.password),
@@ -340,7 +337,7 @@ export class Room {
         snapshotRate: tickRate / snapshotTicks,
         movementProtocol: 1,
         shotProtocol: 1,
-        version: protocol,
+        version: arenaProtocol,
       })
     );
     return peer;
@@ -361,11 +358,10 @@ export class Room {
     this.finishSecurity(peer, reason);
     peer.socket = null;
     peer.stream = null;
-    peer.baseline = null;
     peer.views.clear();
     if (!peer.waiting) this.match.link(peer.id, false);
     if (left) this.release(peer);
-    else this.lifetime.reserve(peer.secret, peer, infectionRules.grace * 1000);
+    else this.lifetime.reserve(peer.secret, peer, arenaRules.grace * 1000);
     if (![...this.peers.values()].some((p) => p.socket)) this.lifetime.vacant();
   }
   input(peer, msg) {

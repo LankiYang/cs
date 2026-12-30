@@ -1,5 +1,5 @@
 import { infectionRoles, infectionRules } from '../shared/infection.js';
-import { activateShield, healHealth, immune, shielded, startLife } from './engine/actor-effects.js';
+import { activateShield, advanceLevel, canAct, healHealth, immune, shielded, startLife } from './engine/actor-effects.js';
 import { resolveCombat } from './engine/combat-events.js';
 import { defaultFactions } from './engine/factions.js';
 // Isolated simulation. Only the authoritative game loop may enqueue resolved hits.
@@ -158,7 +158,7 @@ export function createInfectionRound({
       p.disconnectedAt = null;
       return;
     }
-    if (phase === 'warmup' || !active(p) || p.disconnectedAt !== null || p.life !== a.life) return;
+    if (phase === 'warmup' || !canAct(p) || p.life !== a.life) return;
     if (a.type === 'transform' && phase === 'finale' && catalog[p.role].skill === 'transform') {
       change(p, 'guardian');
       emit('transform', p.id);
@@ -182,13 +182,7 @@ export function createInfectionRound({
       if (a.type !== 'claw') return;
       if (catalog[t.role].gun) {
         if (!resolveCombat(p, t, a, { infect, points: 2, weapon: 'knife' }, publishCombat)) return;
-        const upgrade = catalog[p.role].evolution?.[p.level - 1];
-        if (upgrade && p.infections >= upgrade[0]) {
-          p.level++;
-          p.hp += upgrade[1] - p.maxHp;
-          p.maxHp = upgrade[1];
-          emit('evolve', p.id);
-        }
+        if (advanceLevel(p, catalog[p.role].evolution, p.infections)) emit('evolve', p.id);
       } else {
         resolveCombat(p, t, a, {
           damage: catalog[p.role].claw[a.heavy ? 1 : 0], points: 2, weapon: 'knife',

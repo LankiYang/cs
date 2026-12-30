@@ -1,7 +1,6 @@
-import { Vector3, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 import { arenaLink } from '../match-runtime.js';
 
-export function createDefenseHUD(hud, phase, world) {
+export function createDefenseHUD(hud, phase, world, { Vector3, Mesh, MeshBasicMaterial, RingGeometry }) {
   // The floor ring gives the objective a footprint without hiding targets or
   // introducing cover that doesn't exist in the server's collision model.
   const ring = new Mesh(new RingGeometry(0.95, 1.05, 48), new MeshBasicMaterial({

@@ -10,7 +10,7 @@ import { Room } from '../server/infection/rooms.js';
 import { protocol } from '../shared/infection.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
 import { huntStatus, disguiseAction, huntPrompt } from '../client/prophunt/presentation.js';
-import { infectionFrame, infectionTouchActions, localViewer } from '../client/infection/presentation.js';
+import { arenaFrame, arenaTouchActions, localViewer } from '../client/arena/presentation.js';
 
 const map = await loadMap('depot');
 const create = options => new PropHuntMatch({ map, ...options });
@@ -111,13 +111,13 @@ test('masked listeners hear gunfire and grenades across disguise changes without
 test('observer counts and team-relative scores survive hidden seats and a side swap', () => {
   const state = { round: 2, phase: 'warmup', players: [], time: 1, hunt: { hunters: 4, hiders: 3 } };
   const me = localViewer(state, '1', true, [0, 0]);
-  const result = infectionFrame({ mode: 'prophunt', state, me, waiting: true, teamOf: () => 'CT' });
+  const result = arenaFrame({ mode: 'prophunt', state, me, waiting: true, teamOf: () => 'CT' });
   assert.deepEqual(result.snapshot.scores, { CT: 4, T: 3 });
   assert.equal(result.viewer.alive, false);
   const wins = { survivors: 1, infected: 0 };
   assert.match(huntStatus(state, { role: 'hunter' }, false, wins, 2).phase, /我方 0 : 1/);
   assert.match(huntStatus(state, { role: 'hider' }, false, wins, 2).phase, /我方 1 : 0/);
-  const actions = infectionTouchActions({ alive: true, warm: true, action: disguiseAction, disguised: true });
+  const actions = arenaTouchActions({ alive: true, warm: true, action: disguiseAction, disguised: true });
   assert.ok(actions.fire.hidden && actions.altFire.hidden && actions.buy.hidden && actions.reload.hidden);
   assert.equal(actions.inspect.label, '变形');
   const hider = { role: 'hider', form: huntForms[0].id, status: 'alive' };

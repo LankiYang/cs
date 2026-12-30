@@ -7,14 +7,9 @@ import WeaponWorker from '../remote-weapon-worker.js?worker&inline';
 import { RemoteWeaponGeometry } from '../remote-weapon-geometry.js';
 import { parseMatchRoute, lobbyHref, getStaticRuntime } from '../../shared/static-runtime.js';
 import { copyRoomInvite } from '../room-access.js';
-import {
-  handleInfectionNotice,
-  infectionFrame,
-  localViewer,
-  infectionPresentation,
-  infectionSkill,
-  infectionUtilityEvent,
-} from './presentation.js';
+import { mountArenaHUD } from './hud.js';
+import { handleArenaNotice, itemName, localViewer, arenaUtilityEvent } from './presentation.js';
+import { arenaPresentation, exclusiveEvents } from './modes.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { hydrateHomeImages } from '../image-asset-url.js';
 import { shotKick, decayKick } from '../shot-prediction.js';
@@ -26,24 +21,18 @@ import { normalizeFlatScale, renderPixelRatio } from '../../shared/render-qualit
 import { feedback } from './feedback.js';
 import { preferences } from '../persistence.js';
 import { Crosshair } from '../crosshair.js';
+import { shopControls } from '../engine/shop-controls.js';
 import { WeaponShop } from '../shop.js';
 import { readLocalEquipment } from '../toy-cloud-progress.js';
 import * as T from 'three';
 import { arenaShopWeapons } from '../../shared/arena-weapons.js';
-import { tickRate, supplies } from '../../shared/arena.js';
-import { infectionRules } from '../../shared/infection.js';
+import { tickRate } from '../../shared/arena.js';
 import { actors, arena, prepareAssets } from './visuals.js';
 import { controls } from './input.js';
-import './interface.css';
-import '../pve/hud.css';
-import '../prophunt/hud.css';
+import './styles.css';
 import { arenaLink } from '../match-runtime.js';
-import { createDefenseHUD } from '../pve/hud.js';
-import { defensePresentation } from '../pve/presentation.js';
-import { disguiseAction, huntPresentation, huntPrompt } from '../prophunt/presentation.js';
-import { entityForm } from '../../shared/entity-forms.js';
 
-export function createInfectionRound({
+export function createArenaRound({
   mode,
   world,
   camera,
@@ -69,9 +58,7 @@ export function createInfectionRound({
   leaveMatch,
   failMatch,
 }) {
-  const defense = mode === 'pve';
-  const hunt = mode === 'prophunt';
-  const presentation = hunt ? huntPresentation : defense ? defensePresentation : infectionPresentation;
+  const presentation = arenaPresentation(mode);
   const $ = (id) => document.getElementById(id);
   let touch = mobileDevice();
   const text = (id, value) => {
@@ -89,7 +76,7 @@ export function createInfectionRound({
     waiting,
     playing = false;
   let renderedView = null,
-    lastEvent = 0, lastHuntHit = 0;
+    lastEvent = 0, lastPrivateHit = 0;
   let seq = 0,
     life = '',
     lastFrame = 0,
@@ -107,7 +94,7 @@ export function createInfectionRound({
   const { tone, unlock } = sound;
   function dispose() {
     playing = connected = false;
-    defenseHUD?.dispose();
+    modeHUD?.dispose();
     models?.dispose();
     models = null;
     window.removeEventListener('resize', resize);
@@ -125,38 +112,9 @@ export function createInfectionRound({
     leaveMatch();
     location.replace(lobbyHref());
   }
-  function updateShop() {
-    shop.update({
-      player: shopPlayer(),
-      mode,
-      round: { buyEndsAt: presentation.buyEndsAt(state) * 1000 },
-      time: state.time * 1000,
-    });
-  }
-  function toggleBuy() {
-    const opening = $('buy-menu').hidden;
-    if (opening) {
-      if (!connected || !me || waiting) return;
-      if (config?.catalog?.[me.role]?.gun !== true) {
-        notice(presentation.unavailable);
-        return;
-      }
-      if (meData?.buyAllowed !== true) {
-        notice(meData?.buyReason || '开战后不能购买或更换武器');
-        return;
-      }
-    }
-    $('buy-menu').hidden = !opening;
-    $('pause-menu').hidden = true;
-    input.shop(opening);
-    if (opening) {
-      updateShop();
-      $('close-buy').focus();
-    }
-  }
   $('cancel-load').onclick = $('back-load').onclick = leave;
   $('retry-load').onclick = () => location.reload();
-  text('loading-weapon', hunt ? '猎人 · ' + weapon.toUpperCase() : weapon.toUpperCase());
+  text('loading-weapon', (presentation.weaponPrefix ?? '') + weapon.toUpperCase());
   text('load-bytes', presentation.loading);
   function loading(step, label) {
     text('load-label', label);
@@ -198,26 +156,29 @@ export function createInfectionRound({
     refund: (weapon) => sendPacket({ type: 'refund', weapon }),
     request: () => notice(modeLabel + '不支持给队友发枪'),
     donate: () => notice(modeLabel + '不支持给队友发枪'),
-    close: () => toggleBuy(),
+    close: () => buyMenu.toggle(),
   });
-  const banner = (msg) => {
-    display.messageTitle.textContent = msg;
-    $('center-message').hidden = !msg;
-  };
-  const { teams, headers } = presentation;
-  document.querySelector('.ct-score small').textContent = teams.CT;
-  document.querySelector('.t-score small').textContent = teams.T;
+  const buyMenu = shopControls(shop, $('pause-menu'), {
+    canOpen() {
+      if (!connected || !me || waiting) return false;
+      if (config?.catalog?.[me.role]?.gun !== true) {
+        notice(presentation.unavailable);
+        return false;
+      }
+      if (meData?.buyAllowed === true) return true;
+      notice(meData?.buyReason || '开战后不能购买或更换武器');
+      return false;
+    },
+    snapshot: () => ({
+      player: shopPlayer(), mode,
+      round: { buyEndsAt: presentation.buyEndsAt(state) * 1000 },
+      time: state.time * 1000,
+    }),
+    enter: () => input.shop(true),
+    resume: () => input.shop(false),
+  });
   const modeLabel = matchModes.labels[mode];
-  document.querySelector('#scoreboard h2').textContent = modeLabel;
-  document
-    .querySelectorAll('#scoreboard th')
-    .forEach((el, i) => (el.textContent = headers[i]));
-  const phase = document.createElement('div');
-  phase.id = 'phase';
-  const identity = document.createElement('div');
-  identity.id = 'identity';
-  $('hud').append(phase, identity);
-  const defenseHUD = defense ? createDefenseHUD($('hud'), phase, world) : null;
+  const modeHUD = mountArenaHUD({ display, modeLabel, mode, presentation, world, observation });
   const teamOf = (p) => (config.catalog[p.role].team === 'human' ? 'CT' : 'T');
 
   let recoil = 0,
@@ -241,11 +202,8 @@ export function createInfectionRound({
   );
   function send(fixedStep = false) {
     if (!connected || !me || waiting || me.status !== 'alive' || !canSend()) return;
-    const packet = snapshots.attach(input.packet());
-    if (hunt && me.role === 'hunter' && state.phase === 'warmup') {
-      Object.assign(packet, { forward: 0, right: 0, jump: false, crouch: false, fire: false, alt: false, throw: false });
-    }
-    packet.pitch = aimPitch(packet.pitch, recoil);
+    const packet = snapshots.attach(input.packet(recoil));
+    presentation.constrainInput?.(packet, state, me);
     if (getWeapon(me.weapon).zoomFovs?.length > 1 && !zoomed()) packet.alt = false;
     sendPacket({
       type: 'input',
@@ -259,32 +217,18 @@ export function createInfectionRound({
       movement.step(predictedBody, packet, true, seq);
       movedAt = time();
     }
-    // Predict the trigger edge immediately. Held shots follow the server's
-    // authoritative cadence, including interrupted reloads and switch lockout.
-    const held = packet.fire;
-    if (!prediction.triggerReady(held, false)) return;
-    prediction.triggered = true;
-    const kit = meData?.kit,
-      slot = kit?.slots[kit.slot];
-    if (
-      !slot?.ammo ||
-      !['active', 'finale'].includes(state.phase) ||
-      time() - lastFrame > 1.5 ||
-      packet.reload ||
-      packet.throw ||
-      (packet.slot != null && packet.slot !== kit.slot) ||
-      meData.readyAt > state.time ||
-      slot.readyAt > state.time ||
-      meData.pickup ||
-      prediction.pending.length
-    )
-      return;
-    const w = getWeapon(slot.id);
-    if (kit.reload > state.time && w.reloadStyle !== 'shell') return;
-    prediction.reserve(seq, performance.now(), w.id);
-    models.fire(w.id);
-    if (w.reloadStyle === 'shell' && kit.reload > state.time) audio.cancelReload();
-    audio.localShot(w.id, { team: teamOf(me), shooterId: id });
+    if (!prediction.triggerReady(packet.fire)) return;
+    const kit = meData?.kit, slot = kit?.slots[kit.slot];
+    if (!slot?.ammo || !['active', 'finale'].includes(state.phase) || time() - lastFrame > 1.5) return;
+    const w = getWeapon(slot.id), reloading = kit.reload > state.time;
+    if (!prediction.weaponReady(w, {
+      ammo: slot.ammo, reloading,
+      switching: packet.slot != null && packet.slot !== kit.slot,
+      locked: packet.reload || packet.throw || meData.readyAt > state.time || slot.readyAt > state.time || meData.pickup,
+    })) return;
+    prediction.predict(seq, performance.now(), w, {
+      reloading, audio, animate: weapon => models.fire(weapon), sound: { team: teamOf(me), shooterId: id },
+    });
     applyKick(w);
   }
 
@@ -308,7 +252,7 @@ export function createInfectionRound({
     unlock,
     zoomed,
     crosshair,
-    buy: () => toggleBuy(),
+    buy: buyMenu.toggle,
     onMode: (enabled) => {
       touch = enabled;
     },
@@ -345,28 +289,15 @@ export function createInfectionRound({
     text('cs-render-dimensions', canvas.width + ' × ' + canvas.height);
     camera.updateProjectionMatrix();
   }
-  const items = { grenade: '手雷', ammo: '备用弹药', power: '强化弹药' };
-  const itemName = (key) => items[key] || key.toUpperCase();
-  const labels = {
-    origin: '初始感染',
-    infect: '感染',
-    down: '击倒',
-    respawn: '复活',
-    eliminate: '终结',
-    evolve: '进化',
-    transform: '变身守卫',
-    left: '退出',
-    shield: '开启护盾',
-    pickup: '获得补给',
-  };
+  const labels = { eliminate: '终结', left: '退出', pickup: '获得补给', ...presentation.feed };
   function event(e, listener) {
-    if (mode !== 'infection' && ['origin', 'infect', 'transform', 'evolve', 'finale'].includes(e.kind)) return;
+    if (exclusiveEvents.has(e.kind) && !presentation.events?.includes(e.kind)) return;
     const localShot = e.kind === 'shot' && e.id === id && me.life === e.life && !waiting;
-    const predicted = localShot && prediction.pending.some((p) => p.id === e.shotId && p.weapon === e.weapon);
+    const predicted = localShot && prediction.predicted(e);
     models.event(e, id, time(), predicted);
     if (predicted) return;
     if (localShot && e.weapon === me.weapon) applyKick(getWeapon(e.weapon));
-    const utility = infectionUtilityEvent(e);
+    const utility = arenaUtilityEvent(e);
     if (utility) {
       models.utilityEvent(utility);
       audio.utilityEvent(
@@ -407,28 +338,15 @@ export function createInfectionRound({
     if (e.kind === 'result') {
       const team = config.catalog[me.role].team;
       const won = state.winner === team || (state.winner === 'survivors' && team === 'human');
-      if (mode === 'infection') toyProgress.recordInfectionEvent(e, { id, waiting, won });
+      presentation.record?.(toyProgress, e, { id, waiting, won });
       tone(won ? 830 : 145, 0.82, 0.15);
     } else if (e.by === id) {
-      if (mode === 'infection') toyProgress.recordInfectionEvent(e, { id, waiting });
+      presentation.record?.(toyProgress, e, { id, waiting });
     }
-    if (['origin', 'infect', 'transform', 'evolve', 'shield'].includes(e.kind) && e.id === id) {
-      const flash = $('pulse');
-      flash.style.setProperty(
-        '--tint',
-        e.kind === 'transform' ? '#ffbd3e' : e.kind === 'shield' ? '#42dfff' : '#ea472b'
-      );
-      flash.getAnimations?.().forEach((x) => x.cancel());
-      flash.animate?.([{ opacity: 0 }, { opacity: 0.89, offset: 0.14 }, { opacity: 0 }], { duration: 670 });
-      tone(e.kind === 'transform' ? 1140 : 174, 0.62, 0.16);
-    }
+    presentation.onEvent?.(e, { id, tone, notice });
     if (e.kind === 'drop') {
       notice('补给已投放 · 查看雷达金色标记');
       tone(991, 0.35);
-    }
-    if (e.kind === 'finale') {
-      notice('最后防线 · 队员可主动变身守卫');
-      tone(710, 0.55);
     }
     const confirmation = presentation.confirmation(e, id);
     if (confirmation) {
@@ -446,14 +364,10 @@ export function createInfectionRound({
       display.appendFeed(row, 3800);
       if (e.id === id) {
         const roleName = config.catalog[me.role].name;
-        if (e.kind === 'infect') notice(`被 #${e.by} 感染 · 你已成为${roleName}`);
-        else if (e.kind === 'origin') notice(`初始感染 · ${roleName}`);
-        else if (e.kind === 'transform') notice('守卫觉醒 · 双刃可永久淘汰感染者');
-        else if (e.kind === 'down') notice(`被击倒 · ${infectionRules.respawn} 秒后复活`);
-        else if (e.kind === 'eliminate') notice(presentation.eliminated);
-        else notice(e.item ? '获得 ' + itemName(e.item) : labels[e.kind]);
-        tone(e.kind === 'infect' ? 124 : 600, 0.36, 0.12);
-        if (e.kind === 'infect') display.damage();
+        notice(presentation.localNotice?.(e, roleName) ?? (e.kind === 'eliminate'
+          ? presentation.eliminated : e.item ? '获得 ' + itemName(e.item) : labels[e.kind]));
+        tone(presentation.noticeTone?.(e) ?? 600, 0.36, 0.12);
+        presentation.afterNotice?.(e, display);
       }
     }
   }
@@ -476,121 +390,24 @@ export function createInfectionRound({
       map: { metersPerSourceUnit: 1, overview: { size: side, scale: step, pos_x: left, pos_y: -top } },
     };
   }
-  function hud(wins, totalRounds) {
-    const spec = config.catalog[me.role],
-      kit = meData?.kit,
-      slot = kit?.slots[kit.slot],
-      now = state.time;
-    const warm = state.phase === 'warmup';
-    text('location', config.map.name);
-    text(
-      'round-time',
-      Math.floor(state.remaining / 60) + ':' + String(state.remaining % 60).padStart(2, '0')
-    );
-    const status = presentation.status(state, me, waiting, wins, totalRounds);
-    const phaseText = defenseHUD ? defenseHUD.update(status) : status.phase;
-    if (!defenseHUD) text('phase', phaseText);
-
-    const { viewer, snapshot } = infectionFrame({ mode, state, me, kit, waiting, room, teamOf });
-    const { players } = snapshot;
-    $('hud').classList.toggle('is-dead', !viewer.alive);
-    $('hud').classList.toggle('melee-only', !kit);
-    const cooldown = me.shield ? '护盾生效' : meData?.cooldown ? '冷却 ' + meData.cooldown + ' 秒' : '近战';
-    display.updateFrame(snapshot, viewer, {
-      modeLabel,
-      boardLabel: config.map.name + ' · ' + room + ' 号房',
-      ping,
-      labels: {
-        weapon: kit ? undefined : hunt ? (entityForm(me.form)?.name ?? '观战') : defense ? '观战' : spec.claw ? '感染利爪' : '守卫双刃',
-        skin: kit ? '手雷 × ' + kit.grenades : defense || hunt ? '' : cooldown,
-        hint: kit ? (slot.id === 'knife' ? '轻击 / 重击' : input.bind('reload') + ' 换弹') : hunt ? '' : cooldown,
-      },
-    });
+  function syncRoster(viewer, snapshot) {
     models.sync(snapshot);
     remotePlayers.push(snapshot, performance.now());
     spectator = viewer;
     const own = snapshot.players.find(p => p.id === id);
-    if (!hunt && !waiting && own?.reportId) {
+    if (!presentation.privateRoster && !waiting && own?.reportId) {
       recordPlayers(snapshot, room, own.reportId, mode, !roster);
     }
     roster = snapshot;
     observation.update(spectator, roster, performance.now());
-    const watching = viewer.alive ? null : players.find((p) => p.id === observation.targetId);
-    text(
-      'identity',
-      watching
-        ? '观战 #' + watching.id + '　' + config.catalog[watching.role].name
-        : waiting
-          ? '观战席'
-          : presentation.identity(me, spec)
-    );
-    const canCycle = !viewer.alive && observation.candidates(spectator, roster).length > 1;
-    if (!$('scoreboard').hidden) {
-      const boardValue = p => presentation.boardValue(p, state);
-      display.updateScoreboard(snapshot, viewer, null, {
-        description: phaseText,
-        teams,
-        key: players.map((p) => [p.role, p.hp, boardValue(p), p.score, p.status, p.down]),
-        cells: (p) => [
-          config.catalog[p.role].name,
-          boardValue(p),
-          p.hp,
-          p.status === 'alive' ? '存活' : p.down ? p.down + ' 秒' : '淘汰',
-          p.score,
-        ],
-      });
-    }
-    $('radar').hidden = waiting;
-    radar.supplies = state.drops;
-    const alive = viewer.alive;
-    banner(status.message);
-    const side = spec.base ?? me.role;
-    if ($('hud').dataset.side !== side) $('hud').dataset.side = side;
-    $('round-time').classList.toggle('danger', !warm && state.remaining <= 20);
-    const nearest = state.drops.reduce(
-      (min, d) => Math.min(min, Math.hypot(d.x - me.x, d.z - me.z)),
-      Infinity
-    );
-    const supply = !waiting && kit && Number.isFinite(nearest) ? '补给 ' + Math.ceil(nearest) + ' m' : '';
-    const near =
-      kit && state.drops.find((b) => Math.hypot(me.x - b.x, me.y - b.y, me.z - b.z) < supplies.range);
-    const disguised = hunt && me.role === 'hider';
-    const skill = disguised && alive && !state.winner ? disguiseAction :
-      mode === 'infection' ? infectionSkill(spec.skill, state.phase, alive && !state.winner) : null;
-    const hint =
-      !alive || warm || state.winner
-        ? ''
-        : me.ladder
-          ? '沿梯攀爬 · 跳跃脱离'
-          : meData?.pickup
-            ? '拾取中…'
-            : me.immune
-              ? '复活保护 · 攻击后解除'
-              : near
-                ? (touch ? '按住拾取 ' : '按住 ' + input.bind('interact') + ' 拾取 ') + itemName(near.type)
-                : skill && !meData.cooldown
-                  ? (touch ? '' : input.bind('inspect') + '  ') + skill.ariaLabel
-                  : kit?.power > now
-                    ? '强化弹药 ' + Math.ceil(kit.power - now) + 's'
-                    : '';
-    const prompt = hunt ? huntPrompt(state, me, meData, touch, input.bind) : hint || supply;
-    $('interact-prompt').hidden = !prompt;
-    text('interact-text', prompt);
-    display.interactTrack.hidden = !meData?.pickup;
-    if (meData?.pickup)
-      display.interactFill.style.width =
-        Math.max(0, Math.min(100, (1 - (meData.pickup - now) / supplies.hold) * 100)) + '%';
-    if (!$('buy-menu').hidden) updateShop();
-    input.update({
-      kit,
-      alive,
-      canCycle,
-      warm,
-      winner: state.winner,
-      action: skill,
-      disguised,
-      near,
+  }
+  function hud(wins, totalRounds) {
+    const controls = modeHUD.render({
+      state, me, meData, waiting, wins, totalRounds, config, room, ping,
+      teamOf, touch, input, radar, sync: syncRoster,
     });
+    buyMenu.refresh();
+    input.update(controls);
   }
   function stop(msg) {
     failMatch();
@@ -616,7 +433,7 @@ export function createInfectionRound({
       notice(msg.message);
       return true;
     }
-    if (msg.type === 'error') return handleInfectionNotice(msg, shop, notice);
+    if (msg.type === 'error') return handleArenaNotice(msg, shop, notice);
     if (msg.type === 'purchase') {
       shop.result(msg);
       notice('已购买 ' + getWeapon(msg.weapon).name + ' · 剩余 $' + msg.money);
@@ -648,8 +465,8 @@ export function createInfectionRound({
     if (msg.type !== 'frame') return;
     const next = snapshots.accept(msg.state);
     if (!next) return false;
-    if (defense && !next.pve) return stop('守点状态不匹配，请返回大厅重新进入');
-    if (hunt && !next.hunt) return stop('躲猫猫状态不匹配，请返回大厅重新进入');
+    const mismatch = presentation.validate?.(next);
+    if (mismatch) return stop(mismatch);
     connected = true;
 
     lastFrame = time();
@@ -665,7 +482,7 @@ export function createInfectionRound({
       if (newRound) {
         shop.cancel();
         lastEvent = 0;
-        lastHuntHit = 0;
+        lastPrivateHit = 0;
         models.reset();
         sound.reset();
       } else {
@@ -689,17 +506,13 @@ export function createInfectionRound({
     waiting = msg.waiting;
     meData = msg.me;
     const previousForm = me?.form;
-    me = localViewer(state, id, waiting, config.map.center);
+    me = localViewer(state, id, waiting, config.map.center, presentation.observerRole);
     if (!me) return stop('当前视角已失效，请重新进入房间');
-    // A new role may no longer be eligible to call toggleBuy().
-    if (!$('buy-menu').hidden && (state.phase !== 'warmup' || waiting || !meData?.buyAllowed || prev?.round !== state.round)) {
-      shop.cancel();
-      $('buy-menu').hidden = true;
-      input.shop(false);
-    }
+    if (state.phase !== 'warmup' || waiting || !meData?.buyAllowed || prev?.round !== state.round)
+      buyMenu.invalidate();
     // A disguise change invalidates the old hull's movement history, but it
     // must not release a held key, reset aim or cancel a touch joystick.
-    const key = [state.round, id, me.life, waiting, hunt ? null : me.form].join('/');
+    const key = [state.round, id, me.life, waiting, presentation.preserveFormInput ? null : me.form].join('/');
     const movementState = unpackMovementState(meData?.move);
     if (waiting || me.status !== 'alive' || !movementState) predictedBody = null;
     else if (!predictedBody || key !== life || previousForm !== me.form) {
@@ -722,13 +535,13 @@ export function createInfectionRound({
     }
     prediction.expire(performance.now());
     hud(msg.wins, msg.totalRounds);
-    if (hunt && meData?.huntHit?.seq > lastHuntHit) {
-      const hit = meData.huntHit;
-      lastHuntHit = hit.seq;
+    const hit = presentation.privateHit?.(meData);
+    if (hit?.seq > lastPrivateHit) {
+      lastPrivateHit = hit.seq;
       display.hit(false, hit.damage);
       audio.hit({ headshot: false, weapon: me.weapon });
       if (hit.kills) {
-        display.showKillConfirmation({ title: '找到躲藏者', victim: '', combo: hit.kills });
+        display.showKillConfirmation({ title: presentation.killLabel, victim: '', combo: hit.kills });
         audio.kill({ headshot: false });
       }
     }
@@ -830,7 +643,7 @@ export function createInfectionRound({
     });
     $('crosshair').hidden = observer || aim || !!me.form;
     camera.updateProjectionMatrix();
-    defenseHUD?.locate(camera, aim);
+    modeHUD.locate?.(camera, aim);
     crosshair.update({
       alive: !observer,
       scoped: aim,
@@ -882,7 +695,8 @@ export function createInfectionRound({
   return {
     prepare,
     showResult(wins) {
-      defenseHUD.finish(wins, route?.isStaticPlay ? mapId : null, lobbyHref());
+      if (modeHUD?.finish) modeHUD.finish(wins, route?.isStaticPlay ? mapId : null, lobbyHref());
+      else location.replace(lobbyHref());
     },
     suspendGraphics() {
       shop.cancel();

@@ -59,9 +59,7 @@ async function configureMatch(){
   const configSuffix=configQuery.toString()?('?'+configQuery.toString()):'';
  const mode=initialParams.get('matchMode')||'defuse';
  if(matchRuntime(mode,parsedMatchRoute?.mapId,isOfflineMode)==='arena'){
-  document.body.classList.add('infection','portal-room');
-  if(mode==='pve')document.body.classList.add('pve');
-  if(mode==='prophunt')document.body.classList.add('prophunt');
+  document.body.classList.add('arena-match','portal-room',mode);
   document.getElementById('menu').hidden=true;
   const pulse=document.createElement('div');
   pulse.id='pulse';

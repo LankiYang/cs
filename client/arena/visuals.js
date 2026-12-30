@@ -1,11 +1,11 @@
-import { createSunBlade } from './sun-blades.js';
-import { createShield } from './shield.js';
+import { createSunBlade } from '../infection/sun-blades.js';
+import { createShield } from '../infection/shield.js';
 import { getStaticRuntime } from '../../shared/static-runtime.js';
 import { fetchAssetDownload } from '../download-origin.js';
 import { arenaPositions, initArenaPhysics } from '../../shared/arena-physics.js';
 import { squadAssets, squadMember } from './squad.js';
 import { wallPositions } from '../../shared/arena-walls.js';
-import { InfectionWeapons } from './guns.js';
+import { ArenaWeapons } from './guns.js';
 import { EntityViews } from '../entity-views.js';
 import { Effects } from '../shot-effects.js';
 import { allowOptionalPrefetch } from '../device-profile.js';
@@ -445,7 +445,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
   const remoteById = new Map(),
     effects = new Map(),
     attack = new Map();
-  const guns = new InfectionWeapons(viewCam);
+  const guns = new ArenaWeapons(viewCam);
   let hand,
     fallbackAt = 0,
     weapon = '',

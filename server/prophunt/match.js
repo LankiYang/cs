@@ -1,13 +1,13 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
 import { loadout } from '../engine/arena-combat.js';
 import { resolveCombat } from '../engine/combat-events.js';
-import { push } from '../engine/actor-effects.js';
+import { actorState, applyHitImpulse, canAct, skillPressed } from '../engine/actor-effects.js';
 import { propOrder } from '../engine/scene-props.js';
 import { arenaRules, tickRate } from '../../shared/arena.js';
 import { entityForm, huntForms } from '../../shared/entity-forms.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { createPlayerState, isHullClear } from '../../shared/physics.js';
-import { huntBotInput } from './bots.js';
+import { huntBotDefaults, huntBotInput } from './bots.js';
 import { setupDisguises, cycleDisguise, revealDisguises } from './disguise.js';
 
 const { capacity, hideSeconds, searchSeconds } = matchModes.modes.prophunt;
@@ -22,11 +22,7 @@ export const huntRoles = Object.freeze({
 
 function seatState(id, round) {
   const role = Number(id) % 2 === round % 2 ? 'hider' : 'hunter';
-  const hp = huntRoles[role].hp;
-  return {
-    id, role, hp, maxHp: hp, life: 1, level: 1, score: 0, status: 'alive',
-    disconnectedAt: null, shieldUntil: 0, immuneUntil: 0, readyAt: 0,
-  };
+  return actorState(id, role, huntRoles[role].hp);
 }
 
 // Clear control state on handoff, preserving the same life, ammo and disguise.
@@ -42,6 +38,8 @@ function transfer(a, bot, disconnectedAt) {
 }
 
 export class PropHuntMatch extends ArenaMatch {
+  static botDefaults = huntBotDefaults;
+
   constructor({ round = 1, seed = 1, onCombat, ...options }) {
     const players = seats.map(id => seatState(id, round));
     super({
@@ -64,7 +62,7 @@ export class PropHuntMatch extends ArenaMatch {
     return this.state.winner ? 0 : Math.ceil(this.state.deadline - this.state.time);
   }
   acceptsInput(a, msg) {
-    return super.acceptsInput(a, msg) && live(a) && a.state.disconnectedAt === null && !this.state.winner;
+    return super.acceptsInput(a, msg) && canAct(a.state) && !this.state.winner;
   }
   applyInput(a, i) {
     // Strip blocked actions before edge capture so no buffered jump, throw or
@@ -128,7 +126,7 @@ export class PropHuntMatch extends ArenaMatch {
     }
     huntBotInput(a, {
       nav, world: view, phase: this.state.phase, remaining: this.state.deadline - a.now,
-      now: a.now, seed: this.seed,
+      now: a.now, seed: this.seed, behavior: this.behavior,
     });
     if (!a.spec.gun) a.input.fire = a.input.alt = a.input.throw = false;
   }
@@ -155,7 +153,7 @@ export class PropHuntMatch extends ArenaMatch {
         };
         this.onCombat?.(event);
       });
-      if (result === 'hit' && c.impulse) push(t, c.from ?? a.body, c.impulse, false, now);
+      if (result === 'hit') applyHitImpulse(t, c, a, now, false);
     }
   }
   finish(winner) {
@@ -177,8 +175,7 @@ export class PropHuntMatch extends ArenaMatch {
     }
     // Commit form changes before building any movement or hit colliders.
     for (const a of this.actors.values()) {
-      if (!a.spec.gun && live(a) && a.state.disconnectedAt === null && (a.bot ? a.input.skill : a.edges.skill))
-        cycleDisguise(this, a, now);
+      if (!a.spec.gun && canAct(a.state) && skillPressed(a)) cycleDisguise(this, a, now);
     }
     this.simulate(now);
     if (this.state.phase === 'warmup') {

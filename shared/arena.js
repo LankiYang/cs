@@ -1,4 +1,4 @@
-export const arenaRules = Object.freeze({ startingMoney: 8000, throwRecovery: 0.7 });
+export const arenaRules = Object.freeze({ grace: 12, startingMoney: 8000, throwRecovery: 0.7 });
 
 export const meleeProfiles = {
   claw: [
@@ -20,3 +20,9 @@ export const supplies = {
   hold: 0.5,
   types: ['ammo', 'power', 'm249', 'grenade', 'bizon', 'negev'],
 };
+
+// Keep the deployed wire identifier independent of the selected arena mode.
+export const arenaProtocol = 'infection-v1';
+export const arenaRadio = Object.freeze([
+  '集合守高点', '一起突破', '附近有敌人', '需要队友支援', '撤退换点', '注意补给',
+]);

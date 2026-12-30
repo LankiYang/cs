@@ -2,12 +2,15 @@ import { ArenaMatch, live } from '../engine/arena-match.js';
 import { createInfectionRound, infectionRules as rules } from '../infection-round.js';
 import { infectionRoles, tickRate } from '../../shared/infection.js';
 import { loadout } from '../engine/arena-combat.js';
-import { push } from '../engine/actor-effects.js';
-import { defenses, think } from './bots.js';
+import { applyHitImpulse, regenerationAmount } from '../engine/actor-effects.js';
+import { botDefaults, defenses, think } from './bots.js';
 
 const dt = 1 / tickRate;
+const regeneration = { delay: 4, intervalFrames: 6, movingSpeed: 0.3, moving: 10, stationary: 30 };
 
 export class InfectionMatch extends ArenaMatch {
+  static botDefaults = botDefaults;
+
   constructor({ count = 16, seed = 1, round = 1, catalog = infectionRoles, roster = {}, onCombat, ...options }) {
     const ids = Array.from({ length: count }, (_, i) => String(i + 1));
     // Pair each hit with the accepted command in event order. An older life
@@ -48,11 +51,12 @@ export class InfectionMatch extends ArenaMatch {
     if (this.frames % 4 === 1) this.defenses?.update(alive, now);
   }
   afterCombat(a, now, queue) {
-    if (a.spec.claw && a.state.hp < a.state.maxHp && now - a.lastCombat > 4 && this.frames % 6 === 0)
-      queue(a, null, 'heal', { amount: Math.hypot(a.body.vx, a.body.vz) > 0.3 ? 10 : 30 });
+    if (!a.spec.claw) return;
+    const amount = regenerationAmount(a, now, this.frames, regeneration);
+    if (amount) queue(a, null, 'heal', { amount });
   }
   botInput(a, targets, { nav, world } = this) {
-    think(a, targets, nav, this.state.phase, this.drops.boxes, world, this.customFactions);
+    think(a, targets, nav, this.state.phase, this.drops.boxes, world, this.customFactions, this.behavior);
   }
   link(id, connected, weapon) {
     const a = this.actors.get(id);
@@ -101,8 +105,7 @@ export class InfectionMatch extends ArenaMatch {
         const victim = this.actors.get(e.id);
         victim.lastCombat = now;
         const hit = this.hits[hitIndex++];
-        if (hit.impulse && hit.targetLife === victim.state.life && live(victim))
-          push(victim, hit.from ?? this.actors.get(e.by).body, hit.impulse, hit.head, now);
+        applyHitImpulse(victim, hit, this.actors.get(e.by), now);
       }
     }
     this.hits.length = 0;

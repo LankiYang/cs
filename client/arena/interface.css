@@ -1,5 +1,5 @@
 /* Keep the shared match layout. Only role, round and training-room controls differ. */
-body.infection {
+body.arena-match {
   margin: 0;
   overflow: hidden;
   touch-action: none;
@@ -95,7 +95,7 @@ body.infection {
   z-index: 50;
 }
 #touch-controls [hidden],
-body.infection [hidden] {
+body.arena-match [hidden] {
   display: none !important;
 }
 @media (max-height: 540px), (max-width: 900px) {
@@ -111,50 +111,50 @@ body.infection [hidden] {
     bottom: 48px;
   }
 }
-.infection #scoreboard .scoreboard-card {
+.arena-match #scoreboard .scoreboard-card {
   display: flex;
   flex-direction: column;
   max-height: 92dvh;
   overflow: hidden;
   padding: clamp(8px, 2vh, 20px);
 }
-.infection #scoreboard .score-table-wrap {
+.arena-match #scoreboard .score-table-wrap {
   min-height: 0;
   max-height: unset;
   overflow-y: auto;
   pointer-events: auto;
   touch-action: pan-y;
 }
-.infection #scoreboard td,
-.infection #scoreboard th {
+.arena-match #scoreboard td,
+.arena-match #scoreboard th {
   padding-block: clamp(2px, 0.55vh, 6px);
   font-size: clamp(10px, 1.6vh, 14px);
 }
-.infection #scoreboard .board-heading {
+.arena-match #scoreboard .board-heading {
   padding: 0 0 6px;
   margin-bottom: 4px;
 }
-.infection #scoreboard .board-heading h2 {
+.arena-match #scoreboard .board-heading h2 {
   font-size: 18px;
 }
-.infection #scoreboard #board-match-state {
+.arena-match #scoreboard #board-match-state {
   margin-block: 4px;
 }
-.infection #scoreboard td .cs2-icon {
+.arena-match #scoreboard td .cs2-icon {
   height: 16px;
   width: 16px;
 }
-.infection #scoreboard .board-footer {
+.arena-match #scoreboard .board-footer {
   margin-top: 4px;
 }
-.infection #hud.melee-only .ammo-stat,
-.infection #hud.melee-only .hud-loadout,
-.infection #hud.melee-only .cs2-vitals-emblem,
-.infection #hud.melee-only .bottom-center {
+.arena-match #hud.melee-only .ammo-stat,
+.arena-match #hud.melee-only .hud-loadout,
+.arena-match #hud.melee-only .cs2-vitals-emblem,
+.arena-match #hud.melee-only .bottom-center {
   display: none !important;
 }
-.infection #hud .ct-score small,
-.infection #hud .t-score small {
+.arena-match #hud .ct-score small,
+.arena-match #hud .t-score small {
   display: inline;
   font-size: 11px;
   position: absolute;
@@ -163,113 +163,113 @@ body.infection [hidden] {
   background: #0e131ac9;
   line-height: 14px;
 }
-.infection #hud .ct-score small {
+.arena-match #hud .ct-score small {
   right: 100%;
   color: #b7ddf3;
 }
-.infection #hud .t-score small {
+.arena-match #hud .t-score small {
   left: 100%;
   color: #f4d583;
 }
-.infection #hud .top-score {
+.arena-match #hud .top-score {
   overflow: visible;
 }
-.infection #hud #toast {
+.arena-match #hud #toast {
   top: calc(110px + env(safe-area-inset-top)) !important;
 }
-.infection #hud #center-message b {
+.arena-match #hud #center-message b {
   font-size: clamp(16px, 3.6vh, 26px);
 }
-.infection.touch-device #phase {
+.arena-match.touch-device #phase {
   top: calc(34px + var(--safe-top, 0px));
 }
-.infection.touch-device #hud #toast {
+.arena-match.touch-device #hud #toast {
   top: calc(60px + var(--safe-top, 0px)) !important;
 }
-.infection.touch-device #hud #center-message {
+.arena-match.touch-device #hud #center-message {
   top: 29%;
 }
-.infection.touch-device #identity {
+.arena-match.touch-device #identity {
   bottom: calc(var(--safe-bottom, 0px) + 46px);
 }
-.infection.touch-device #touch-controls .touch-portrait-note {
+.arena-match.touch-device #touch-controls .touch-portrait-note {
   display: none;
 }
-.infection.touch-device #touch-controls [data-layout-fallback] {
+.arena-match.touch-device #touch-controls [data-layout-fallback] {
   border-color: var(--ig-gold);
   color: var(--ig-gold-soft);
 }
 @media (orientation: portrait) {
-  .infection.touch-device #identity {
+  .arena-match.touch-device #identity {
     bottom: calc(var(--safe-bottom, 0px) + 12px);
   }
-  .infection.touch-device #phase {
+  .arena-match.touch-device #phase {
     top: calc(33px + var(--safe-top, 0px));
     font-size: 9px;
   }
-  .infection.touch-device #hud #toast {
+  .arena-match.touch-device #hud #toast {
     top: calc(106px + var(--safe-top, 0px)) !important;
   }
-  .infection.touch-device #touch-controls .touch-toolbar {
+  .arena-match.touch-device #touch-controls .touch-toolbar {
     top: calc(var(--touch-top) + 57px);
   }
 }
 @media (max-width: 375px) {
-  .infection #hud .ct-score small,
-  .infection #hud .t-score small {
+  .arena-match #hud .ct-score small,
+  .arena-match #hud .t-score small {
     display: none;
   }
 }
 @media (max-height: 450px) {
-  .infection #scoreboard .board-footer,
-  .infection #scoreboard #board-match-state {
+  .arena-match #scoreboard .board-footer,
+  .arena-match #scoreboard #board-match-state {
     display: none;
   }
-  .infection #scoreboard td,
-  .infection #scoreboard th {
+  .arena-match #scoreboard td,
+  .arena-match #scoreboard th {
     padding-block: 2px !important;
   }
 }
 
-.infection #settings-menu .controls-guard-note {
+.arena-match #settings-menu .controls-guard-note {
   display: none !important;
 }
-.infection #scoreboard .score-table-wrap {
+.arena-match #scoreboard .score-table-wrap {
   overscroll-behavior: contain;
 }
-.infection #touch-controls [data-action='inspect'][data-action-kind='skill'] {
+.arena-match #touch-controls [data-action='inspect'][data-action-kind='skill'] {
   background: #e0b359 !important;
   color: #171a21 !important;
   border-color: #ffdb89 !important;
 }
-.infection #hud #identity {
+.arena-match #hud #identity {
   pointer-events: none;
 }
-.infection #hud #center-message {
+.arena-match #hud #center-message {
   max-width: 94vw;
 }
-.infection #hud #center-message b {
+.arena-match #hud #center-message b {
   white-space: nowrap;
 }
-.infection #hud .kill-entry span:nth-child(2) {
+.arena-match #hud .kill-entry span:nth-child(2) {
   color: var(--ig-gold-soft);
 }
-.infection.touch-device #scoreboard .board-footer {
+.arena-match.touch-device #scoreboard .board-footer {
   display: none;
 }
-body.infection #touch-controls [data-layout-id][hidden] {
+body.arena-match #touch-controls [data-layout-id][hidden] {
   display: none !important;
 }
 @media (orientation: portrait) and (max-width: 460px) {
-  .infection #scoreboard .scoreboard-card {
+  .arena-match #scoreboard .scoreboard-card {
     width: 98vw !important;
     padding: 6px;
   }
-  .infection #scoreboard td,
-  .infection #scoreboard th {
+  .arena-match #scoreboard td,
+  .arena-match #scoreboard th {
     padding-inline: 3px !important;
   }
-  .infection #scoreboard .board-heading h2 {
+  .arena-match #scoreboard .board-heading h2 {
     font-size: 14px;
   }
 }
@@ -286,6 +286,6 @@ body.infection #touch-controls [data-layout-id][hidden] {
   border: 1px solid var(--ig-line);
 }
 
-.infection .loading-image {
+.arena-match .loading-image {
   background-image: var(--loading-map-cover, none);
 }

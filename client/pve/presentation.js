@@ -1,9 +1,11 @@
+import { createDefenseHUD } from './hud.js';
 import { matchModes } from '../../shared/match-modes.js';
 
 // Before the first snapshot the server's wave count is unknown.
 export const defenseLoading = {
   description: '守住据点，击退来袭的怪物。',
   team: '防守小队',
+  capacityPrefix: '1–',
   tip: '跟随菱形标记找到据点。每波开战前可更换武器。',
   summary: '1–' + matchModes.modes.pve.capacity + ' 人合作 · 守住据点，击退进攻',
 };
@@ -36,6 +38,11 @@ export function defenseStatus(state, player, waiting) {
 }
 
 export const defensePresentation = {
+  intro: defenseLoading,
+  snapshot: defenseSnapshot,
+  validate: state => !state.pve && '守点状态不匹配，请返回大厅重新进入',
+  createHUD: createDefenseHUD,
+  unarmed: () => ({ weapon: '观战', skin: '', hint: '近战' }),
   loading: defenseLoading.summary,
   teams: { CT: '守卫', T: '剩余敌人' },
   headers: ['玩家', '身份', '距据点', '生命', '状态', '击杀'],
