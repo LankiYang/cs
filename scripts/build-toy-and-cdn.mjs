@@ -27,7 +27,7 @@ import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { MAX_TOY_BYTES, starterIds, requiredToyAssets, checkToyPackage, toyMatchShell } from './toy-required.mjs';
+import { MAX_TOY_BYTES, starterIds, requiredToyAssets, checkToyFiles, checkToyPackage, toyMatchShell } from './toy-required.mjs';
 import { SKINS } from '../shared/skins.js';
 import { TOY_FOLLOW_SKIN_IDS, TOY_TRIPLE_SKIN_IDS } from '../shared/progression.js';
 import { AGENT_ASSETS } from '../shared/agent-assets.js';
@@ -453,15 +453,24 @@ const breakdown = {};
 // Layer 1: Frontend Shell (HTML, contenthashed UI/hub/config JS+CSS, Vite assets, previews, radars, catalog)
 let layerStart = toyBytes;
 const hashedShellMap = {};
-copyToyFile(path.join(PUBLIC, 'icons/icon-192.png'), 'icons/icon-192.png');
+copyTreeToToy(path.join(PUBLIC, 'icons'), 'icons');
 for (const name of licenseFiles) copyToyFile(path.join(DIST, name), name);
 
 // 1a. Emit Vite dist/assets (contenthashing lobby-hub.js, lobby-hub.css, and asset-manifest*.json so Bilibili Toy enables cross-version asset reuse!)
 let hashedLobbyHubJs = 'assets/lobby-hub.js';
-let hashedAssetManifest = 'assets/asset-manifest.json';
-let hashedAssetManifestMobile = 'assets/asset-manifest-mobile.json';
+// Vite may skip publicDir entirely. Use the same source as the asset selection
+// below, even when dist contains an older copy of either manifest.
+const manifestPaths = ['assets/asset-manifest.json', 'assets/asset-manifest-mobile.json'];
+const [hashedAssetManifest, hashedAssetManifestMobile] = manifestPaths.map(rel => {
+  const bytes = fs.readFileSync(path.join(PUBLIC, rel));
+  const { files } = JSON.parse(bytes);
+  if (!Array.isArray(files) || !files.length) throw new Error('Empty Toy manifest: ' + rel);
+  hashedShellMap[rel] = writeHashedToyBuffer(rel, bytes);
+  return hashedShellMap[rel];
+});
 for (const e of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true })) {
   if (!e.isFile()) continue;
+  if (manifestPaths.includes('assets/' + e.name)) continue;
   if (e.name.endsWith('.br') || e.name.endsWith('.gz')) continue;
   const srcPath = path.join(DIST, 'assets', e.name);
   let buf;
@@ -473,12 +482,10 @@ for (const e of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true 
   } else {
     buf = fs.readFileSync(srcPath);
   }
-  if (e.name === 'lobby-hub.js' || e.name === 'lobby-hub.css' || e.name === 'asset-manifest.json' || e.name === 'asset-manifest-mobile.json') {
+  if (e.name === 'lobby-hub.js' || e.name === 'lobby-hub.css') {
     const hashed = writeHashedToyBuffer('assets/' + e.name, buf);
     hashedShellMap['assets/' + e.name] = hashed;
     if (e.name === 'lobby-hub.js') hashedLobbyHubJs = hashed;
-    if (e.name === 'asset-manifest.json') hashedAssetManifest = hashed;
-    if (e.name === 'asset-manifest-mobile.json') hashedAssetManifestMobile = hashed;
   } else {
     writeToyBuffer('assets/' + e.name, buf);
   }
@@ -575,13 +582,12 @@ if (!playHtml.includes('__RUNTIME_CONFIG_SRC__')) {
 
 copyTreeToToy(MODE_PREVIEWS, 'mode-previews');
 copyTreeToToy(path.join(MAPS_SRC, 'radars'), 'radars');
-copyTreeToToy(path.join(DIST, 'icons'), 'icons');
 bundledAssets.push(hashedAssetManifest, hashedAssetManifestMobile);
 breakdown.shellMB = +((toyBytes - layerStart) / 1e6).toFixed(2);
 
 // Helper to add a public/assets/... file to Toy (auto-Meshopt + Zstd for GLBs, AAC for audio!)
 const finalReserve = 200_000; // final manifests, runtime configuration and HTML
-const addedPublicAssets = new Set(['assets/asset-manifest.json', 'assets/asset-manifest-mobile.json']);
+const addedPublicAssets = new Set(manifestPaths);
 async function addPublicAssetToToy(relPath, { allowGz = true, checkBudget = false } = {}) {
   const clean = relPath.replace(/^\/+/, '');
   if (addedPublicAssets.has(clean)) return true;
@@ -1003,6 +1009,10 @@ const hashedRuntimeConfig = Object.keys(shell)[0];
 hashedShellMap['runtime-config.js'] = hashedRuntimeConfig;
 for (const [name, data] of Object.entries(shell)) writeToyBuffer(name, data);
 
+checkToyFiles(runtimeConfig, rel => {
+  const file = fs.statSync(path.join(TOY_OUT, rel), { throwIfNoEntry: false });
+  return file?.isFile() && file.size > 0;
+});
 const zip = maxSkins ? zipDirectory(TOY_OUT) : null;
 checkToyPackage(runtimeConfig, zip?.length ?? toyBytes, maxSkins ? ZIP_TARGET : toyLimitBytes);
 if (zip) fs.writeFileSync(TOY_OUT + '.zip', zip);

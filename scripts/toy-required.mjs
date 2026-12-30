@@ -35,6 +35,22 @@ export function requiredToyAssets() {
   return assets;
 }
 
+// A bundled entry bypasses CDN fallback. Check the actual wire files before
+// making a ZIP, including both manifests even on single-device test builds.
+export function checkToyFiles(runtime, hasFile) {
+  for (const name of [runtime.assetManifestName, runtime.assetManifestMobileName]) {
+    if (!name || !runtime.bundledAssets.includes('assets/' + name))
+      throw new Error('Toy startup manifest not bundled: ' + name);
+  }
+  for (const [paths, suffix] of [
+    [runtime.bundledAssets, ''], [runtime.bundledGzAssets, '.gz'], [runtime.bundledZstAssets, '.zst.glb'],
+  ]) {
+    for (const rel of paths) {
+      if (!hasFile(rel + suffix)) throw new Error('Missing or empty Toy file: ' + rel + suffix);
+    }
+  }
+}
+
 export function checkToyPackage(runtime, bytes, limit = MAX_TOY_BYTES) {
   const cap = Math.min(limit, MAX_TOY_BYTES);
   if (bytes > cap) throw new Error('Toy package too large: ' + bytes + ' > ' + cap + ' bytes');

@@ -4,7 +4,7 @@ import { WEAPONS } from '../shared/weapons.js';
 import { STARTER_SKINS } from '../shared/progression.js';
 import { getSkin } from '../shared/skins.js';
 import { UTILITY_ASSETS } from '../shared/utility-assets.js';
-import { checkToyPackage, requiredToyAssets, starterIds } from '../scripts/toy-required.mjs';
+import { checkToyFiles, checkToyPackage, requiredToyAssets, starterIds } from '../scripts/toy-required.mjs';
 
 function manifest() {
   return { bundledAssets: [], bundledGzAssets: [], bundledZstAssets: [...requiredToyAssets()] };
@@ -37,6 +37,23 @@ test('Toy rejects missing GLBs and missing companion animations even when previe
     runtime.bundledGzAssets.push(path);
     checkToyPackage(runtime, 100);
   }
+});
+
+test('Toy checks the physical desktop and mobile manifests and compressed assets before zipping', () => {
+  const runtime = {
+    assetManifestName: 'asset-manifest-12345678.json',
+    assetManifestMobileName: 'asset-manifest-mobile-87654321.json',
+    bundledAssets: ['assets/asset-manifest-12345678.json', 'assets/asset-manifest-mobile-87654321.json'],
+    bundledGzAssets: ['assets/one.glb'], bundledZstAssets: ['assets/two.glb'],
+  };
+  const files = new Set([...runtime.bundledAssets, 'assets/one.glb.gz', 'assets/two.glb.zst.glb']);
+  checkToyFiles(runtime, path => files.has(path));
+  for (const missing of files) {
+    assert.throws(() => checkToyFiles(runtime, path => path !== missing && files.has(path)),
+      error => error.message.endsWith(missing));
+  }
+  for (const field of ['assetManifestName', 'assetManifestMobileName'])
+    assert.throws(() => checkToyFiles({...runtime, [field]: 'stale.json'}, () => true), /manifest not bundled/);
 });
 
 test('Toy ceiling is decimal 148 MB and a smaller explicit budget is respected', () => {
