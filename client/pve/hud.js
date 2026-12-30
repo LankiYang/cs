@@ -1,29 +1,6 @@
 import { Vector3, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 import { arenaLink } from '../match-runtime.js';
 
-const defeats = {
-  objective: '据点已被摧毁',
-  wipe: '防守小队全员倒下',
-  timeout: '未能在时限内消灭全部敌人',
-};
-
-// All counters come from the current frame, including enemies yet to spawn.
-// Rejoining midway must not depend on receiving previous wave events.
-export function defenseStatus(state, player, waiting) {
-  const { wave, waves, remaining, objective, reason } = state.pve;
-  const hp = Math.max(0, Math.ceil(objective.hp));
-  const ratio = Math.min(1, hp / objective.maxHp);
-  const won = state.winner === 'survivors';
-  const result = state.winner
-    ? (won ? '守卫成功 · 已击退全部进攻' : '守卫失败 · ' + (defeats[reason] || '据点失守'))
-    : '';
-  const phase = '第 ' + wave + '/' + waves + ' 波';
-  const message = result || (waiting || player.status === 'out'
-    ? wave < waves ? '观战中 · 下一波准备时入场' : '观战中 · 最后一波'
-    : state.phase === 'warmup' ? '准备防守 · ' + state.remaining + ' 秒后开战' : '');
-  return { phase, message, hp, ratio, remaining, result };
-}
-
 export function createDefenseHUD(hud, phase, world) {
   // The floor ring gives the objective a footprint without hiding targets or
   // introducing cover that doesn't exist in the server's collision model.
@@ -41,9 +18,10 @@ export function createDefenseHUD(hud, phase, world) {
   marker.hidden = true;
   phase.append(label, bar);
   hud.append(marker);
-  let result;
+  let result, objective;
   return {
-    update(status, objective) {
+    update(status) {
+      objective = status.objective;
       const progress = status.phase + '　余敌 ' + status.remaining + '　据点 ' + status.hp + '/' + objective.maxHp;
       ring.visible = !status.result;
       ring.position.set(objective.x, objective.y + 0.04, objective.z);
@@ -54,8 +32,8 @@ export function createDefenseHUD(hud, phase, world) {
       result = status.result;
       return progress;
     },
-    locate(camera, objective, scoped) {
-      marker.hidden = scoped || !!result;
+    locate(camera, scoped) {
+      marker.hidden = !objective || scoped || !!result;
       if (marker.hidden) return;
       camera.updateMatrixWorld();
       point.set(objective.x, objective.y + 1.6, objective.z).applyMatrix4(camera.matrixWorldInverse);

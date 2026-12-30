@@ -9,19 +9,15 @@ import { infectionRoles } from '../../shared/infection.js';
 import { arenaRules, tickRate } from '../../shared/arena.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { pyramid } from './pyramid.js';
+import { resolveWaves } from './waves.js';
 
 const capacity = matchModes.modes.pve.capacity;
 const seats = Object.freeze(Array.from({ length: capacity }, (_, index) => String(index + 1)));
-const { lanes, waves, objectiveAttack } = pyramid;
+const { lanes, objectiveAttack } = pyramid;
 
-// The current wave list only spawns carriers. Do not register or prefetch
-// the other mode's boss rig for clients joining this arena.
-export function defenderCatalog({ scout, carrier }) {
-  if (scout?.base !== 'scout' || carrier?.base !== 'carrier') throw Error('Missing defender or attacker role');
-  return Object.freeze({ scout, carrier });
+export function defenderCatalog(available, roster) {
+  return resolveWaves(available, roster).catalog;
 }
-
-const defaultRoles = defenderCatalog(infectionRoles);
 
 function defenderSpawn(id) {
   const { x, y, z, yaw, spacing } = pyramid.defenderLine;
@@ -33,7 +29,8 @@ const actorState = (id, role, hp) => ({
 });
 
 export class PveMatch extends ArenaMatch {
-  constructor({ catalog = defaultRoles, ...options }) {
+  constructor({ catalog: available = infectionRoles, roster, ...options }) {
+    const { catalog, waves } = resolveWaves(available, roster);
     const players = seats.map(id => ({ ...actorState(id, 'scout', 100), hp: 0, status: 'out', life: 0 }));
     super({
       ...options, catalog, startingMoney: arenaRules.startingMoney,
@@ -53,6 +50,7 @@ export class PveMatch extends ArenaMatch {
       this.group = new GroupSteering(body => this.objective.inReach(this.world, body, 0.2), this.factions);
     }
     this.wave = 1;
+    this.wavePlan = waves;
     this.waves = waves.length;
     this.reason = null;
     this.nextId = capacity + 1;
@@ -120,15 +118,18 @@ export class PveMatch extends ArenaMatch {
     a.kit = null;
   }
   spawnEnemy(now) {
-    const { hp, speed, spawnSeconds } = waves[this.wave - 1];
-    const { x, y, z } = lanes[(this.nextId - capacity - 1) % lanes.length];
+    const { hp, speed, spawnSeconds, role, lane } = this.wavePlan[this.wave - 1];
+    // A fixed lane still advances the global spawn sequence.
+    const { x, y, z } = lanes[lane ?? (this.nextId - capacity - 1) % lanes.length];
     const id = String(this.nextId++);
     const a = {
-      id, bot: true, waveActor: true, state: actorState(id, 'carrier', hp),
+      id, bot: true, waveActor: true, state: actorState(id, role, hp),
       body: createPlayerState({ x, y, z, yaw: Math.atan2(x - this.objective.x, z - this.objective.z) }),
     };
     this.reset(a);
     a.spec = { ...a.spec, speed };
+    // Alpha uses the same melee AI as other waves, without its infection skill.
+    if (a.spec.skill) delete a.spec.skill;
     this.actors.set(id, a);
     this.pending--;
     this.nextSpawn = now + spawnSeconds;
@@ -218,7 +219,7 @@ export class PveMatch extends ArenaMatch {
     }
     if (this.wave === this.waves) return this.finish('cleared');
     this.wave++;
-    this.pending = waves[this.wave - 1].count;
+    this.pending = this.wavePlan[this.wave - 1].count;
     this.state.phase = 'warmup';
     this.state.deadline = now + pyramid.intermissionSeconds;
     this.grenades.length = 0;

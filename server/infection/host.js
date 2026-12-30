@@ -55,12 +55,14 @@ async function createHost({
   key = 'pyramid',
   maxRooms = 4,
   catalog: availableRoles = infectionRoles,
-  roster = {},
+  roster: configuredRoster = {},
   registry,
   sceneProps,
 } = {}) {
   const rules = arenaMode(mode);
   if (rules.mapKey && rules.mapKey !== key) throw Error('Unsupported arena map');
+  // Rooms created later must use the same roster that selected the model files.
+  const roster = structuredClone(configuredRoster);
   const catalog = rules.roleCatalog(availableRoles, roster);
   const rooms = new Map(),
     files = new Map();

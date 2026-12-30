@@ -1,3 +1,5 @@
+import { infectionRules } from '../../shared/infection.js';
+import { defenseSnapshot } from '../pve/presentation.js';
 import { getWeapon } from '../../shared/weapons.js';
 
 // A seat reserved for next round may still be occupied by a hidden bot.
@@ -62,11 +64,10 @@ export function infectionFrame({ mode = 'infection', state, me, kit, waiting, ro
         vz,
       })),
       mode,
-      ...(mode === 'pve' ? { objective: state.pve.objective } : {}),
       tick: state.tick,
       time: now * 1000,
       round: { phase: state.phase, number: state.round },
-      scores: mode === 'pve' ? { CT: scores.CT, T: state.pve.remaining } : scores,
+      ...(mode === 'pve' ? defenseSnapshot(state, scores) : { scores }),
     },
   };
 }
@@ -123,3 +124,35 @@ export function infectionConfirmation(e, id) {
   if (e.kind === 'eliminate') return { title: '永久淘汰', victim };
   return null;
 }
+
+function infectionStatus(state, me, waiting, wins, totalRounds) {
+  const warm = state.phase === 'warmup';
+  const stage = warm ? '准备阶段' : state.phase === 'finale' ? '最后防线'
+    : '士气 +' + Math.round(state.morale * infectionRules.moraleStep * 100) + '%';
+  const phase = '第 ' + state.round + (totalRounds ? '/' + totalRounds : '') +
+    ' 局　' + stage + '　' + wins.survivors + ' : ' + wins.infected;
+  let message = '';
+  if (state.winner && state.round === totalRounds) {
+    const result = wins.survivors === wins.infected ? '双方战平' : wins.survivors > wins.infected ? '人类获胜' : '感染者获胜';
+    message = result + ' · ' + wins.survivors + ' : ' + wins.infected + (wins.draw ? ' · ' + wins.draw + ' 平' : '') + ' · 即将返回大厅';
+  } else if (warm && !waiting) message = '感染倒计时　' + state.remaining;
+  else if (state.winner)
+    message = { survivors: '幸存方获胜', infected: '感染方获胜', draw: '平局' }[state.winner] + ' · 即将换局';
+  else if (waiting) message = '观战中 · ' + (totalRounds && state.round >= totalRounds ? '本场终局' : '下局入场');
+  else if (me.status === 'down') message = me.down + ' 秒后复活';
+  else if (me.status === 'out') message = '本局已淘汰';
+  return { phase, message };
+}
+
+export const infectionPresentation = {
+  loading: '空位自动补齐 · 开战后加入下回合入场',
+  teams: { CT: '人类', T: '感染' },
+  headers: ['玩家', '身份', '等级', '生命', '状态', '得分'],
+  unavailable: '感染者不能购买枪械',
+  eliminated: '已被淘汰 · 本回合无法复活',
+  status: infectionStatus,
+  buyEndsAt: () => infectionRules.warmup,
+  identity: (player, spec) => spec.name + '　Lv.' + player.level + '　' + player.score + ' 分',
+  boardValue: player => player.level,
+  confirmation: infectionConfirmation,
+};

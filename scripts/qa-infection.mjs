@@ -190,6 +190,12 @@ try {
   const m = (r.match = new InfectionMatch({ ...r.options, round: ++r.round, seed: 1 }));
   for (const a of m.actors.values()) m.link(a.id, true);
   r.baseline = null;
+  // An incoming round deliberately closes the previous round's shop. Wait for
+  // both clients to render this fixture before testing its end-of-warmup close.
+  await Promise.all(pages.map(p => p.waitForFunction(round => {
+    const phase = document.querySelector('#phase')?.textContent;
+    return phase?.startsWith('第 ' + round + '/') && phase.includes('准备阶段');
+  }, m.round)));
   await pc.bringToFront();
   await pc.keyboard.press('KeyB');
   await pc.waitForSelector('#buy-menu:not([hidden])');

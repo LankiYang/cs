@@ -57,11 +57,11 @@ export const modeDefinitions = [
     id: 'pve',
     runtime: 'arena',
     label: 'PvE 守点',
-    summary: '1–4 人合作 · 抵御 3 波进攻',
+    summary: '1–4 人合作 · 守住据点',
     capacity: 4,
     waves: 3,
     autoRoster: true,
-    hint: '共 3 波 · 不补人机队友',
+    hint: '波间可买枪 · 不补人机队友',
   },
 ];
 

@@ -146,3 +146,18 @@ test('common controls preserve spectator, burst mode, defuse, utility and locked
   assert.equal(alt.textContent, '扳锤');
   assert.equal(use.textContent, '拾取');
 });
+
+test('Infection retains the round clock, morale, waiting and final score messages', async () => {
+  const { infectionPresentation: view } = await import('../client/infection/presentation.js');
+  const wins = { survivors: 3, infected: 1, draw: 1 };
+  const player = { status: 'down', down: 4, level: 2 };
+  const state = { round: 5, phase: 'active', morale: 2, time: 18, remaining: 177 };
+  assert.equal(view.buyEndsAt(state), 15);
+  assert.equal(view.boardValue(player, state), 2);
+  assert.deepEqual(view.status(state, player, false, wins, 5), {
+    phase: '第 5/5 局　士气 +24%　3 : 1', message: '4 秒后复活',
+  });
+  assert.equal(view.status(state, player, true, wins, 5).message, '观战中 · 本场终局');
+  const end = { ...state, phase: 'ended', winner: 'survivors' };
+  assert.equal(view.status(end, player, false, wins, 5).message, '人类获胜 · 3 : 1 · 1 平 · 即将返回大厅');
+});
