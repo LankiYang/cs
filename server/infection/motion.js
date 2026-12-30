@@ -1,8 +1,14 @@
 import { readModelGlb, writeModelGlb } from '../model-glb.js';
 
 export function weaponMotion(bytes, id) {
-  return motionSubset(
+  return createWeaponMotionSlicer(bytes)(id);
+}
+
+export function createWeaponMotionSlicer(bytes) {
+  const file = readModelGlb(bytes);
+  return (id) => sliceMotion(
     bytes,
+    file,
     (name) =>
       name.startsWith(id + '/') &&
       /^\w+\/(draw|idle|shoot|shoot2|heavy|reload|reloadEmpty|inspect|throw|throwUnderhand|pullpin|holdHigh|holdMid|holdLow)$/.test(
@@ -14,7 +20,10 @@ export function weaponMotion(bytes, id) {
 // Slice the project's animation-only, tightly packed float and quantized GLBs once at boot.
 // Keep all nodes and original samples. Unrecognized layouts use the full GLB.
 export function motionSubset(bytes, include) {
-  const file = readModelGlb(bytes);
+  return sliceMotion(bytes, readModelGlb(bytes), include);
+}
+
+function sliceMotion(bytes, file, include) {
   if (!file) return bytes;
   const { doc, data: binary } = file;
   if (
@@ -51,14 +60,23 @@ export function motionSubset(bytes, include) {
     length += size;
     return out;
   }
-  for (const clip of clips)
+  // Each slice remaps its own samplers. Never mutate the shared source document.
+  const animations = [];
+  for (const clip of clips) {
+    const samplers = [];
     for (const s of clip.samplers) {
-      s.input = retain(s.input);
-      s.output = retain(s.output);
-      if (s.input === null || s.output === null) return bytes;
+      const input = retain(s.input);
+      const output = retain(s.output);
+      if (input === null || output === null) return bytes;
+      samplers.push({ ...s, input, output });
     }
-  doc.animations = clips;
-  doc.accessors = accessors;
-  doc.buffers[0].byteLength = doc.bufferViews[0].byteLength = length;
-  return writeModelGlb(doc, parts);
+    animations.push({ ...clip, samplers });
+  }
+  return writeModelGlb({
+    ...doc,
+    animations,
+    accessors,
+    buffers: [{ ...doc.buffers[0], byteLength: length }],
+    bufferViews: [{ ...doc.bufferViews[0], byteLength: length }],
+  }, parts);
 }

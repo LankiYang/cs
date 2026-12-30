@@ -1,3 +1,4 @@
+import { repositoryAssets } from './repository-assets.mjs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
@@ -87,7 +88,8 @@ async function main() {
     const archive = await download(release);
     if (downloadsOnly) return;
     await mkdir(release.destination, { recursive: true });
-    await run('tar', ['-xzf', archive, '-C', release.destination]);
+    const exclude = release.name === 'media.tgz' ? repositoryAssets.map(file => '--exclude=' + file) : [];
+    await run('tar', ['-xzf', archive, ...exclude, '-C', release.destination]);
     await writeFile(marker, JSON.stringify({ sha256: release.sha256, installedAt: new Date().toISOString() }, null, 2));
     console.log(release.name + ': installed');
   }));

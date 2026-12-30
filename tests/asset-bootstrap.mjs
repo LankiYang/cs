@@ -15,6 +15,14 @@ function entry(filePath, body) {
   return { path: filePath, bytes: Buffer.byteLength(body), sha256: createHash('sha256').update(body).digest('hex') };
 }
 
+test('the original release cannot replace the repository-owned animation pack', async () => {
+  const lock = JSON.parse(await readFile(new URL('../config/assets-lock.json', import.meta.url)));
+  const path = 'assets/viewmodel/animations.glb';
+  assert.ok(!releaseAssetLocks(lock).some(group => group.files.some(file => file.path === path)));
+  const bytes = await readFile(new URL('../public/' + path, import.meta.url));
+  assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
+});
+
 test('a clean checkout restores catalogue revisions from their publishing host only once', () => {
   const original = entry('assets/ui-cs2/armor.svg', 'armor');
   const stale = entry('assets/weapons/cs2-skins/official-wear/ak47-fire-serpent.glb', 'old');

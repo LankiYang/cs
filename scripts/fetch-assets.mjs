@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { repositoryAssets } from '../local/repository-assets.mjs';
 import { SKINS } from '../shared/skins.js';
 import { packagedSkinAssets } from '../shared/packaged-skin-assets.js';
 import { packagedAgentAssets } from '../shared/packaged-agent-assets.js';
@@ -19,8 +20,9 @@ export function releaseAssetLocks(baseLock) {
   validateLock(baseLock);
   const extras = [...packagedSkinAssets(SKINS), ...packagedAgentAssets(), ...packagedMusicAssets()];
   const onGateway = new Map(extras.map(file => [file.path, file]));
+  for (const file of repositoryAssets) onGateway.delete(file);
   return [
-    { ...baseLock, files: baseLock.files.filter(file => !onGateway.has(file.path)) },
+    { ...baseLock, files: baseLock.files.filter(file => !onGateway.has(file.path) && !repositoryAssets.includes(file.path)) },
     { schemaVersion: 1, baseURL: 'https://cs2.duskrain.cn/perf/', files: [...onGateway.values()] },
   ];
 }

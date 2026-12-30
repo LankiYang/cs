@@ -2,7 +2,7 @@ import { workerTelemetry } from '../worker-telemetry.js';
 import { leftMatch, retireVacantRoom } from '../room-lifecycle.js';
 import { createRoomLoop } from '../room-loop.js';
 import { newRoomCode, roomPassword, roomAdmissionError } from '../room-access.js';
-import { weaponMotion } from './motion.js';
+import { createWeaponMotionSlicer } from './motion.js';
 import { assetSender } from './assets.js';
 import { clusterIpHash, formatBanRemaining } from '../ban-store.js';
 import { createServer } from 'node:http';
@@ -103,11 +103,12 @@ async function createHost({
     // Only selected weapons download their motion. Optional weapons already
     // have separate files. Keep the fallback when external assets are absent.
     const common = await readFile(resolve(base, 'public/assets/viewmodel/animations.glb')).catch(() => null);
-    for (const key of [...new Set([...Object.keys(arsenals), 'knife', 'hegrenade'])]) {
-      if (common)
+    if (common) {
+      const slice = createWeaponMotionSlicer(common);
+      for (const key of new Set([...Object.keys(arsenals), 'knife', 'hegrenade']))
         files.set('/gear/' + (key === 'knife' ? 'dual' : key) + '-motion', [
           'model/gltf-binary',
-          weaponMotion(common, key),
+          slice(key),
         ]);
     }
   }

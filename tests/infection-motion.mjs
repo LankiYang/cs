@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { weaponMotion } from '../server/infection/motion.js';
+import { createWeaponMotionSlicer, weaponMotion } from '../server/infection/motion.js';
 
 test('per-weapon infection motion retains timing, bone paths and quantized rotations', async () => {
   const bytes = await readFile(new URL('../public/assets/viewmodel/animations.glb', import.meta.url));
@@ -17,13 +17,14 @@ test('per-weapon infection motion retains timing, bone paths and quantized rotat
   const parse = async (b) =>
     (await loader.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), '')).animations;
   const full = await parse(bytes);
+  const slice = createWeaponMotionSlicer(bytes);
   for (const id of ['ak47', 'm4a4', 'bizon', 'awp', 'nova', 'deagle', 'knife', 'hegrenade']) {
     const include = (name) =>
       name.startsWith(id + '/') &&
       /\/(draw|shoot|shoot2|heavy|idle|reload|reloadEmpty|inspect|throw|throwUnderhand|pullpin|holdLow|holdMid|holdHigh)$/.test(
         name
       );
-    const sliced = weaponMotion(bytes, id);
+    const sliced = slice(id);
     assert.ok(sliced.length < bytes.length * 0.25, id);
     const clips = await parse(sliced);
     const attacks =
@@ -43,6 +44,8 @@ test('per-weapon infection motion retains timing, bone paths and quantized rotat
       assert.deepEqual(c.tracks, expected[i].tracks);
     }
   }
+  assert.equal(slice('missing'), bytes);
+  assert.deepEqual(slice('ak47'), weaponMotion(bytes, 'ak47'));
 });
 
 test('infection and team play share the same first-person actions, attachment, flash and trace effects', () => {
