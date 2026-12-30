@@ -10,6 +10,12 @@ export const pyramid = {
   warmupSeconds: 12,
   intermissionSeconds: 7,
   waveSeconds: 75,
+  // Server-only tuning. Distances in metres, durations in simulation seconds.
+  behavior: {
+    meleeRange: 2, pursuitRange: 4.25, commitRange: 5,
+    pursuitSeconds: 1.25, recoverySeconds: 2.5, switchMargin: 0.25,
+    coordinate: true, breach: true,
+  },
   objectiveAttack: { range: 2, height: 0.4, damage: 4, intervalSeconds: 1 },
   waves: [
     { count: 3, hp: 75, speed: 0.60, spawnSeconds: 2.5 },

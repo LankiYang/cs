@@ -1,7 +1,6 @@
 import { floorHeight, isHullClear, raycastWorldSurfaces, STEP_HEIGHT, GRAVITY, JUMP_SPEED } from '../../shared/physics.js';
 import { MinHeap } from '../../shared/min-heap.js';
-import { distance } from './combat.js';
-import { clearLine } from './maps.js';
+import { clearLine, distance } from './arena-world.js';
 
 const point = ([x, y, z]) => ({ x, y, z });
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -103,7 +102,9 @@ export function navigation(map) {
     if (both) connect(b, a, [...route].reverse(), cost);
   }
   // One reverse shortest-path tree per firing position, reused across rounds/rooms.
-  function field(end, blocked) {
+  // Dynamic fields use a non-negative edge penalty. Infinity excludes an
+  // edge, while a finite cost can represent a mode-specific action.
+  function field(end, penalty) {
     const cost = new Float64Array(nodes.length).fill(Infinity),
       next = new Array(nodes.length);
     const heap = new MinHeap();
@@ -111,7 +112,7 @@ export function navigation(map) {
     heap.push({ node: end, cost: 0 });
     // For moving goals, expand only as far as the actors requesting a route.
     // Once popped, a node's distance cannot improve.
-    const settled = blocked && new Uint8Array(nodes.length);
+    const settled = penalty && new Uint8Array(nodes.length);
     function expand(start) {
       if (start && settled[start.index]) return;
       while (heap.size) {
@@ -120,15 +121,17 @@ export function navigation(map) {
         if (settled) settled[node.index] = 1;
         for (const e of node.incoming) {
           const k = e.a.index;
-          if (d + e.cost >= cost[k] || blocked?.(e)) continue;
-          cost[k] = d + e.cost;
+          if (d + e.cost >= cost[k]) continue;
+          const total = d + e.cost + (penalty?.(e) ?? 0);
+          if (total >= cost[k]) continue;
+          cost[k] = total;
           next[k] = e;
           heap.push({ node: e.a, cost: cost[k] });
         }
         if (node === start) break;
       }
     }
-    if (!blocked) {
+    if (!penalty) {
       expand();
       return { next, cost };
     }
@@ -290,7 +293,7 @@ export function roomNavigation(nav, world) {
     if (!tree) {
       // Bound memory even when chasing a moving target across the map.
       if (trees.size >= 4) trees.delete(trees.keys().next().value);
-      tree = nav.field(end, blocked);
+      tree = nav.field(end, edge => blocked(edge) ? Infinity : 0);
       trees.set(end, tree);
     }
     tree.expand(start);
@@ -302,7 +305,7 @@ export function roomNavigation(nav, world) {
     return shortcut(from, points);
   }
   return {
-    ...nav, nearest, path,
+    ...nav, nearest, path, rawNearest: nav.nearest,
     get layout() { return world.items.length ? world.items : null; },
     cutsCorner: (from, to, goal) => world.blocked(from, to, to === goal ? 0 : 0.05),
   };

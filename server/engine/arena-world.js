@@ -3,6 +3,9 @@ import { PLAYER_RADIUS, STAND_HEIGHT, raycastWorld } from '../../shared/physics.
 import { propBounds } from '../../shared/prop-collision.js';
 import { propBlocked } from './prop-contact.js';
 
+export const eye = b => new Vector3(b.x, b.y + b.height - 0.17, b.z);
+export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
 // Keep authored map geometry shared. Callers testing a particular target
 // (e.g. a destructible crate) can omit that shape from the occlusion test.
 export function clearLine(from, to, items, ignore) {
@@ -17,7 +20,7 @@ export function clearLine(from, to, items, ignore) {
 // alone would reject diagonal paths that clear the corner. Allow face contact.
 const epsilon = 1e-6;
 const axes = ['x', 'z', 'y'];
-function crosses(box, from, to, radius) {
+export function crosses(box, from, to, radius) {
   let near = 0, far = 1;
   for (const axis of axes) {
     const start = from[axis], delta = to[axis] - start;

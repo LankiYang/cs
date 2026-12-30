@@ -1,6 +1,6 @@
 import { fitsAmongActors, separateActors } from '../engine/actor-physics.js';
 import { ArenaWorld } from '../engine/arena-world.js';
-import { botWorlds } from './bot-worlds.js';
+import { botWorlds } from '../engine/bot-worlds.js';
 import { EntityViews } from '../engine/entity-views.js';
 import { SceneProps, roundToHundredth as fixed } from '../engine/scene-props.js';
 import { entityForm } from '../../shared/entity-forms.js';

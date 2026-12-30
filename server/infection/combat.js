@@ -7,15 +7,14 @@ import { WEAPONS } from '../../shared/weapons.js';
 import { infectionPrimary, arsenals, infectionRules, meleeProfiles, supplies, tickRate } from '../../shared/infection.js';
 import { GrenadeSimulation } from '../grenades.js';
 import { raycastWorldContact, raycastGrenadeWorld } from '../../shared/physics.js';
-import { clearLine } from '../engine/arena-world.js';
+import { clearLine, distance, eye } from '../engine/arena-world.js';
 import { entityForm } from '../../shared/entity-forms.js';
 import { propContact, propPoint, tracePropBullet } from '../engine/prop-contact.js';
 import { formContact, traceActorBullet } from '../engine/hit-shapes.js';
 
-export const eye = (b) => new Vector3(b.x, b.y + b.height - 0.17, b.z);
+export { distance, eye };
 export const direction = (b) =>
   new Vector3(-Math.sin(b.yaw) * Math.cos(b.pitch), Math.sin(b.pitch), -Math.cos(b.yaw) * Math.cos(b.pitch));
-export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 export function loadout(key, pistol = 'deagle') {
   key = infectionPrimary(key);
   if (!Object.hasOwn(arsenals, pistol) || WEAPONS[pistol].slot !== 2) pistol = 'deagle';
@@ -130,10 +129,10 @@ function advanceReload(kit, now) {
   }
 }
 
-export function withinArc(a, targets, profile, items) {
+export function withinArc(a, targets, profile, items, directed = false) {
   const start = eye(a.body),
     aim = direction(a.body);
-  const candidates = items?.length ? [...targets, ...items.map(item => ({ item, body: item, form: item.form }))] : targets;
+  const candidates = !directed && items?.length ? [...targets, ...items.map(item => ({ item, body: item, form: item.form }))] : targets;
   return candidates
     .filter((t) => {
       const contact = formContact(t, start);
@@ -187,10 +186,19 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
     gun = slot && WEAPONS[slot.id];
   if (!i.fire || i.shotId) a.triggerWasDown = false;
   if (kit?.reload && gun.reloadStyle === 'shell' && i.fire && slot.ammo > 0) kit.reload = 0;
+  // A directed bot swing cannot transfer to another object or to a player
+  // walking through a gap opened by a teammate during the wind-up.
+  if ((a.pending?.breach && a.pending.breach !== i.breach) ||
+      (a.pending?.meleeTarget && a.pending.meleeTarget !== i.meleeTarget)) a.pending = null;
   if (a.pending && now >= a.pending.at) {
-    const { profile, heavy } = a.pending;
+    const { profile, heavy, breach, meleeTarget } = a.pending;
     a.pending = null;
-    for (const t of withinArc(a, targets, profile, sceneProps?.items)) {
+    let victims = targets;
+    if (breach) {
+      const item = sceneProps?.isBreakable(breach) && sceneProps.items.find(p => p.id === breach);
+      victims = item ? [{ item, body: item, form: item.form }] : [];
+    } else if (meleeTarget) victims = targets.filter(t => t.id === meleeTarget);
+    for (const t of withinArc(a, victims, profile, sceneProps?.items, !!(breach || meleeTarget))) {
       if (t.item) sceneProps.damage(t.item.id, (spec.claw ?? spec.blade)[+heavy]);
       else queue(a, t, spec.claw ? 'claw' : 'blade', { heavy, impulse: 1.3 });
     }
@@ -242,6 +250,10 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
   const heavy = !!i.alt;
   const profile = meleeProfiles[spec.claw ? 'claw' : 'blade'][+heavy];
   a.pending = { at: now + profile.delay, heavy, profile };
+  if (a.bot && spec.claw) {
+    if (i.breach) a.pending.breach = i.breach;
+    else if (i.meleeTarget) a.pending.meleeTarget = i.meleeTarget;
+  }
   a.ready = now + profile.period;
   a.lastCombat = now;
   queue(a, null, 'attack');

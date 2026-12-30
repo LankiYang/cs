@@ -57,6 +57,9 @@ export class SceneProps {
     return true;
   }
 
+  // Server-side query for planning. Keep durability out of prop views.
+  isBreakable(id) { return this.#entries.get(id)?.hp !== undefined; }
+
   // True exactly once, on destruction. Nonlethal damage leaves the same public list.
   damage(id, amount) {
     const entry = this.#entries.get(id);

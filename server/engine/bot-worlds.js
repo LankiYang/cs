@@ -1,6 +1,6 @@
-import { ArenaWorld } from '../engine/arena-world.js';
-import { propView } from '../engine/scene-props.js';
-import { roomNavigation } from './bot-navigation.js';
+import { ArenaWorld } from './arena-world.js';
+import { propView } from './scene-props.js';
+import { roomNavigation } from './arena-navigation.js';
 
 // Each audience shares its own obstacle list and search trees. A disguise
 // contributes only the geometry the observer can receive, never a target.

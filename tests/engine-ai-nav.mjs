@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { navigation, roomNavigation, follow } from '../server/infection/bot-navigation.js';
+import { navigation, roomNavigation, follow } from '../server/engine/arena-navigation.js';
 import { distance } from '../server/infection/combat.js';
 import { loadMap } from '../server/infection/maps.js';
 import { SceneProps } from '../server/engine/scene-props.js';

@@ -1,7 +1,7 @@
 import { distance, eye } from './combat.js';
 import { clearLine } from './maps.js';
-import { follow, steer } from './bot-navigation.js';
-export { navigation } from './bot-navigation.js';
+import { follow, steer } from '../engine/arena-navigation.js';
+export { navigation } from '../engine/arena-navigation.js';
 
 const terrain = { clearLine };
 

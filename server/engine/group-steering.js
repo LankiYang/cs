@@ -1,0 +1,86 @@
+import { floorHeight, isHullClear } from '../../shared/physics.js';
+
+// Room-local snapshot. Simulation steps actors sequentially, so reading a
+// neighbour's live body would give later actors a one-tick advantage.
+export class GroupSteering {
+  #poses = [];
+  constructor(canHold) {
+    this.canHold = canHold;
+  }
+
+  capture(actors) {
+    this.#poses.length = 0;
+    for (const actor of actors) {
+      if (!actor.bot || actor.state.status !== 'alive') continue;
+      const { x, y, z } = actor.body;
+      this.#poses.push({ actor, x, y, z });
+    }
+  }
+
+  steer(a, world, goal) {
+    const { body: b, input } = a;
+    // At a breach the final approach can include sideways input. Brake
+    // along the requested motion before two attackers pin each other to a box.
+    const approach = a.route?.breach?.route;
+    const point = approach?.points[approach.index];
+    if (a.route?.breach && b.grounded && !input.fire && !b.ladderId && !point?.kind && !point?.jump) {
+      const c = Math.cos(input.yaw), s = Math.sin(input.yaw);
+      const mx = input.right * c - input.forward * s;
+      const mz = -input.right * s - input.forward * c;
+      let throttle = 1;
+      for (const other of this.#poses) {
+        if (other.actor === a || !world.canIdentify(a, other.actor) ||
+            other.actor.spec.team !== a.spec.team || Math.abs(other.y - b.y) > 0.4) continue;
+        const dx = other.x - b.x, dz = other.z - b.z;
+        const gap = Math.hypot(dx, dz);
+        if (mx * dx + mz * dz > 0.1 * gap) throttle = Math.min(throttle, Math.max(0, (gap - 0.60) * 4));
+      }
+      input.forward *= throttle;
+      input.right *= throttle;
+      if (throttle < 1) input.jump = false;
+      return;
+    }
+    // Keep authored paths, failed searches, jumps and contact recovery intact.
+    const next = a.route?.points[a.route.index];
+    if (!b.grounded || b.ladderId || input.crouch || input.fire || input.jump ||
+        (a.route && (!next || next.kind || next.jump || Math.abs(next.y - b.y) > 0.1)) ||
+        !(input.forward > 0) || Math.abs(input.right) > 0.01) return;
+    const c = Math.cos(input.yaw), s = Math.sin(input.yaw);
+    const range = Math.hypot(b.x - goal.x, b.z - goal.z);
+    let turn = 0, narrow;
+    for (const other of this.#poses) {
+      if (other.actor === a || !world.canIdentify(a, other.actor) ||
+          other.actor.spec.team !== a.spec.team || Math.abs(other.y - b.y) > 0.4) continue;
+      const dx = other.x - b.x, dz = other.z - b.z;
+      const forward = -dx * s - dz * c, side = dx * c - dz * s;
+      if (Math.abs(forward) > 1.5 || Math.abs(side) > 1.15) continue;
+      // Stay on the path through cover. Ease off behind the closest leader,
+      // without stopping at corners or waiting behind an attacker at the goal.
+      narrow ??= !!a.route || world.blocked(b, goal, 0.4);
+      if (narrow) {
+        if (range > 3 && forward > 0.3 && forward < 0.78 && Math.abs(side) < 0.5) {
+          const gap = Math.hypot(dx, dz);
+          input.forward = Math.min(input.forward, Math.max(0.5, 1 - 2.5 * (0.78 - gap)));
+        }
+        continue;
+      }
+      // Yield the inner position only if the mode confirms we can attack here.
+      if (forward >= 0 && dx * dx + dz * dz < 1 && this.canHold?.(b)) {
+        a.progress = null;
+        input.forward = input.right = 0;
+        return;
+      }
+      // Symmetric lateral repulsion. Break collinear ties by stable ID.
+      const sign = Math.abs(side) < 0.001 ? (a.id > other.actor.id ? 1 : -1) : -Math.sign(side);
+      turn += sign * (1.15 - Math.abs(side)) * Math.min(1, 1.5 - Math.abs(forward)) * (range < 4 ? 1.5 : 0.55);
+    }
+    if (!turn) return;
+    // Cap the sidestep at ~27 degrees and preserve the requested move speed.
+    turn = Math.max(-0.5, Math.min(0.5, turn));
+    const f = 1 / Math.hypot(1, turn), r = f * turn;
+    const to = { x: b.x + (c * r - s * f) * 0.55, y: b.y, z: b.z + (-s * r - c * f) * 0.55 };
+    if (world.blocked(b, to, 0.08) || !isHullClear(to) || floorHeight(to.x, to.z, to.y + 0.1, 0.2) === null) return;
+    input.right = input.forward * r;
+    input.forward *= f;
+  }
+}
