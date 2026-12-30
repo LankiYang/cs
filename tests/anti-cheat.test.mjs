@@ -185,14 +185,14 @@ test('visibility culling preserves 360-deg visibility, sticky 300ms hysteresis, 
   assert.ok(Math.abs(Math.abs(cam.yaw) - Math.PI) < 0.05, 'death camera turns toward killerOrigin at +Z');
 });
 
-test('anti-cheat catches exact Attachment-1 compensateMove continuous silent aim and triggers kick + temp ban', () => {
+test('anti-cheat catches exact Attachment-1 compensateMove continuous silent aim and ends the session without a single-source ban', () => {
   const events = [];
   let kickedInfo = null;
   const ac = createAntiCheat({ mapId: 'de_dust2', enforceMode: 'soft', emitEvent: (ev) => events.push(ev) });
   const player = makePlayer('cheater1', 'CT', { x: 0, y: 0, z: 0 });
   ac.startSession({
     playerId: player.id,
-    uid: 'uid_cheater_1',
+    uid: 'uid_cheater_1', verifiedUid: 'uid_cheater_1',
     ipHash: 'aabbccddeeff',
     name: 'CheatTest',
     room: 'AC01',
@@ -217,7 +217,7 @@ test('anti-cheat catches exact Attachment-1 compensateMove continuous silent aim
   assert.ok(events.some((e) => e.rule === 'MOVE_COMPENSATION_CHEAT'), 'MOVE_COMPENSATION_CHEAT must trigger');
   assert.ok(kickedInfo !== null, 'repeated deterministic cheat triggers auto-kick in soft mode');
   const ban = ac.checkBan({ uid: 'uid_cheater_1', ipHash: 'aabbccddeeff', now });
-  assert.equal(ban.banned, true, 'kicked cheater receives temp ban');
+  assert.equal(ban.banned, false, 'one family of evidence cannot issue a persistent sanction');
 });
 
 test('anti-cheat catches pSilent V-spike and unsynced shot/move desync, while producing ZERO strikes on legit flicks & mobile touch', () => {
@@ -463,7 +463,7 @@ test('real Dust2 collision benchmark: 5v5 visibility culling stays well under 1.
   console.log(`[bench] Dust2 5v5 (10 living sprinting players) two-team visibility culling avg: ${avgMs.toFixed(3)} ms / snapshot (CT sees avg ${(totalVisibleCt / iters).toFixed(1)}/5 enemies)`);
 });
 
-test('live WebSocket server enforces visibility culling, binary input envelope, and anti-cheat kick + temp ban end-to-end', async () => {
+test('live WebSocket server enforces visibility culling, binary input envelope, and session-only kick for an unverified account', async () => {
   const srv = await startGameServer({ port: 0, host: '127.0.0.1' });
   const wsUrl = `ws://127.0.0.1:${srv.port}/ws`;
 
@@ -527,7 +527,7 @@ test('live WebSocket server enforces visibility culling, binary input envelope, 
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(c1.messages.some((m) => m.type === 'error' && m.code === 'BAD_MESSAGE'), false, 'binary input envelope decoded cleanly by server');
 
-    // Join a second client who replays Attachment-1 compensateMove -> gets kicked + banned.
+    // Join a second client who replays Attachment-1 compensateMove -> ends only that connection.
     const cheater = await connectClient({
       type: 'join',
       name: 'CheatBot',
@@ -562,7 +562,7 @@ test('live WebSocket server enforces visibility culling, binary input envelope, 
     assert.equal(closeCode, 1008, 'live server kicks compensateMove cheater with WS 1008');
     assert.ok(cheater.messages.some((m) => m.type === 'error' && m.code === 'ANTICHEAT_KICK'), 'cheater receives ANTICHEAT_KICK error');
 
-    // Immediate rejoin with same UID must be blocked with ANTICHEAT_BANNED.
+    // A client-supplied UID alone never earns a persistent sanction.
     const rejoin = await connectClient({
       type: 'join',
       name: 'CheatBot',
@@ -571,13 +571,14 @@ test('live WebSocket server enforces visibility culling, binary input envelope, 
       team: 'T',
       playerUid: 'uid_live_cheater',
     });
-    assert.equal(rejoin.error?.code, 'ANTICHEAT_BANNED', 'banned cheater cannot immediately rejoin');
+    assert.ok(rejoin.welcome, 'an unverified identity must not cause an account ban');
     rejoin.ws.close();
 
-    // Verify /health exposes antiCheat summary with recorded kick & ban block.
+    // Verify /health exposes antiCheat summary with a session kick and no account ban.
     const health = await fetch(`http://127.0.0.1:${srv.port}/health`).then((r) => r.json());
     assert.equal(health.antiCheat.counters.kicks, 1);
-    assert.equal(health.antiCheat.counters.bansBlockedJoin, 1);
+    assert.equal(health.antiCheat.counters.bansBlockedJoin, 0);
+    assert.equal(health.antiCheat.counters.bansIssued, 0);
 
     c1.ws.close();
   } finally {
@@ -884,15 +885,16 @@ test('desync alone blocks shots without bans, detects robotic lock and suppresse
   // 2. 30-second ROBOTIC_AIM_LOCK window catches 5 slow-cadence (4s apart) moving-target robotic headshots.
   const aimbot = makePlayer('c_robot', 'CT', { x: 0, y: 0, z: 0 });
   const target = makePlayer('v_move', 'T', { x: 0, y: 0, z: -18, vx: 4.5, vz: 0 });
-  const mockRoom = { players: new Map([[aimbot.id, aimbot], [target.id, target]]) };
-  ac.startSession({ playerId: aimbot.id, uid: 'toid_robot', ipHash: '111111111111', name: 'Robot', room: 'R1' });
+  aimbot.weapon = 'ssg08';
+  ac.startSession({ playerId: aimbot.id, uid: 'toid_robot', verifiedUid: 'toid_robot' });
   for (let i = 0; i < 5; i++) {
-    const tNow = 200_000 + i * 4000;
-    // Exact head aim along -Z at 18m (eye y=1.62, head y=1.62 -> pitch=0, yaw=0)
-    ac.evaluateShot(aimbot, { seq: 10 + i, yaw: 0.001, pitch: 0.001, moves: [{ yaw: 0.001, pitch: 0.001 }] }, null, tNow);
-    ac.observeRoomEvents(mockRoom, [{ type: 'hit', headshot: true, weapon: 'ssg08', shooterId: aimbot.id, targetId: target.id }], tNow + 10);
+    const now = 200_000 + i * 4000;
+    ac.onInput(aimbot, { seq: i*2+1, yaw: -0.04, pitch: 0, forward: 0, right: 0 }, null, now - 33);
+    const { shot } = ac.evaluateShot(aimbot, { seq: i*2+2, yaw: 0.001, pitch: 0.001 }, null, now);
+    ac.confirmShotHit(shot, aimbot, { ...target, id: 'v' + (i % 2) }, { weapon: 'ssg08', headshot: true }, now + 10);
   }
-  assert.ok(events.some((e) => e.rule === 'ROBOTIC_AIM_LOCK'), '30s ROBOTIC_AIM_LOCK catches 5 spaced moving-target robotic headshots');
+  assert.ok(events.some(e => e.rule === 'ROBOTIC_AIM_LOCK' && e.val.reviewOnly));
+  assert.equal(ac.getSession(aimbot.id).risk, 0, 'accuracy statistics cannot reduce rewind allowance');
 
   // 3. Alt-tab return (>1s input gap) suppresses noisy BACKTRACK_SPOOF log during 1.5s grace window.
   const tabber = makePlayer('p_tab', 'CT');
@@ -906,7 +908,7 @@ test('desync alone blocks shots without bans, detects robotic lock and suppresse
   assert.equal(ac.getSession(tabber.id).risk, 0, 'alt-tab return incurs 0 BACKTRACK_SPOOF noise');
 });
 
-test('browser cursor-warp glitches (rapid desync burst & missed V-spikes) never auto-ban 0-hit players, while landed pSilent V-spikes still kick', () => {
+test('browser cursor-warp glitches (rapid desync burst & missed V-spikes) never auto-ban 0-hit players, and confirmed V-spikes alone go to review', () => {
   const events = [];
   let legitKicked = null;
   let vspikeLegitKicked = null;
@@ -954,13 +956,12 @@ test('browser cursor-warp glitches (rapid desync burst & missed V-spikes) never 
   assert.equal(vspikeLegitKicked, null, 'missed V-spikes (0 hit / 0 kill) must never auto-ban');
   assert.equal(ac.getSession(vspikeLegit.id).deterministicHits, 0);
 
-  // 3. Real pSilent aimbot landing 2 actual hits with V-spikes STILL triggers deterministic kick + 7-day ban.
+  // 3. Repeated confirmed V-spikes enter review without an independent movement signal.
   const psilentReal = makePlayer('c_vs_hit', 'T', { weapon: 'ak47', x: 0, y: 0, z: 0 });
   const victim = makePlayer('v_vs', 'CT', { x: 0, y: 0, z: -15 });
-  const mockRoom = { players: new Map([[psilentReal.id, psilentReal], [victim.id, victim]]) };
   ac.startSession({
     playerId: psilentReal.id,
-    uid: 'toid_vs_cheat',
+    uid: 'toid_vs_cheat', verifiedUid: 'toid_vs_cheat',
     ipHash: '555555555555',
     name: 'RealPSilent',
     room: 'R2',
@@ -970,12 +971,14 @@ test('browser cursor-warp glitches (rapid desync burst & missed V-spikes) never 
     const baseT = 300_000 + shot * 2000;
     const baseSeq = 10 + shot * 10;
     ac.onInput(psilentReal, { seq: baseSeq, forward: 0, right: 0, yaw: 0, pitch: 0, fire: false, moves: [] }, null, baseT);
-    ac.evaluateShot(psilentReal, { seq: baseSeq + 1, yaw: 0.8, pitch: 0, moves: [{ yaw: 0.8, pitch: 0 }] }, { receivedAt: baseT + 33 }, baseT + 33);
-    ac.observeRoomEvents(mockRoom, [{ type: 'hit', headshot: false, weapon: 'ak47', shooterId: psilentReal.id, targetId: victim.id }], baseT + 34);
+    const result = ac.evaluateShot(psilentReal, { seq: baseSeq + 1, yaw: 0.8, pitch: 0, moves: [{ yaw: 0.8, pitch: 0 }] }, { receivedAt: baseT + 33 }, baseT + 33);
+    ac.confirmShotHit(result.shot, psilentReal, victim, { weapon:'ak47' }, baseT + 34);
     ac.onInput(psilentReal, { seq: baseSeq + 1, forward: 0, right: 0, yaw: 0.8, pitch: 0, fire: true, moves: [] }, null, baseT + 33);
     ac.onInput(psilentReal, { seq: baseSeq + 2, forward: 0, right: 0, yaw: 0.005, pitch: 0, fire: false, moves: [] }, null, baseT + 66);
   }
-  assert.ok(realCheaterKicked !== null, 'real pSilent V-spike landing 2 hits must still kick and ban');
+  assert.equal(events.filter(e => e.rule === 'PSILENT_VSPIKE' && e.val.hit).length, 2);
+  assert.equal(realCheaterKicked, null);
+  assert.equal(ac.checkBan({ uid: 'toid_vs_cheat', now: 303_000 }).banned, false);
 });
 
 test('KD_HS_EXTREME requires 30 human kills, KD > 15 and HS > 90%, excludes bot kills, and sync-kicks live banned sessions', () => {
@@ -1064,7 +1067,7 @@ test('KD_HS_EXTREME requires 30 human kills, KD > 15 and HS > 90%, excludes bot 
   assert.equal(pushedBans.length, 0);
   assert.ok(events.some((e) => e.rule === 'KD_HS_EXTREME' && e.val.hk === 30 && e.val.hhs === 29 && e.val.kd === 30 && e.val.hsPct === 97));
 
-  // A separate strong server signal must corroborate the extreme combat stats.
+  // Combat stats cannot convert desync into a long ban.
   let toidKicked = null;
   const toidCheater = makePlayer('c_toid', 'CT', { weapon: 'deagle' });
   const enemy = makePlayer('v_enemy', 'T', { bot: false });
@@ -1072,7 +1075,7 @@ test('KD_HS_EXTREME requires 30 human kills, KD > 15 and HS > 90%, excludes bot 
   const toidCheaterIpHash = clusterIpHash('198.51.100.77');
   ac.startSession({
     playerId: toidCheater.id,
-    uid: 'toid_v1_extreme_aim',
+    uid: 'toid_v1_extreme_aim', verifiedUid: 'toid_v1_extreme_aim',
     ipHash: 'bbbbbbbbbbbb',
     banIpHash: toidCheaterIpHash,
     name: '中国时刻',
@@ -1107,14 +1110,11 @@ test('KD_HS_EXTREME requires 30 human kills, KD > 15 and HS > 90%, excludes bot 
   }], 240_000);
   assert.equal(toidKicked, null);
   ac.evaluateShot(toidCheater, { yaw: 1, pitch: 0, moves: [{ yaw: 0, pitch: 0 }] }, null, 240_100);
-  assert.ok(toidKicked);
-  const toidBan = pushedBans.find((b) => b.uid === 'toid_v1_extreme_aim');
-  assert.equal(toidBan.banIp, false);
-  assert.equal(toidBan.durationMs, 30 * DAY_MS);
-  assert.equal(ac.checkBan({ uid: 'toid_v1_alt_same_ip', ipHash: toidCheaterIpHash, now: 241_000 }).banned, false);
-  const enforcement = events.find((event) => event.rule === 'AC_ENFORCE_KICK');
-  assert.deepEqual(enforcement.val.rules, ['KD_HS_EXTREME', 'SILENT_AIM_DESYNC']);
-  assert.equal(enforcement.val.ipBanned, false);
+  assert.equal(toidKicked, null);
+  assert.equal(pushedBans.length, 0);
+  assert.equal(ac.checkBan({ uid: 'toid_v1_extreme_aim', now: 241_000 }).banned, false);
+  assert.equal(ac.getSession(toidCheater.id).risk, 50, 'only the blocked desync contributes to risk');
+  assert.ok(events.some(e => e.rule === 'KD_HS_EXTREME' && e.val.reviewOnly));
 
   // 3. At the 30-kill minimum with KD > 15, exactly 90.0% HS must not trigger.
   let hs90Kicked = null;
@@ -1203,16 +1203,19 @@ test('KD_HS_EXTREME requires 30 human kills, KD > 15 and HS > 90%, excludes bot 
     room: 'R_MIRAGE',
     onKick: (info) => { syncedKicked = info; },
   });
+  ac.banStore.recordBan({ uid:'toid_v1_extreme_aim', reason:'MANUAL_BAN_REVIEW', days:30, banIp:false, now:249_000 });
   const changed = remoteAc.mergeBans(ac.banStore.exportForPeer(250_000), 250_000);
   assert.equal(changed, true);
   assert.ok(syncedKicked !== null, 'mergeBans immediately kicks already-connected banned session');
-  assert.equal(syncedKicked.reason, 'SILENT_AIM_DESYNC');
+  assert.equal(syncedKicked.reason, 'MANUAL_BAN_REVIEW');
   assert.ok(syncedKicked.message.includes('29 天 23 小时') || syncedKicked.message.includes('30 天'), `synced kick message includes ~30-day ban: ${syncedKicked.message}`);
 });
 
-test('auto-enforcement bans IP only for UID-less/anon accounts and maxAllowedRewindMsFor honors passed now', () => {
+test('persistent enforcement requires independent evidence and verified identity, and never bans a shared IP', () => {
   const events = [];
-  const ac = createAntiCheat({ mapId: 'de_dust2', enforceMode: 'soft', emitEvent: (ev) => events.push(ev) });
+  const issued = [];
+  const ac = createAntiCheat({ mapId: 'de_dust2', enforceMode: 'soft', persistBans: false,
+    emitEvent: (ev) => events.push(ev), onBanIssued: (ban) => issued.push(ban) });
   const validIp = ac.banStore.hashIp('203.0.113.55');
   const anonIp = ac.banStore.hashIp('203.0.113.56');
   const triggerCompensate = (player, t0) => {
@@ -1221,7 +1224,7 @@ test('auto-enforcement bans IP only for UID-less/anon accounts and maxAllowedRew
     for (let i = 0; i < yaws.length; i++) {
       const y = yaws[i];
       ac.onInput(player, {
-        seq: i + 1,
+        seq: i + 10,
         forward: Math.round(Math.cos(-y) * 1e3) / 1e3,
         right: Math.round(-Math.sin(-y) * 1e3) / 1e3,
         yaw: y,
@@ -1234,22 +1237,48 @@ test('auto-enforcement bans IP only for UID-less/anon accounts and maxAllowedRew
     return t;
   };
 
-  // Valid UID account: UID banned, IP NOT banned.
+  const confirmSpike = (p, t) => {
+    ac.onInput(p, {seq:1,yaw:0,pitch:0,forward:0,right:0}, null,t);
+    const {shot} = ac.evaluateShot(p,{seq:2,yaw:0.6,pitch:0},null,t+33);
+    ac.confirmShotHit(shot,p,makePlayer('victim',p.team==='CT'?'T':'CT'),{weapon:p.weapon},t+34);
+    ac.onInput(p,{seq:3,yaw:0,pitch:0,forward:0,right:0},null,t+66);
+  };
+  // A verified account and independent server-confirmed evidence.
+
   const pUid = makePlayer('p_valid_uid', 'CT');
-  ac.startSession({ playerId: pUid.id, uid: 'toid_v1_no_ipban', banIpHash: validIp, name: 'ValidUid', room: 'R_IP1' });
+  ac.startSession({ playerId: pUid.id, uid: 'toid_v1_no_ipban', verifiedUid: 'toid_v1_no_ipban', banIpHash: validIp, name: 'ValidUid', room: 'R_IP1' });
+  confirmSpike(pUid, 7_000);
   const t1 = triggerCompensate(pUid, 10_000);
   assert.equal(ac.banStore.checkBan({ uid: 'toid_v1_no_ipban', now: t1 }).banned, true);
   assert.equal(ac.banStore.checkBan({ uid: 'toid_v1_other', rawIp: '203.0.113.55', now: t1 }).banned, false);
   const kickValid = events.find((e) => e.rule === 'AC_ENFORCE_KICK' && e.uid === 'toid_v1_no_ipban');
   assert.equal(kickValid?.val?.ipBanned, false);
 
-  // Anon account: falls back to IP ban.
+  assert.equal(kickValid.val.scope, 'account');
+  assert.equal(kickValid.val.banDays, 7);
+  assert.equal(issued[0].verified, true);
+  assert.equal(issued[0].uid, 'toid_v1_no_ipban');
+  assert.equal(issued[0].issuedAt, ac.banStore.inspect(t1).uids.toid_v1_no_ipban.issuedAt);
+  assert.equal(issued[0].banIp, false);
+  assert.equal(Object.hasOwn(issued[0], 'ipHash'), false);
+  assert.deepEqual(kickValid.val.rules, ['PSILENT_VSPIKE','MOVE_COMPENSATION_CHEAT']);
+  for (const [id, verifiedUid, spikeAt] of [['guest', null, 11000], ['mismatch', 'other', 11000], ['sameBurst', 'sameBurst', 13900], ['expired', 'expired', 1000]]) {
+    const p = makePlayer(id, 'CT');
+    ac.startSession({playerId:id,uid:id,verifiedUid,banIpHash:anonIp});
+    confirmSpike(p,spikeAt);
+    const at = triggerCompensate(p,id==='expired'?130_000:14_000);
+    assert.equal(ac.checkBan({uid:id,ipHash:anonIp,now:at}).banned,false,id);
+    assert.equal(ac.getSession(id).kicked,true);
+  }
+  // Anonymous players cannot trigger IP bans.
   const pAnon = makePlayer('p_anon_uid', 'T');
   ac.startSession({ playerId: pAnon.id, uid: 'anon', banIpHash: anonIp, name: 'AnonCheater', room: 'R_IP2' });
   const t2 = triggerCompensate(pAnon, 20_000);
-  assert.equal(ac.banStore.checkBan({ uid: 'anon_alt', rawIp: '203.0.113.56', now: t2 }).banned, true);
+  assert.equal(ac.banStore.checkBan({ uid: 'anon_alt', rawIp: '203.0.113.56', now: t2 }).banned, false);
   const kickAnon = events.find((e) => e.rule === 'AC_ENFORCE_KICK' && e.uid === 'anon');
-  assert.equal(kickAnon?.val?.ipBanned, true);
+  assert.equal(kickAnon?.val?.ipBanned, false);
+  assert.equal(kickAnon.val.scope, 'session');
+  assert.equal(issued.length, 1);
 
   // maxAllowedRewindMsFor must honor the synthetic `now` parameter without wiping recent evidence against wall clock.
   const pClock = makePlayer('p_clock', 'CT');

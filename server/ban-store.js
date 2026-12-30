@@ -3,12 +3,9 @@
  *
  * Design invariants:
  * - Minimum default ban duration is 7 days (escalates 7d -> 30d -> 90d on repeat offenses).
- * - All bans (both authenticated `toid_*` and anonymous `GUEST-*`) ban BOTH UID and deterministic
- *   cluster IP hash by default (unless `banIp: false` is explicitly passed) so switching accounts or
- *   clearing localStorage cannot evade a ban across maps or nodes.
+ * - Callers can restrict a ban to the account with `banIp: false`.
  * - Protected loopback / RFC1918 / cluster-relay IPs are NEVER hashable or bannable.
- * - CRDT-style `mergeSnapshot` with revocation tombstones lets all 6 gateways & workers stay
- *   convergent via existing 2.5s peer heartbeats with zero extra hot-path cost.
+ * - Numeric revocation watermarks stay compatible with existing gateway snapshots.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +16,7 @@ export const DEFAULT_BAN_DAYS = 7;
 export const DEFAULT_BAN_MS = DEFAULT_BAN_DAYS * DAY_MS;
 const SECOND_OFFENSE_BAN_MS = 30 * DAY_MS;
 const THIRD_OFFENSE_BAN_MS = 90 * DAY_MS;
-const REVOCATION_TTL_MS = 14 * DAY_MS;
+const DUPLICATE_WINDOW_MS = 5 * 60_000;
 const OFFENSE_HISTORY_TTL_MS = 180 * DAY_MS;
 // Default fallback salt preserves cross-node compatibility; override via PERF_CLUSTER_BAN_SALT in production.
 const DEFAULT_CLUSTER_BAN_SALT = 'cs2-web-cluster-ban-salt-v1';
@@ -132,6 +129,13 @@ export function formatBanRemaining(remainingSec) {
   return `约 ${mins} 分钟`;
 }
 
+export function banMessage({ by, remainingSec }) {
+  const remaining = formatBanRemaining(remainingSec);
+  return by === 'ip'
+    ? `当前网络的联机访问已受限（剩余${remaining}）。如使用共享网络，可申请人工复核。`
+    : `当前账号已被封禁（剩余${remaining}）。如有异议，可申请人工复核。`;
+}
+
 function durationForOffense(offenses, baseBanMs) {
   if (offenses >= 3) return Math.max(baseBanMs * 12, THIRD_OFFENSE_BAN_MS);
   if (offenses === 2) return Math.max(baseBanMs * 4, SECOND_OFFENSE_BAN_MS);
@@ -174,6 +178,9 @@ export function createBanStore({
   const syncToken = computeClusterSyncToken(resolvedSalt);
   const baseBanMs = Math.max(60_000, Number(banDurationMs) || DEFAULT_BAN_MS);
 
+  // Retain tombstones through the full escalation schedule and history window.
+  const revocationTtlMs = Math.max(OFFENSE_HISTORY_TTL_MS, durationForOffense(3, baseBanMs) + 14 * DAY_MS);
+  const corrections = new Map(); // Key -> specific issue time overturned by an administrator.
   const uids = new Map();        // uid -> record
   const ips = new Map();         // clusterIpHash -> record
   const revocations = new Map(); // 'uid:...' | 'ip:...' -> revokedAt ms
@@ -197,6 +204,7 @@ export function createBanStore({
     }
     for (const k of [...revocations.keys()].sort()) {
       h.update(`r:${k}:${revocations.get(k)};`);
+      if (corrections.has(k)) h.update(`c:${k}:${corrections.get(k)};`);
     }
     digest = h.digest('hex').slice(0, 16);
   }
@@ -210,7 +218,7 @@ export function createBanStore({
       if (rec.until <= now) { ips.delete(k); changed = true; }
     }
     for (const [k, at] of revocations) {
-      if (now - at > REVOCATION_TTL_MS) { revocations.delete(k); changed = true; }
+      if (now - at > revocationTtlMs) { revocations.delete(k); corrections.delete(k); changed = true; }
     }
     for (const [k, hist] of offenseHistory) {
       if (now - hist.lastAt > OFFENSE_HISTORY_TTL_MS) offenseHistory.delete(k);
@@ -227,6 +235,7 @@ export function createBanStore({
       uids: Object.fromEntries(uids),
       ips: Object.fromEntries(ips),
       revocations: Object.fromEntries(revocations),
+      corrections: Object.fromEntries(corrections),
       offenseHistory: Object.fromEntries(offenseHistory),
     };
   }
@@ -255,6 +264,24 @@ export function createBanStore({
     persistTimer.unref?.();
   }
 
+  function correctHistory(key, issuedAt) {
+    if (issuedAt <= (corrections.get(key) || 0)) return false;
+    corrections.set(key, issuedAt);
+    // Workers may own a local count while a gateway processes the appeal.
+    // Never subtract from an unrelated decision on this node.
+    const hist = offenseHistory.get(key);
+    if (hist?.lastAt === issuedAt) {
+      if (hist.previous) offenseHistory.set(key, hist.previous);
+      else if (hist.count === 1) offenseHistory.delete(key);
+      else {
+        // Legacy histories lack a previous timestamp. Preserve older offenses,
+        // without the duplicate cooldown from the corrected decision.
+        offenseHistory.set(key, { count: hist.count - 1, lastAt: issuedAt, corrected: true });
+      }
+    }
+    return true;
+  }
+
   function mergeSnapshot(raw, now = Date.now(), { fromDisk = false } = {}) {
     if (!raw || typeof raw !== 'object') return false;
     let changed = false;
@@ -263,11 +290,16 @@ export function createBanStore({
     const rawRev = raw.revocations && typeof raw.revocations === 'object' ? raw.revocations : {};
     for (const [k, ts] of Object.entries(rawRev)) {
       const t = Number(ts);
-      if (!Number.isFinite(t) || now - t > REVOCATION_TTL_MS) continue;
+      if (!Number.isFinite(t) || now - t > revocationTtlMs) continue;
       if (t > (revocations.get(k) || 0)) {
         revocations.set(k, Math.floor(t));
         changed = true;
       }
+    }
+
+    for (const [k, issuedAt] of Object.entries(raw.corrections || {})) {
+      if (!Number.isSafeInteger(issuedAt) || issuedAt <= 0 || issuedAt > (revocations.get(k) || 0)) continue;
+      if (correctHistory(k, issuedAt)) changed = true;
     }
 
     // 2. Apply any newer revocations to local entries.
@@ -280,16 +312,22 @@ export function createBanStore({
       if (revAt >= rec.issuedAt) { ips.delete(ip); changed = true; }
     }
 
-    // 3. Merge offense history (max count/lastAt).
+    // 3. Legacy histories persist locally. Ignore an overturned increment on reload.
     const rawHist = raw.offenseHistory && typeof raw.offenseHistory === 'object' ? raw.offenseHistory : {};
     for (const [k, h] of Object.entries(rawHist)) {
       if (!h || typeof h !== 'object') continue;
       const count = Math.max(1, Math.min(99, Math.floor(Number(h.count) || 1)));
       const lastAt = Math.floor(Number(h.lastAt) || now);
-      if (now - lastAt > OFFENSE_HISTORY_TTL_MS) continue;
+      if (now - lastAt > OFFENSE_HISTORY_TTL_MS || (lastAt === corrections.get(k) && !h.corrected)) continue;
       const cur = offenseHistory.get(k);
-      if (!cur || count > cur.count || lastAt > cur.lastAt) {
-        offenseHistory.set(k, { count: Math.max(cur?.count || 0, count), lastAt: Math.max(cur?.lastAt || 0, lastAt) });
+      if (!cur || lastAt > cur.lastAt) {
+        const hist = { count, lastAt };
+        if (h.corrected === true) hist.corrected = true;
+        if (Number.isSafeInteger(h.previous?.count) && h.previous.count > 0 && h.previous.count <= count &&
+            Number.isSafeInteger(h.previous.lastAt) && h.previous.lastAt <= lastAt) {
+          hist.previous = { count: h.previous.count, lastAt: h.previous.lastAt };
+        }
+        offenseHistory.set(k, hist);
       }
     }
 
@@ -397,51 +435,53 @@ export function createBanStore({
       ? Math.floor(Number(days) * DAY_MS)
       : (Number.isFinite(Number(durationMs)) && Number(durationMs) > 0 ? Math.floor(Number(durationMs)) : null);
 
-    // Track repeat offenses cleanly (only increment if previous ban wasn't issued within last 5 minutes).
-    const nextOffensesFor = (histKey) => {
+    // Keep the watermark across reissues so an offline peer cannot extend a
+    // new, shorter ban using an older, overturned one. Order same-ms reissues.
+    const issuedAt = Math.max(now,
+      u ? (revocations.get('uid:' + u) ?? -1) + 1 : now,
+      shouldBanIp && ih ? (revocations.get('ip:' + ih) ?? -1) + 1 : now);
+    const nextOffensesFor = (histKey, active) => {
       const prev = offenseHistory.get(histKey);
-      if (!prev) {
-        offenseHistory.set(histKey, { count: 1, lastAt: now });
-        return 1;
-      }
-      const nextCount = (now - prev.lastAt > 5 * 60_000) ? Math.min(99, prev.count + 1) : prev.count;
-      offenseHistory.set(histKey, { count: nextCount, lastAt: now });
-      return nextCount;
+      const duplicate = prev && !prev.corrected && issuedAt - prev.lastAt <= DUPLICATE_WINDOW_MS;
+      const count = duplicate ? prev.count : Math.min(99, (prev?.count || 0) + 1);
+      const previous = duplicate && active?.issuedAt === prev.lastAt
+        ? prev.previous
+        : prev && { count: prev.count, lastAt: prev.lastAt };
+      offenseHistory.set(histKey, { count, lastAt: issuedAt, previous });
+      return count;
     };
 
     let uidRecord = null;
     let ipRecord = null;
 
     if (u) {
-      const offenses = nextOffensesFor('uid:' + u);
+      const offenses = nextOffensesFor('uid:' + u, uids.get(u));
       const effMs = explicitMs ?? durationForOffense(offenses, baseBanMs);
       const cur = uids.get(u);
       uidRecord = {
         until: Math.max(cur?.until || 0, now + effMs),
-        issuedAt: now,
+        issuedAt,
         reason: String(reason || 'ANTICHEAT').slice(0, 48),
         node: String(node || nodeId).slice(0, 32),
         offenses: Math.max(cur?.offenses || 0, offenses),
         ...(nm ? { nm: String(nm).slice(0, 24) } : {}),
       };
       uids.set(u, uidRecord);
-      revocations.delete('uid:' + u);
     }
 
     if (shouldBanIp && ih) {
-      const offenses = nextOffensesFor('ip:' + ih);
+      const offenses = nextOffensesFor('ip:' + ih, ips.get(ih));
       const effMs = explicitMs ?? durationForOffense(offenses, baseBanMs);
       const cur = ips.get(ih);
       ipRecord = {
         until: Math.max(cur?.until || 0, now + effMs),
-        issuedAt: now,
+        issuedAt,
         reason: String(reason || 'ANTICHEAT').slice(0, 48),
         node: String(node || nodeId).slice(0, 32),
         offenses: Math.max(cur?.offenses || 0, offenses),
         ...(u ? { uid: u } : {}),
       };
       ips.set(ih, ipRecord);
-      revocations.delete('ip:' + ih);
     }
 
     version++;
@@ -453,22 +493,26 @@ export function createBanStore({
     return { changed: true, version, uidRecord, ipRecord };
   }
 
-  function revoke({ uid = null, ipHash = null, rawIp = null, now = Date.now(), immediatePersist = true } = {}) {
+  function revoke({ uid = null, ipHash = null, rawIp = null, correction = false, now = Date.now(), immediatePersist = true } = {}) {
     prune(now);
     let removed = false;
+    let corrected = false;
     const u = cleanUid(uid);
-    if (u) {
-      if (uids.delete(u)) removed = true;
-      revocations.set('uid:' + u, now);
-    }
     const ih = (typeof ipHash === 'string' && /^[a-f0-9]{20}$/.test(ipHash.trim()))
       ? ipHash.trim()
       : (rawIp ? hashIp(rawIp) : '');
-    if (ih) {
-      if (ips.delete(ih)) removed = true;
-      revocations.set('ip:' + ih, now);
-    }
-    if (u || ih) {
+    const revokeKey = (map, id, key) => {
+      const active = map.get(id);
+      if (correction === true) {
+        if (!active) return;
+        if (correctHistory(key, active.issuedAt)) corrected = true;
+      }
+      if (map.delete(id)) removed = true;
+      revocations.set(key, Math.max(now, active?.issuedAt || 0, revocations.get(key) || 0));
+    };
+    if (u) revokeKey(uids, u, 'uid:' + u);
+    if (ih) revokeKey(ips, ih, 'ip:' + ih);
+    if (removed || (correction !== true && (u || ih))) {
       version++;
       updatedAt = now;
       recomputeDigest();
@@ -476,7 +520,7 @@ export function createBanStore({
       else schedulePersist();
       try { onChange?.(exportForPeer(now)); } catch {}
     }
-    return { removed, version };
+    return { removed, corrected, version };
   }
 
   function exportForPeer(now = Date.now()) {
@@ -496,6 +540,7 @@ export function createBanStore({
       digest,
       uids: compactUids,
       ips: compactIps,
+      corrections: Object.fromEntries(corrections),
       revocations: Object.fromEntries(revocations),
     };
   }

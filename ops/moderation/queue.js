@@ -12,6 +12,9 @@ export const accountKey = (uid) => 'u-' + createHash('sha256').update(uid).diges
 const reportKey = (node, id) => 'r-' + createHash('sha256').update(JSON.stringify([node, id])).digest('base64url').slice(0, 24);
 const internal = '/perf/internal/';
 const banKey = (ban) => JSON.stringify(['ban', ban.node, ban.issuedAt, ban.reason]);
+// Older bridges can forward the capability flag but drop the correction field
+// on POST. The query acknowledgement also checks the bridge in front of the node.
+const canCorrect = (state) => state.supportsCorrection === true && state.correctionConfirmed === true;
 
 async function request(node, endpoint, body) {
   const response = await fetch(node.origin + internal + endpoint, {
@@ -95,7 +98,19 @@ export function createNodeQueue(nodes) {
     cached = undefined;
   }
 
-  async function setBan(target, action, days, snapshots) {
+  async function sanctionOptions(item, feed) {
+    const result = sanctionAvailability(item, feed);
+    if (!result.available || !item.ban) return result;
+    const origin = nodes.find((entry) => entry.id === item.ban.node);
+    try {
+      result.supportsCorrection = canCorrect(await request(origin, 'bans?correction=1'));
+    } catch {
+      result.supportsCorrection = false;
+    }
+    return result;
+  }
+
+  async function setBan(target, action, days, snapshots, correction = false) {
     if (action === 'ban' && target.ban) throw new ModerationError(409, '该账号已处于封禁中。');
     if (action === 'unban' && !target.ban) throw new ModerationError(409, '当前没有可解除的封禁。');
     const availability = sanctionAvailability(target, snapshots);
@@ -113,9 +128,12 @@ export function createNodeQueue(nodes) {
 
     const { issuedAt, reason, node } = target.ban;
     const origin = nodes.find((entry) => entry.id === node);
-    const state = await request(origin, 'bans');
+    const state = await request(origin, correction ? 'bans?correction=1' : 'bans');
+    if (correction && !canCorrect(state)) {
+      throw new ModerationError(409, '原节点或桥接服务暂不支持误封纠正，本次未解封。');
+    }
     const current = state.uids && Object.hasOwn(state.uids, target.uid) ? state.uids[target.uid] : null;
-    if (current?.issuedAt !== issuedAt || current.reason !== reason) {
+    if (current?.issuedAt !== issuedAt || current.reason !== reason || current.node !== node) {
       throw new ModerationError(409, '封禁记录已变化，请刷新后重试。');
     }
     const sameBan = ([, record]) => record.issuedAt === issuedAt && record.reason === reason && record.node === node;
@@ -125,8 +143,10 @@ export function createNodeQueue(nodes) {
       throw new ModerationError(409, '关联限制无法唯一匹配，请由运维复核。');
     }
     const ipHash = matched[0]?.[0];
-    const result = await request(origin, 'unban', { uid: target.uid, ipHash, expectedIssuedAt: issuedAt });
-    if (!result.removed) throw new Error('Unban result needs verification');
+    const result = await request(origin, 'unban', {
+      uid: target.uid, ipHash, expectedIssuedAt: issuedAt, ...(correction ? { correction: true } : {}),
+    });
+    if (!result.removed || (correction && result.correction !== true)) throw new Error('Unban result needs verification');
   }
 
   async function withEvidence(item, feed) {
@@ -194,7 +214,7 @@ export function createNodeQueue(nodes) {
     };
   }
 
-  return { load, invalidate, setBan, withEvidence, findPlayers };
+  return { load, invalidate, setBan, sanctionOptions, withEvidence, findPlayers };
 }
 
 export function buildCases(snapshots, db) {

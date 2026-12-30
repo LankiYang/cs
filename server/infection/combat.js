@@ -85,6 +85,9 @@ function fireGun(a, targets, gun, signal, queue, history) {
   });
   for (const [target, { damage, head }] of results)
     queue(a, target, 'shot', {
+      // A press and a later aim sample can arrive in one tick. Do not
+      // attribute the resolved shot to the earlier aim in that case.
+      confirmGunHit: a.input.shotId === a.input.seq ? a.input.confirmGunHit : undefined,
       weapon: gun.id,
       head,
       damage: Math.min(1000, Math.max(1, Math.round(damage * (a.kit.power > a.now ? 1.35 : 1)))),

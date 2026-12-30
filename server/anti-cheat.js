@@ -1,5 +1,5 @@
 import { eyePosition } from '../shared/aim.js';
-import { createBanStore, DEFAULT_BAN_MS, formatBanRemaining } from './ban-store.js';
+import { createBanStore, DEFAULT_BAN_MS, banMessage } from './ban-store.js';
 
 /**
  * Pure-server authoritative anti-cheat engine.
@@ -19,11 +19,13 @@ const PENDING_SHOT_LIMIT = 6;
 const RULE_COOLDOWN_MS = 12000;
 const RISK_DECAY_PER_MIN = 2.5;
 const EVIDENCE_WINDOW_MS = 120_000;
-// These signatures already require a sequence of matching inputs or confirmed hits.
-const repeatableSignatures = new Set(['MOVE_COMPENSATION_CHEAT', 'PSILENT_VSPIKE']);
-const KD_HS_BAN_MIN_HUMAN_KILLS = 30;
-const KD_HS_BAN_MIN_KD = 15;
-const KD_HS_BAN_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+// An explicit allowlist keeps aim summaries, scoreboards and client flags out
+// of enforcement and latency compensation, even when they open review cases.
+const riskRules = new Set(['MOVE_COMPENSATION_CHEAT', 'PSILENT_VSPIKE', 'SILENT_AIM_DESYNC']);
+const POLICY_VERSION = 2;
+const SEPARATE_INCIDENT_MS = 1000;
+const KD_HS_REVIEW_MIN_HUMAN_KILLS = 30;
+const KD_HS_REVIEW_MIN_KD = 15;
 
 export const CLIENT_AC_FLAGS = Object.freeze({
   STRINGIFY_HOOKED: 1 << 0,
@@ -105,34 +107,25 @@ export function createAntiCheat({
     return res;
   }
 
-  function issueTempBan({ uid = null, ipHash = null, rawIp = null, reason = 'ANTICHEAT', durationMs = null, nm = '', banIp = null, now = Date.now() } = {}) {
-    const res = banStore.recordBan({
-      uid,
-      ipHash,
-      rawIp,
-      reason,
-      durationMs,
-      node: nodeId,
-      nm,
-      banIp,
-      now,
-    });
-    if (res.changed) {
+  function issueVerifiedBan(s, reason, now) {
+    if (!s.verified) return null;
+    const { uid, name: nm } = s;
+    const { uidRecord } = banStore.recordBan({ uid, reason, node: nodeId, nm, banIp: false, now });
+    if (uidRecord) {
       counters.bansIssued++;
       try {
         onBanIssued?.({
-          uid,
-          ipHash: ipHash || (rawIp ? banStore.hashIp(rawIp) : ''),
+          uid, verified: true, issuedAt: uidRecord.issuedAt,
           reason,
-          durationMs: res.uidRecord ? Math.max(60000, res.uidRecord.until - now) : (res.ipRecord ? Math.max(60000, res.ipRecord.until - now) : banStore.baseBanMs),
+          durationMs: Math.max(60000, uidRecord.until - now),
           nm,
-          offenses: res.uidRecord?.offenses || res.ipRecord?.offenses || 1,
-          banIp: Boolean(res.ipRecord),
+          offenses: uidRecord.offenses,
+          banIp: false,
           node: nodeId,
         });
       } catch {}
     }
-    return res;
+    return uidRecord;
   }
 
   function kickBannedSessions(now = Date.now()) {
@@ -171,7 +164,7 @@ export function createAntiCheat({
         s.onKick?.({
           reason: check.reason || 'BANNED',
           risk: Math.round(s.risk),
-          message: `检测到异常作弊行为，当前账号已断开并封禁（${formatBanRemaining(remainingSec)}）。`,
+          message: banMessage(check),
         });
       } catch {}
     }
@@ -188,11 +181,9 @@ export function createAntiCheat({
     const cutoff = now - EVIDENCE_WINDOW_MS;
     if (s.evidence.length && s.evidence[0].at <= cutoff) {
       s.evidence = s.evidence.filter((entry) => entry.at > cutoff);
-      s.highRules.clear();
       s.deterministicHits = 0;
       s.risk = 0;
       for (const entry of s.evidence) {
-        s.highRules.add(entry.rule);
         if (entry.deterministic) s.deterministicHits++;
         decayRisk(s, entry.at);
         s.risk = Math.min(300, s.risk + entry.points);
@@ -207,19 +198,18 @@ export function createAntiCheat({
     s.riskUpdatedAt = now;
   }
 
-  function addStrike(s, rule, points, sev, detail, now = Date.now(), { deterministic = false, bypassCooldown = false, cooldownMs = RULE_COOLDOWN_MS } = {}) {
+  function addStrike(s, rule, points, sev, detail, now = Date.now(), { deterministic = false, bypassCooldown = false, cooldownMs = RULE_COOLDOWN_MS, start = now } = {}) {
     if (enforceMode === 'off') return false;
     refreshEvidence(s, now);
     const lastAt = s.ruleCooldowns[rule] ?? -Infinity;
     if (!bypassCooldown && now - lastAt < cooldownMs) return false;
     s.ruleCooldowns[rule] = now;
     s.ruleHits[rule] = (s.ruleHits[rule] || 0) + 1;
-    const eligible = sev >= 2 && !rule.startsWith('CLIENT_');
+    const eligible = sev >= 2 && riskRules.has(rule);
     if (eligible) {
-      s.evidence.push({ at: now, rule, points, deterministic });
+      s.evidence.push({ at: now, start, rule, points, deterministic });
       s.risk = Math.min(300, s.risk + points);
       if (deterministic) s.deterministicHits++;
-      s.highRules.add(rule);
     }
 
     counters.strikes++;
@@ -236,7 +226,7 @@ export function createAntiCheat({
       uid: s.uid || 'anon',
       iph: s.ipHash,
       nm: s.name,
-      val: { ...detail, risk: Math.round(s.risk) },
+      val: { ...detail, risk: Math.round(s.risk), policy: POLICY_VERSION, verified: s.verified, reviewOnly: !eligible },
     });
 
     if (eligible) maybeEnforce(s, rule, now);
@@ -245,28 +235,23 @@ export function createAntiCheat({
 
   function maybeEnforce(s, triggerRule, now) {
     if (s.kicked || enforceMode === 'shadow' || enforceMode === 'off') return;
-    const kickThreshold = enforceMode === 'strict' ? 75 : 100;
-    const strongRules = new Set(s.evidence.filter((entry) => entry.deterministic).map((entry) => entry.rule));
-    const repeatedSignature = repeatableSignatures.has(triggerRule)
-      && s.evidence.filter((entry) => entry.deterministic && entry.rule === triggerRule).length >= 2;
-    const corroborated = strongRules.size >= 2
-      || (strongRules.size >= 1 && s.highRules.size >= 2 && s.risk >= kickThreshold);
-    if (!repeatedSignature && !corroborated) return;
-    const durationMs = s.highRules.has('KD_HS_EXTREME') ? KD_HS_BAN_MS : null;
+    // A single cursor warp can affect several packets. Never count the same
+    // burst twice, or treat desync, aim precision and score as independent proof.
+    const latest = s.evidence.at(-1);
+    if (!latest?.deterministic || (triggerRule !== 'PSILENT_VSPIKE' && triggerRule !== 'MOVE_COMPENSATION_CHEAT')) return;
+    const movement = triggerRule === 'MOVE_COMPENSATION_CHEAT';
+    const other = movement ? 'PSILENT_VSPIKE' : 'MOVE_COMPENSATION_CHEAT';
+    const independent = s.evidence.some(e => e.rule === other && e.deterministic
+      && latest.start - e.at >= SEPARATE_INCIDENT_MS);
+    const repeat = s.evidence.some(e => e !== latest && e.deterministic && e.rule === triggerRule
+      && (movement || (enforceMode === 'strict' && latest.start - e.at >= SEPARATE_INCIDENT_MS)));
+    if (!repeat && !independent) return;
 
     s.kicked = true;
     counters.kicks++;
-    const hasValidUid = Boolean(typeof s.uid === 'string' && s.uid.trim() && s.uid.trim().toLowerCase() !== 'anon');
-    const banRes = issueTempBan({
-      uid: s.uid,
-      ipHash: s.banIpHash || s.ipHash,
-      reason: triggerRule,
-      banIp: !hasValidUid,
-      durationMs,
-      nm: s.name,
-      now,
-    });
-    const activeRec = banRes?.uidRecord || banRes?.ipRecord;
+    // Only the gateway's verified subject may receive a persistent sanction.
+    // Session-only actions never publish a ban or penalize a shared IP.
+    const activeRec = independent ? issueVerifiedBan(s, triggerRule, now) : null;
     const remainingSec = activeRec ? Math.max(60, Math.ceil((activeRec.until - now) / 1000)) : 0;
     emitEvent?.({
       t: Math.floor(now / 1000),
@@ -283,9 +268,12 @@ export function createAntiCheat({
         trigger: triggerRule,
         risk: Math.round(s.risk),
         det: s.deterministicHits,
-        rules: [...s.highRules],
+        rules: independent ? [other, triggerRule] : [triggerRule],
+        policy: POLICY_VERSION,
+        verified: s.verified,
+        scope: activeRec ? 'account' : 'session',
         banDays: activeRec ? Math.round((remainingSec / 86400) * 10) / 10 : 0,
-        ipBanned: Boolean(banRes?.ipRecord),
+        ipBanned: false,
       },
     });
     try {
@@ -293,17 +281,18 @@ export function createAntiCheat({
         reason: triggerRule,
         risk: Math.round(s.risk),
         message: activeRec
-          ? `检测到异常作弊行为，当前账号已断开并封禁（${formatBanRemaining(remainingSec)}）。`
-          : '检测到异常作弊行为，已断开当前连接。',
+          ? banMessage({ by: 'uid', remainingSec })
+          : '本局检测到异常操作，已断开当前连接。本次未封禁账号或网络。',
       });
     } catch {}
   }
 
-  function startSession({ playerId, uid = null, ipHash = '', banIpHash = '', name = 'Player', room = '', mode = 'defuse', touchMode = false, onKick = null }) {
+  function startSession({ playerId, uid = null, verifiedUid = null, ipHash = '', banIpHash = '', name = 'Player', room = '', mode = 'defuse', touchMode = false, onKick = null }) {
     const now = Date.now();
     const s = {
       playerId,
       uid: uid || null,
+      verified: typeof uid === 'string' && uid === verifiedUid && Boolean(uid.trim()) && uid.toLowerCase() !== 'anon',
       ipHash: String(ipHash || ''),
       banIpHash: String(banIpHash || ''),
       name: String(name || 'Player').slice(0, 20),
@@ -315,7 +304,6 @@ export function createAntiCheat({
       risk: 0,
       riskUpdatedAt: now,
       deterministicHits: 0,
-      highRules: new Set(),
       evidence: [],
       ruleHits: Object.create(null),
       ruleCooldowns: Object.create(null),
@@ -334,8 +322,7 @@ export function createAntiCheat({
       shotWindow: [],
       lastClientMask: 0,
       lastUntrustedCount: 0,
-      lastShotAim: null,
-      lastShotSeq: 0,
+      shotSession: Symbol(),
       lastShotAt: 0,
       kills: 0,
       deaths: 0,
@@ -458,9 +445,8 @@ export function createAntiCheat({
     const postDelta = angleDeltaDeg(shot.aim.yaw, shot.aim.pitch, postAim.yaw, postAim.pitch);
     const returnErr = angleDeltaDeg(shot.preAim.yaw, shot.preAim.pitch, postAim.yaw, postAim.pitch);
     if (shot.preDelta >= 12 && postDelta >= 12 && returnErr <= Math.min(1.8, shot.preDelta * 0.15)) {
-      // Only a V-spike shot that actually hits or kills a player counts as a deterministic
-      // auto-ban strike; missed shots can be caused by browser Pointer Lock cursor-warp spikes
-      // (+170 deg then -170 deg bounce) and are logged as low-weight telemetry only.
+      // Cursor warps can cause the same movement. Only an exact hit on a human
+      // opponent can contribute evidence, and it cannot alone ban an account.
       const landed = Boolean(shot.hit || shot.killed);
       const pts = shot.killed ? 55 : (shot.hit ? 48 : 12);
       const sev = landed ? 2 : 1;
@@ -469,12 +455,26 @@ export function createAntiCheat({
         postDeg: Number(postDelta.toFixed(1)),
         retDeg: Number(returnErr.toFixed(1)),
         dtMs: dtAfter,
+        wpn: shot.weapon,
+        shotSeq: shot.seq,
+        shotLife: shot.life,
         hit: Boolean(shot.hit),
         killed: Boolean(shot.killed),
-      }, now, { deterministic: landed, bypassCooldown: landed && s.ruleHits.PSILENT_VSPIKE < 3 });
+      }, now, { start: shot.t, deterministic: landed, bypassCooldown: landed && (s.ruleHits.PSILENT_VSPIKE || 0) < 3 });
       return true;
     }
     return false;
+  }
+
+  // Input sequences and positions can restart after a respawn or transformation.
+  // The old life must never supply either half of a new shot's aim history.
+  function syncShotLife(s, player) {
+    if (s.shotLife === player.lifeId && player.alive !== false) return;
+    s.shotLife = player.lifeId;
+    s.aimRing.length = s.pendingShots.length = 0;
+    s.moveCompHits.length = s.desyncHits.length = 0;
+    s.prevMove = null;
+    s.lastShotAt = 0;
   }
 
   function onInput(player, input, _rawMsg = null, now = Date.now()) {
@@ -482,7 +482,9 @@ export function createAntiCheat({
     const s = sessions.get(player.id);
     if (!s) return;
     counters.checks++;
+    syncShotLife(s, player);
     if (s.lastInputAt > 0 && now - s.lastInputAt > 1000) {
+      s.moveCompHits.length = s.desyncHits.length = 0;
       s.resumeGraceUntil = now + 1500;
     }
     s.lastInputAt = now;
@@ -559,13 +561,14 @@ export function createAntiCheat({
               const needed = isAnalogStick ? 6 : 4;
               if (s.moveCompHits.length >= needed) {
                 const count = s.moveCompHits.length;
+                const start = s.moveCompHits[0];
                 s.moveCompHits.length = 0;
                 addStrike(s, 'MOVE_COMPENSATION_CHEAT', isAnalogStick ? 20 : 50, isAnalogStick ? 1 : 2, {
                   hits15s: count,
                   dYawDeg: Number((Math.abs(dYaw) * 180 / Math.PI).toFixed(1)),
                   errDeg: Number((couplingErr * 180 / Math.PI).toFixed(2)),
                   touch: isAnalogStick,
-                }, now, { deterministic: !isAnalogStick, bypassCooldown: !isAnalogStick });
+                }, now, { start, deterministic: !isAnalogStick, bypassCooldown: !isAnalogStick });
               }
             }
           }
@@ -588,8 +591,7 @@ export function createAntiCheat({
 
     const shotSeq = Number(input.seq) || 0;
     const shotAt = Number.isFinite(command?.receivedAt) ? command.receivedAt : now;
-    s.lastShotAim = { yaw: input.yaw, pitch: input.pitch };
-    s.lastShotSeq = shotSeq;
+    syncShotLife(s, player);
     s.lastShotAt = shotAt;
 
     // 1. Check top-level shot aim vs bundled movement command aim (catches unsynced silent aim).
@@ -631,67 +633,90 @@ export function createAntiCheat({
     //    Using `shotSeq` + `shotAt` (command.receivedAt) guarantees fireQueue-delayed shots
     //    NEVER compare against newer post-turn packets in aimRing.
     const pre = findPreShotAim(s, shotAt, shotSeq > 0 ? shotSeq : Infinity);
-    if (pre) {
-      const preDelta = angleDeltaDeg(pre.yaw, pre.pitch, input.yaw, input.pitch);
-      if (preDelta >= 12) {
-        const shotRec = {
-          seq: shotSeq,
-          t: shotAt,
-          aim: { yaw: input.yaw, pitch: input.pitch },
-          preAim: { yaw: pre.yaw, pitch: pre.pitch },
-          preDelta,
-          hit: false,
-          killed: false,
-        };
-        const alreadyPost = shotSeq > 0 ? findPostShotAim(s, shotAt, shotSeq) : null;
-        if (alreadyPost) {
-          evaluateVSpike(s, shotRec, alreadyPost, alreadyPost.t, now);
-        } else if (now - shotAt <= 120) {
-          if (s.pendingShots.length >= PENDING_SHOT_LIMIT) s.pendingShots.shift();
-          s.pendingShots.push(shotRec);
+    if (!pre || player.alive === false) return { allow: true };
+    // This object belongs to this exact server-side gun discharge. It must
+    // never be reconstructed from nearby hit events, packet IDs or timestamps.
+    const shot = {
+      session: s.shotSession, life: player.lifeId, weapon: player.weapon,
+      seq: shotSeq, t: shotAt,
+      aim: { yaw: input.yaw, pitch: input.pitch },
+      preDelta: angleDeltaDeg(pre.yaw, pre.pitch, input.yaw, input.pitch),
+      hit: false, killed: false,
+    };
+    if (shot.preDelta >= 12) {
+      shot.preAim = { yaw: pre.yaw, pitch: pre.pitch };
+      const alreadyPost = shotSeq > 0 ? findPostShotAim(s, shotAt, shotSeq) : null;
+      if (alreadyPost) {
+        // A queued shot can be evaluated after the next input. Wait for the
+        // authoritative damage pass before labelling it as a hit or miss.
+        return { allow: true, shot, afterFire: () => evaluateVSpike(s, shot, alreadyPost, alreadyPost.t, now) };
+      }
+      if (now - shotAt <= 120) {
+        if (s.pendingShots.length >= PENDING_SHOT_LIMIT) s.pendingShots.shift();
+        s.pendingShots.push(shot);
+      }
+    }
+    return { allow: true, shot };
+  }
+
+  function confirmShotHit(shot, shooter, victim, { weapon, headshot, killed }, now = Date.now()) {
+    const s = sessions.get(shooter.id);
+    if (!shot || !s || shot.session !== s.shotSession || shot.life !== shooter.lifeId ||
+        s.shotLife !== shot.life || !weapon || shot.weapon !== weapon || shooter.weapon !== weapon ||
+        victim?.id == null || victim.id === shooter.id || victim.bot || (shooter.team && shooter.team === victim.team)) return;
+
+    shot.hit = true;
+    shot.killed ||= Boolean(killed);
+    // Multiple pellets, victims or penetrations cannot multiply aim evidence.
+    if (!headshot || shot.scoredHeadshot) return;
+    shot.scoredHeadshot = true;
+    const dx = victim.x - shooter.x, dz = victim.z - shooter.z;
+    const dist = Math.hypot(dx, victim.y - shooter.y, dz);
+    const relativeX = (victim.vx || 0) - (shooter.vx || 0);
+    const relativeZ = (victim.vz || 0) - (shooter.vz || 0);
+    const lateralSpeed = Math.abs(dx * relativeZ - dz * relativeX) / Math.max(0.01, Math.hypot(dx, dz));
+    const headErr = aimErrorToHeadDeg(shooter, shot.aim, victim);
+    // A fixed crosshair or target running down the sightline shows no tracking.
+    if (dist >= 6 && lateralSpeed >= 1.5 && shot.preDelta > 0.65) {
+      s.roboticHits.push({ t: now, err: headErr, target: victim.id });
+      while (s.roboticHits.length > 5 || now - s.roboticHits[0].t > 30000) s.roboticHits.shift();
+      if (s.roboticHits.length === 5 && new Set(s.roboticHits.map(h => h.target)).size > 1) {
+        const mean = s.roboticHits.reduce((a, b) => a + b.err, 0) / s.roboticHits.length;
+        const variance = s.roboticHits.reduce((a, b) => a + (b.err - mean) ** 2, 0) / s.roboticHits.length;
+        const std = Math.sqrt(variance);
+        if (mean <= 0.65 && std <= 0.25) {
+          s.roboticHits.length = 0;
+          addStrike(s, 'ROBOTIC_AIM_LOCK', 38, 2, {
+            meanErrDeg: Number(mean.toFixed(2)),
+            stdDeg: Number(std.toFixed(2)),
+            dist: Number(dist.toFixed(1)),
+          }, now);
         }
       }
     }
-
-    return { allow: true };
+    if (!killed) return;
+    const snapDeg = shot.preDelta;
+    if (snapDeg >= 65 && headErr <= 1.2) {
+      addStrike(s, 'AIM_SNAP_HS_EXTREME', 28, 2, {
+        snapDeg: Math.round(snapDeg), headErrDeg: Number(headErr.toFixed(2)), wpn: weapon,
+      }, now);
+    } else if (snapDeg >= 22 && headErr <= 0.9) {
+      s.snapHsHits.push(now);
+      while (s.snapHsHits.length && now - s.snapHsHits[0] > 90000) s.snapHsHits.shift();
+      if (s.snapHsHits.length >= 3) {
+        s.snapHsHits.length = 0;
+        addStrike(s, 'AIM_SNAP_HS_REPEAT', 25, 2, {
+          snapDeg: Math.round(snapDeg), headErrDeg: Number(headErr.toFixed(2)), wpn: weapon,
+        }, now);
+      }
+    }
   }
 
   function observeRoomEvents(room, events, now = Date.now()) {
     if (!Array.isArray(events) || !events.length || enforceMode === 'off') return;
     for (const ev of events) {
       if (!ev || typeof ev !== 'object') continue;
-      if (ev.type === 'hit' && ev.weapon !== 'knife') {
-        const s = sessions.get(ev.shooterId);
-        if (!s) continue;
-        const recentPendingHit = s.pendingShots[s.pendingShots.length - 1];
-        if (recentPendingHit && now - recentPendingHit.t <= 150) recentPendingHit.hit = true;
-        if (!ev.headshot || !s.lastShotAim || now - s.lastShotAt > 200) continue;
-        const shooter = room.players.get(ev.shooterId);
-        const victim = room.players.get(ev.targetId);
-        if (!shooter || !victim) continue;
-        const dist = Math.hypot((shooter.x || 0) - (victim.x || 0), (shooter.y || 0) - (victim.y || 0), (shooter.z || 0) - (victim.z || 0));
-        const victimSpeed = Math.hypot(victim.vx || 0, victim.vz || 0);
-        if (dist >= 6 && victimSpeed >= 1.5) {
-          const headErr = aimErrorToHeadDeg(shooter, s.lastShotAim, victim);
-          if (headErr <= 0.65) {
-            s.roboticHits.push({ t: now, err: headErr });
-            while (s.roboticHits.length && now - s.roboticHits[0].t > 30000) s.roboticHits.shift();
-            if (s.roboticHits.length >= 5) {
-              const mean = s.roboticHits.reduce((a, b) => a + b.err, 0) / s.roboticHits.length;
-              const variance = s.roboticHits.reduce((a, b) => a + (b.err - mean) ** 2, 0) / s.roboticHits.length;
-              const std = Math.sqrt(variance);
-              if (std <= 0.25) {
-                s.roboticHits.length = 0;
-                addStrike(s, 'ROBOTIC_AIM_LOCK', 38, 2, {
-                  meanErrDeg: Number(mean.toFixed(2)),
-                  stdDeg: Number(std.toFixed(2)),
-                  dist: Number(dist.toFixed(1)),
-                }, now, { deterministic: true });
-              }
-            }
-          }
-        }
-      } else if (ev.type === 'kill') {
+      if (ev.type === 'kill') {
         const victimSession = sessions.get(ev.victimId);
         if (victimSession) victimSession.deaths++;
 
@@ -700,7 +725,6 @@ export function createAntiCheat({
         if (!s) continue;
 
         const credited = ev.credited !== false && ev.killerId !== ev.victimId;
-        const shooter = room.players.get(ev.killerId);
         const victim = room.players.get(ev.victimId);
         if (credited) {
           s.kills++;
@@ -709,11 +733,11 @@ export function createAntiCheat({
           if (victimIsHuman) {
             s.humanKills++;
             if (ev.headshot) s.humanHeadshots++;
-            // Extreme statistics open a case. Automatic bans also require corroboration.
+            // Extreme statistics only open a review case.
             // humanKills / max(1, deaths) > 15 (>= 30 human kills) AND humanHeadshots / humanKills > 90%.
-            if (!s.kicked && s.humanKills >= KD_HS_BAN_MIN_HUMAN_KILLS) {
+            if (!s.kicked && s.humanKills >= KD_HS_REVIEW_MIN_HUMAN_KILLS) {
               const denom = Math.max(1, s.deaths);
-              if (s.humanKills > KD_HS_BAN_MIN_KD * denom && s.humanHeadshots * 10 > s.humanKills * 9) {
+              if (s.humanKills > KD_HS_REVIEW_MIN_KD * denom && s.humanHeadshots * 10 > s.humanKills * 9) {
                 addStrike(s, 'KD_HS_EXTREME', 120, 3, {
                   k: s.kills,
                   d: s.deaths,
@@ -725,36 +749,6 @@ export function createAntiCheat({
                 }, now, { cooldownMs: EVIDENCE_WINDOW_MS });
                 if (s.kicked) continue;
               }
-            }
-          }
-        }
-
-        if (!ev.headshot || ev.weapon === 'knife') continue;
-        // Mark recent pending V-spike shot as a lethal shot.
-        const recentPending = s.pendingShots[s.pendingShots.length - 1];
-        if (recentPending && now - recentPending.t <= 150) recentPending.killed = true;
-
-        const aim = s.lastShotAim || (shooter ? { yaw: shooter.yaw, pitch: shooter.pitch } : null);
-        const pre = findPreShotAim(s, s.lastShotAt || now, s.lastShotSeq > 0 ? s.lastShotSeq : Infinity);
-        if (aim && pre) {
-          const snapDeg = angleDeltaDeg(pre.yaw, pre.pitch, aim.yaw, aim.pitch);
-          const headErr = shooter && victim ? aimErrorToHeadDeg(shooter, aim, victim) : Infinity;
-          if (snapDeg >= 65 && headErr <= 1.2) {
-            addStrike(s, 'AIM_SNAP_HS_EXTREME', 28, 2, {
-              snapDeg: Math.round(snapDeg),
-              headErrDeg: Number(headErr.toFixed(2)),
-              wpn: ev.weapon,
-            }, now);
-          } else if (snapDeg >= 22 && headErr <= 0.9) {
-            s.snapHsHits.push(now);
-            while (s.snapHsHits.length && now - s.snapHsHits[0] > 90000) s.snapHsHits.shift();
-            if (s.snapHsHits.length >= 3) {
-              s.snapHsHits.length = 0;
-              addStrike(s, 'AIM_SNAP_HS_REPEAT', 25, 2, {
-                snapDeg: Math.round(snapDeg),
-                headErrDeg: Number(headErr.toFixed(2)),
-                wpn: ev.weapon,
-              }, now);
             }
           }
         }
@@ -791,7 +785,6 @@ export function createAntiCheat({
     enforceMode,
     banStore,
     checkBan,
-    issueTempBan,
     kickBannedSessions,
     mergeBans,
     startSession,
@@ -803,6 +796,7 @@ export function createAntiCheat({
     checkShotRateAndJump,
     onInput,
     evaluateShot,
+    confirmShotHit,
     observeRoomEvents,
     maxAllowedRewindMsFor,
     summary,

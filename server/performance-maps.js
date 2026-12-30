@@ -23,7 +23,7 @@ import {validateDownloadConfig} from '../shared/download-config.js';
 import {buildOfflineMapManifests} from './offline-map-manifests.js';
 import {readVideoActivities} from './video-activities.js';
 import {createMailStore} from './mail-store.js';
-import {createBanStore, formatBanRemaining, getProtectedInfraIps, setProtectedInfraIps} from './ban-store.js';
+import {createBanStore, banMessage, getProtectedInfraIps, setProtectedInfraIps} from './ban-store.js';
 import {createReportStore} from './report-store.js';
 import {createModerationEvidence} from './moderation-evidence.js';
 import {createToyIdentityVerifier, normalizeIdentityMode} from './toy-identity-verifier.js';
@@ -1373,14 +1373,26 @@ const server=http.createServer(async(req,res)=>{
     if(p==='/internal/ac-ban'){
       if(!isInternalLoopbackReq(req)||req.headers.authorization!=='Bearer '+telemetryToken){json(res,403,{ok:false});return;}
       const body=await readJsonBody(req);
+      // The game worker confirms a verified account; never accept a worker
+      // request to create a network-wide restriction.
+      if(body?.verified!==true||body.banIp!==false||typeof body.uid!=='string'||!body.uid.trim()){
+        json(res,400,{ok:false,error:'VERIFIED_ACCOUNT_REQUIRED'});return;
+      }
+      // Preserve the worker's decision timestamp so a correction addresses
+      // the very same offense in both stores. Do not reissue a revoked event.
+      const {uid,issuedAt}=body;
+      const state=banStore.inspect();
+      if(!Number.isSafeInteger(issuedAt)||Math.abs(Date.now()-issuedAt)>5000
+          ||issuedAt<=(state.revocations['uid:'+uid]||0)||Object.hasOwn(state.uids,uid)){
+        json(res,409,{ok:false,error:'BAN_CHANGED'});return;
+      }
       const saved=banStore.recordBan({
-        uid:body?.uid||null,
-        ipHash:body?.ipHash||null,
-        reason:body?.reason||'ANTICHEAT',
-        durationMs:body?.durationMs||null,
-        node:body?.node||nodeId,
+        uid, now:issuedAt,
+        reason:body.reason||'ANTICHEAT',
+        durationMs:body.durationMs||null,
+        node:nodeId,
         nm:body?.nm||'',
-        banIp:typeof body?.banIp==='boolean'?body.banIp:null,
+        banIp:false,
       });
       json(res,200,{ok:true,changed:saved.changed,meta:banStore.meta()});return;
     }
@@ -1413,6 +1425,10 @@ const server=http.createServer(async(req,res)=>{
       if(!isInternalLoopbackReq(req)){json(res,403,{ok:false,error:'LOOPBACK_ONLY'});return;}
       if(!isJsonContentType(req)){json(res,415,{ok:false,error:'JSON_REQUIRED'});return;}
       const body=await readJsonBody(req);
+      const correction=body?.correction===true;
+      if(correction&&(!Number.isSafeInteger(body.expectedIssuedAt)||body.rawIp)){
+        json(res,400,{ok:false,error:'EXPECTED_BAN_REQUIRED'});return;
+      }
       if(body?.expectedIssuedAt!==undefined){
         const state=banStore.inspect();
         const uid=typeof body.uid==='string'?body.uid:'';
@@ -1420,8 +1436,8 @@ const server=http.createServer(async(req,res)=>{
         if(!uid||!Number.isSafeInteger(body.expectedIssuedAt)||(current?.issuedAt||0)!==body.expectedIssuedAt){
           json(res,409,{ok:false,error:'BAN_CHANGED'});return;
         }
-        if(!current||(body.ipHash&&(!Object.hasOwn(state.ips,body.ipHash)||state.ips[body.ipHash].uid!==uid
-          ||state.ips[body.ipHash].issuedAt!==current.issuedAt||state.ips[body.ipHash].reason!==current.reason))){
+        if(!current||(correction&&current.node!==nodeId)||(body.ipHash&&(!Object.hasOwn(state.ips,body.ipHash)||state.ips[body.ipHash].uid!==uid
+          ||state.ips[body.ipHash].node!==current.node||state.ips[body.ipHash].issuedAt!==current.issuedAt||state.ips[body.ipHash].reason!==current.reason))){
           json(res,409,{ok:false,error:'BAN_CHANGED'});return;
         }
       }
@@ -1429,9 +1445,9 @@ const server=http.createServer(async(req,res)=>{
         uid:body?.uid||null,
         ipHash:body?.ipHash||null,
         rawIp:body?.rawIp||null,
-        immediatePersist:true,
+        correction, immediatePersist:true,
       });
-      json(res,200,{ok:true,removed:resUnban.removed,meta:banStore.meta()});return;
+      json(res,200,{ok:true,removed:resUnban.removed,correction:resUnban.corrected===true,meta:banStore.meta()});return;
     }
     if(p==='/perf/internal/reload-config'){
       if(!isInternalLoopbackReq(req)){json(res,403,{ok:false,error:'LOOPBACK_ONLY'});return;}
@@ -1635,7 +1651,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(p==='/perf/internal/bans'){
     if(!isInternalLoopbackReq(req)){json(res,403,{ok:false,error:'LOOPBACK_ONLY'});return;}
-    json(res,200,{ok:true,...banStore.inspect()});return;
+    json(res,200,{ok:true,supportsCorrection:true,correctionConfirmed:url.searchParams.get('correction')==='1',...banStore.inspect()});return;
   }
   if(p==='/perf/internal/moderation'){
     if(!isInternalLoopbackReq(req)){json(res,403,{ok:false,error:'LOOPBACK_ONLY'});return;}
@@ -2184,7 +2200,7 @@ function routeShardedWebSocket(mapId,query,req,clientWs){
         const acEnforce=String(process.env.PERF_AC_ENFORCE||'soft').trim().toLowerCase();
         const gwBan=(acEnforce!=='off'&&acEnforce!=='shadow')?banStore.checkBan({uid:joinUid,ipHash:joinBanIpHash}):{banned:false};
         if(gwBan.banned){
-          sendWsJson(clientWs,{type:'error',code:'ANTICHEAT_BANNED',message:`检测到异常作弊行为，当前账号已被封禁（剩余${formatBanRemaining(gwBan.remainingSec)}）。`});
+          sendWsJson(clientWs,{type:'error',code:'ANTICHEAT_BANNED',message:banMessage(gwBan)});
           cleanup(1008,'Anti-cheat banned');
           return;
         }

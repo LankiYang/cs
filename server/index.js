@@ -30,7 +30,7 @@ import { decodeInputBinary, encodeSnapshotBinary } from '../shared/binary-protoc
 import { SnapshotSender } from './snapshot-stream.js';
 import { encodeDeltaSnapshot } from '../shared/snapshot-delta.js';
 import { computeSideVisibleEnemies, maskHiddenEnemy } from './visibility-culling.js';
-import { clusterIpHash, formatBanRemaining } from './ban-store.js';
+import { clusterIpHash, banMessage } from './ban-store.js';
 import { isInputEnvelope, decodeInputEnvelope } from '../shared/input-envelope.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -552,7 +552,7 @@ export async function startGameServer({
         const effectiveBanIp = socket.banIpHash || clusterIpHash(socket.ipHash);
         const ban = antiCheat.checkBan({ uid: settings.playerUid, ipHash: effectiveBanIp, now });
         if (ban.banned) {
-          error(socket, 'ANTICHEAT_BANNED', `检测到异常作弊行为，当前账号已被封禁（剩余${formatBanRemaining(ban.remainingSec)}）。`);
+          error(socket, 'ANTICHEAT_BANNED', banMessage(ban));
           return;
         }
         if (!settings.room) settings.room = newRoomCode(rooms);
@@ -615,6 +615,7 @@ export async function startGameServer({
             md: room.mode,
           });
           antiCheat.startSession({
+            verifiedUid: socket.verifiedUid,
             playerId: player.id,
             uid: player.playerUid,
             ipHash: normalizedIpHash,

@@ -235,6 +235,10 @@ export function createModerationServer(rawConfig) {
     const { action } = body;
     const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
     const sanction = action === 'ban' || action === 'unban';
+    if (body.correction !== undefined && (action !== 'unban' || typeof body.correction !== 'boolean')) {
+      throw new ModerationError(400, '误封纠正仅适用于解封操作。');
+    }
+    const correction = body.correction === true;
     if (!['claim', 'release', 'reopen', 'reviewed', 'dismissed', 'ban', 'unban'].includes(action)) {
       throw new ModerationError(400, '请选择有效的处理操作。');
     }
@@ -270,7 +274,7 @@ export function createModerationServer(rawConfig) {
       if (!sanction && item.owner !== user.name) throw new ModerationError(409, '请先认领该案件。');
       if (!note) throw new ModerationError(400, '请填写处理依据。');
       if (!sanction && !item.pending) throw new ModerationError(409, '案件已结案。');
-      if (sanction && (directUid || body.expectedBanAt !== undefined)
+      if (sanction && (directUid || correction || body.expectedBanAt !== undefined)
           && body.expectedBanAt !== (item.ban?.issuedAt || 0)) {
         throw new ModerationError(409, '封禁状态已变化，请重新查询。');
       }
@@ -290,9 +294,9 @@ export function createModerationServer(rawConfig) {
         });
         return;
       }
-      const auditId = addAudit.run(id, item.name, user.name, action, auditNote, 'pending', now, evidence).lastInsertRowid;
+      const auditId = addAudit.run(id, item.name, user.name, correction ? 'correction' : action, auditNote, 'pending', now, evidence).lastInsertRowid;
       try {
-        const added = await queue.setBan(item, action, days, feed);
+        const added = await queue.setBan(item, action, days, feed, correction);
         if (added) evidenceKeys.push(added);
       } catch (error) {
         changeResult.run(error instanceof ModerationError ? 'failed' : 'uncertain', auditId);
@@ -367,7 +371,7 @@ export function createModerationServer(rawConfig) {
         }
         const feed = await queue.load({ fresh: true });
         const { evidenceKeys, ...item } = await lookupItem(uid, feed);
-        json(res, 200, { item, sanction: sanctionAvailability(item, feed), records: caseAudit.all(item.id) });
+        json(res, 200, { item, sanction: await queue.sanctionOptions(item, feed), records: caseAudit.all(item.id) });
         return;
       }
       const [, api, collection, id, tail, extra] = route.split('/');
@@ -383,12 +387,12 @@ export function createModerationServer(rawConfig) {
           const saved = lastEvidence.get(id);
           if (!item && !saved) throw new ModerationError(404, '该案件的来源记录暂时不可用。');
           const archive = saved ? { ...JSON.parse(saved.evidence), archivedAt: saved.at } : null;
-          const archivedStatus = saved?.action === 'ban' ? 'banned' : saved?.action === 'unban' ? 'unbanned' : saved?.action;
+          const archivedStatus = saved?.action === 'ban' ? 'banned' : ['unban', 'correction'].includes(saved?.action) ? 'unbanned' : saved?.action;
           const { evidenceKeys, ...caseView } = item ? await queue.withEvidence(item, feed) : {};
           json(res, 200, {
             item: item ? caseView : { ...archive, ban: null, owner: '', pending: false, status: archivedStatus },
             archivedEvidence: item && archive ? archive : null,
-            sanction: item ? sanctionAvailability(item, feed) : null,
+            sanction: !item ? null : user.role === 'admin' ? await queue.sanctionOptions(item, feed) : sanctionAvailability(item, feed),
             records: caseAudit.all(id),
           });
           return;
