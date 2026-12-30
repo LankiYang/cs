@@ -1,4 +1,21 @@
 import { floorHeight, isHullClear } from '../../shared/physics.js';
+import { steer } from './arena-navigation.js';
+
+const queueGap = 0.66;
+const waitingDistance = 0.78;
+
+// Two arrivals from opposite sides can pin each other even when the opening
+// is free. The nearer one enters first. Only yield outside the firing line.
+function yieldAtGate(a, other, gate, offset, world) {
+  const ahead = Math.hypot(other.x - gate.x, other.z - gate.z);
+  if (ahead > offset || (ahead === offset && other.actor.id >= a.id)) return false;
+  const b = a.body, scale = waitingDistance / offset;
+  const to = { x: gate.x + (b.x - gate.x) * scale, z: gate.z + (b.z - gate.z) * scale, y: b.y };
+  if (world.blocked(b, to) || !isHullClear(to) || floorHeight(to.x, to.z, b.y + 0.1, 0.2) === null) return false;
+  steer(b, a.input, to, Math.min(1, (waitingDistance - offset) * 3));
+  a.input.jump = false;
+  return true;
+}
 
 // Room-local snapshot. Simulation steps actors sequentially, so reading a
 // neighbour's live body would give later actors a one-tick advantage.
@@ -27,13 +44,21 @@ export class GroupSteering {
       const c = Math.cos(input.yaw), s = Math.sin(input.yaw);
       const mx = input.right * c - input.forward * s;
       const mz = -input.right * s - input.forward * c;
+      const gate = a.route.breach.item ? null : a.route.breach.strike;
+      const offset = gate ? Math.hypot(b.x - gate.x, b.z - gate.z) : Infinity;
+      const canYield = offset < queueGap && offset > 0.04 &&
+        (b.x - gate.x) * (goal.x - gate.x) + (b.z - gate.z) * (goal.z - gate.z) <= 0;
       let throttle = 1;
       for (const other of this.#poses) {
         if (other.actor === a || !world.canIdentify(a, other.actor) ||
             other.actor.spec.team !== a.spec.team || Math.abs(other.y - b.y) > 0.4) continue;
         const dx = other.x - b.x, dz = other.z - b.z;
         const gap = Math.hypot(dx, dz);
-        if (mx * dx + mz * dz > 0.1 * gap) throttle = Math.min(throttle, Math.max(0, (gap - 0.60) * 4));
+        if (canYield && gap < 0.8 && yieldAtGate(a, other, gate, offset, world)) return;
+        // Let slow alignment steps pass a neighbour beside the opening.
+        // Only brake for a teammate we are closing on at speed.
+        if (mx * dx + mz * dz > 0.55 * gap)
+          throttle = Math.min(throttle, Math.max(0, (gap - queueGap) * 4));
       }
       input.forward *= throttle;
       input.right *= throttle;

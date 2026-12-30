@@ -56,7 +56,7 @@ footer{font-size:13px;margin-top:16px;line-height:1.9}code{color:var(--dim)}
 <div class="note"></div>
 <div class="sub"><h2>各场景结果</h2><small>选中一行同步查看两版轨迹</small></div>
 <div class="sheet"><table><thead><tr><th>场景</th><th>贴身率</th><th>首次攻点</th><th>攻点人数</th><th>守卫失血</th></tr></thead><tbody></tbody></table></div>
-<footer>表中均为 <span class="old">基线</span> → <span class="new">本轮</span>。贴身率按每名敌人首次攻点前的采样帧加权，距离任一同伴不足 0.7 米计入。无同伴时不计算。<br>第 3 波速度、种子 197807，固定站位同时出发，场景最多 15 秒。单人场景单独测试侧翼拦截。守卫离开画面时仍在场内，隐藏场景仅供回放观察。<br>画面按地图坐标等比旋转，未绘制静态地形。圆点为角色中心，尾迹保留 0.8 秒。先结束的一版停在最后一帧。时间单位为秒。</footer>
+<footer>表中均为 <span class="old">基线</span> → <span class="new">本轮</span>。贴身率按每名敌人首次攻点前的采样帧加权，距离任一同伴不足 0.7 米计入。无同伴时不计算。<br>第 3 波速度、种子 197807，固定站位同时出发。破口排队场景最多 18 秒，其他场景最多 15 秒。守卫离开画面时仍在场内，隐藏场景仅供回放观察。<br>画面按地图坐标等比旋转，未绘制静态地形。圆点为角色中心，尾迹保留 0.8 秒。先结束的一版停在最后一帧。时间单位为秒。</footer>
 <script>
 const runs=/*RUNS*/null;
 const {objective,attack,tickRate:hz}=runs[0];
@@ -74,6 +74,14 @@ const notes=[
  '守卫站在进攻路线侧面。本轮敌人会短距离追击，满足近战距离才出手，再返回据点。',
  '守卫与上一场景位置相同，对敌人隐藏。回放保留守卫位置，方便核对是否误追或误伤。'
 ];
+const starts=[53,72,74,63,92,91,65,30,30];
+for(const [id,label,note,start] of [
+ ['queue','破口排队','每个木箱有 120 点耐久。观察第一名敌人穿过缺口后怎样让出通道，白圈标记已攻点的敌人。',190],
+ ['west','西路守卫','守卫站在据点北侧。对照敌人从西路抵达后的首次攻点时间和守卫失血量。',100],
+]){
+ if(!runs.every(run=>run.routes.some(r=>r.name===id)))continue;
+ keys.push(id);labels.push(label);notes.push(note);starts.push(start);
+}
 const $=s=>document.querySelector(s), slider=$('input'), play=$('#play');
 const colors=['#ffb476','#65e6bf'];
 const time=n=>(n/hz).toFixed(2), count=r=>r.hit.filter(Boolean).length;
@@ -103,7 +111,7 @@ function select(i){
  const xx=pts.map(p=>p[0]),zz=pts.map(p=>p[1]),loX=Math.min(...xx),hiX=Math.max(...xx),loZ=Math.min(...zz),hiZ=Math.max(...zz);
  scale=Math.min(450/(hiZ-loZ),222/(hiX-loX));
  project=([x,z])=>[250+(z-(hiZ+loZ)/2)*scale,131+(x-(hiX+loX)/2)*scale];
- draw([53,72,74,63,92,91,65,30,30][i]);
+ draw(Math.min(limit,starts[i]));
 }
 function circle(p,r,fill,stroke,w=1.4){
  const [x,y]=project(p);return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+w+'"/>';
@@ -142,5 +150,5 @@ function move(ts){
 play.onclick=()=>{if(animation)return pause();if(+slider.value===limit)draw(0);clock=performance.now();play.textContent='暂停';animation=requestAnimationFrame(move);};
 slider.oninput=()=>{pause();draw(+slider.value);};
 $('#reset').onclick=()=>{pause();draw(0);};
-select(0);
+select(Math.max(0,keys.indexOf('queue')));
 </script></html>

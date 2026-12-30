@@ -35,6 +35,23 @@ test('A visible flank defender can be intercepted without extending claw range',
   assert.equal(m.objective.hp, pyramid.objective.maxHp);
 });
 
+test('A west lane attacker stops striking a nearby guard after committing to the objective', () => {
+  const { m, p, a } = fixture();
+  m.state.phase = 'active';
+  m.state.deadline = pyramid.waveSeconds;
+  m.wave = 3;
+  a.spec = { ...a.spec, speed: pyramid.waves[2].speed };
+  a.body = body(-14, -10);
+  p.body = body(-3.5, -8);
+  for (let i = 0; i < tickRate * 5 && !a.nextStrike; i++) m.step();
+  assert.ok(a.nextStrike);
+  assert.equal(p.state.hp, 88);
+  const objective = m.objective.hp;
+  for (let i = 0; i < tickRate * 3; i++) m.step();
+  assert.ok(m.objective.hp < objective);
+  assert.equal(p.state.hp, 88);
+});
+
 test('Room tuning disables chase independently of immediate melee and other rooms', () => {
   const { m, a, p } = fixture({ pursuitRange: 0 });
   m.step();

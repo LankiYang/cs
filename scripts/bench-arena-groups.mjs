@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { PerformanceObserver } from 'node:perf_hooks';
+import { setImmediate } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -10,6 +12,7 @@ const { values } = parseArgs({ options: {
   root: { type: 'string', default: fileURLToPath(new URL('../', import.meta.url)) },
   output: { type: 'string' }, rooms: { type: 'string', default: '4' },
   trials: { type: 'string', default: '3' },
+  diagnose: { type: 'boolean' },
 } });
 const root = resolve(values.root);
 const rooms = Number(values.rooms), trials = Number(values.trials);
@@ -42,6 +45,11 @@ const cases = {
   closed: { start: merge, boxes: ring },
   gate: { start: merge, boxes: ring.map(([x, z]) => [x, z, x === -3 && z < -7 ? 1000 : undefined]) },
   breach: { start: merge, boxes: ring.map(([x, z]) => [x, z, 1000]) },
+  // Reproduce the seven-actor regression fixture, including the original
+  // guard spawn and 0.8 m spacing on the north lane.
+  queue: { start: [[-2, -20], [-2, -20.8], [-2, -21.6], ...merge.slice(3)], faceGoal: true,
+    player: [-4.65, -4], boxes: ring.map(([x, z]) => [x, z, 120]), seconds: 18 },
+  west: { start: [[-14, -10]], faceGoal: true, player: [-3.5, -8] },
   flank: { start: [[-2, -25]], player: [0.7, -22.5] },
   hidden: { start: [[-2, -25]], player: [0.7, -22.5], hidden: true },
 };
@@ -50,8 +58,8 @@ function spawn([x, z]) {
   assert.ok(isHullClear(b) && Math.abs(floorHeight(x, z, 0.15, 0.25) ?? 10) < 0.03);
   return b;
 }
-function prepare({ start, boxes = [], player = [10, -23], hidden }) {
-  const m = new PveMatch({ map, nav, seed });
+function prepare({ start, boxes = [], player = [10, -23], hidden, faceGoal }, graph = nav) {
+  const m = new PveMatch({ map, nav: graph, seed });
   m.link('1', true);
   const guard = m.actors.get('1');
   guard.body = spawn(player);
@@ -65,6 +73,7 @@ function prepare({ start, boxes = [], player = [10, -23], hidden }) {
     m.spawnEnemy(0);
     const a = m.actors.get(id);
     a.body = spawn(p);
+    if (faceGoal) a.body.yaw = Math.atan2(p[0] - m.objective.x, p[1] - m.objective.z);
     return a;
   });
   const ids = boxes.map(([x, z, hp]) => {
@@ -84,7 +93,7 @@ function record(name, spec) {
       hp: guard.state.hp, objective: m.objective.hp });
   }
   frame();
-  for (let f = 1; f <= 15 * tickRate && !m.state.winner; f++) {
+  for (let f = 1; f <= (spec.seconds ?? 15) * tickRate && !m.state.winner; f++) {
     m.step();
     frame();
     if (m.sceneProps.items.length < ids.length) {
@@ -105,16 +114,23 @@ function record(name, spec) {
 // Measure the sum of all rooms on one worker, including simultaneous changes.
 // Bootstrap and fixture construction are excluded. The layout changes and
 // moving object use the same authoritative APIs as in a match.
-function measure(kind) {
+function measure(kind, samples) {
+  // Count only dynamic fields (including breach plans). Keep the shared
+  // navigation graph untouched, including when testing an older checkout.
+  let trees = 0;
+  const graph = samples ? { ...nav, field(...args) { trees++; return nav.field(...args); } } : nav;
   const matches = list(rooms, () => {
     const data = prepare(kind === 'moving' ? { start: merge, player: [-4, -15] } :
-      kind === 'breach' ? cases.breach : cases.packed);
+      kind === 'breach' ? cases.breach : cases.packed, graph);
     if (kind === 'moving') assert.ok(data.m.setEntityView('1', { form: 'crate' }));
     return data;
   });
   const times = [];
   for (let f = 0; f < tickRate * 5; f++) {
+    const roomMs = samples && [];
+    const before = samples && cpuUsage();
     const start = performance.now();
+    let previous = start;
     for (const data of matches) {
       const { m, guard } = data;
       if (kind === 'moving') {
@@ -132,14 +148,65 @@ function measure(kind) {
       }
       m.step();
       assert.ok(!m.state.winner);
+      if (samples) {
+        const now = performance.now();
+        roomMs.push(now - previous);
+        previous = now;
+      }
     }
-    times.push(performance.now() - start);
+    const end = performance.now();
+    if (samples) {
+      const { user, system } = cpuUsage(before);
+      samples.push({ start, end, roomMs, cpuMs: (user + system) / 1000, trees });
+      trees = 0;
+    }
+    times.push(end - start);
   }
+  // Frame 1 is the first match step (input seq 0). Preserve the indices
+  // before sorting, even when no frame exceeded the 30 Hz budget.
   const first = times[0];
+  const maxFrame = times.indexOf(Math.max(...times)) + 1;
+  const slow = [];
+  times.forEach((ms, i) => {
+    if (ms > 1000 / tickRate) slow.push({ frame: i + 1, ms });
+  });
+  slow.sort((a, b) => b.ms - a.ms);
   times.sort((a, b) => a - b);
   return { kind, ticks: times.length, first, mean: times.reduce((a, b) => a + b) / times.length,
-    p95: times[Math.ceil(times.length * 0.95) - 1], max: times.at(-1),
-    overBudget: times.filter(ms => ms > 1000 / tickRate).length };
+    p95: times[Math.ceil(times.length * 0.95) - 1], p99: times[Math.ceil(times.length * 0.99) - 1],
+    max: times.at(-1), maxFrame, overBudget: slow.length, slowFrames: slow.slice(0, 8) };
+}
+
+// Older supported Node versions only expose process-wide CPU usage.
+const cpuUsage = process.threadCpuUsage ?? process.cpuUsage;
+async function diagnose(kind) {
+  const samples = [], gc = [];
+  const observer = new PerformanceObserver(list => gc.push(...list.getEntries()));
+  observer.observe({ entryTypes: ['gc'] });
+  try {
+    const result = measure(kind, samples);
+    // GC notifications are asynchronous. Drain outside the timed loop and
+    // attribute only the part of each event overlapping a measured frame.
+    await setImmediate();
+    gc.push(...observer.takeRecords());
+    const frames = samples.map(({ start, end, ...details }, i) => {
+      let gcMs = 0;
+      for (const { startTime, duration } of gc) {
+        gcMs += Math.max(0, Math.min(end, startTime + duration) - Math.max(start, startTime));
+      }
+      return { frame: i + 1, ms: end - start, ...details, gcMs };
+    });
+    const sum = get => frames.reduce((total, frame) => total + get(frame), 0);
+    result.diagnostics = {
+      cpuSource: process.threadCpuUsage ? 'thread' : 'process',
+      cpuMs: sum(f => f.cpuMs), gcMs: sum(f => f.gcMs), trees: sum(f => f.trees),
+      roomMs: list(rooms, i => sum(f => f.roomMs[i])), peak: frames[result.maxFrame - 1],
+    };
+    result.slowFrames = result.slowFrames.map(({ frame }) => frames[frame - 1]);
+    return result;
+  } finally {
+    observer.disconnect();
+  }
 }
 const routes = Object.entries(cases).map(([name, spec]) => record(name, spec));
 const stats = [];
@@ -147,12 +214,12 @@ if (trials) {
   const kinds = ['packed', 'change', 'moving', 'breach'];
   for (const k of kinds) measure(k);
   for (let i = 0; i < trials; i++) {
-    for (const k of kinds) stats.push(measure(k));
+    for (const k of kinds) stats.push(values.diagnose ? await diagnose(k) : measure(k));
     kinds.push(kinds.shift());
   }
 }
 const data = JSON.stringify({
-  format: 'groups-v1', seed, tickRate, rooms, maxTicks: tickRate * 15,
+  format: 'groups-v1', seed, tickRate, rooms, maxTicks: tickRate * Math.max(...Object.values(cases).map(c => c.seconds ?? 15)),
   objective: pyramid.objective, attack: pyramid.objectiveAttack, wave: pyramid.waves[2], routes, stats,
 });
 if (values.output) await writeFile(values.output, data + '\n');

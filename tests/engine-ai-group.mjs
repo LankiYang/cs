@@ -6,7 +6,7 @@ import { pyramid } from '../server/pve/pyramid.js';
 import { loadMap } from '../server/infection/maps.js';
 import { navigation } from '../server/infection/bots.js';
 import { tickRate } from '../shared/infection.js';
-import { createPlayerState } from '../shared/physics.js';
+import { createPlayerState, PLAYER_RADIUS } from '../shared/physics.js';
 
 const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
 const nav = navigation(map);
@@ -101,14 +101,17 @@ test('Steering uses a room-local pose snapshot and the current viewer permission
   assert.equal(steer().right, 0);
 });
 
-test('Seven attackers queue at a one-crate breach without piling into the same space', () => {
+for (const singleGate of [false, true]) test(singleGate ? 'Opposite lanes take turns at the only breakable gate' :
+  'Seven attackers queue at a one-crate breach without piling into the same space', () => {
   const m = match();
   m.state.phase = 'active';
   m.state.deadline = pyramid.waveSeconds;
   m.wave = 3;
   m.pending = 7;
   const group = [];
-  for (const [x, z] of [[-2, -20], [-2, -20.8], [-2, -21.6], [-9, -10], [-9.8, -10], [7, -10], [7.8, -10]]) {
+  const step = singleGate ? 0.65 : 0.8;
+  if (singleGate) m.actors.get('1').body = createPlayerState({ x: 10, y: 0.02, z: -23 });
+  for (const [x, z] of [[-2, -20], [-2, -20 - step], [-2, -20 - 2 * step], [-9, -10], [-9.8, -10], [7, -10], [7.8, -10]]) {
     m.spawnEnemy(0);
     const a = [...m.actors.values()].at(-1);
     a.body = createPlayerState({ x, y: 0.02, z, yaw: Math.atan2(x + 3, z + 6) });
@@ -116,16 +119,22 @@ test('Seven attackers queue at a one-crate breach without piling into the same s
   }
   for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) {
     if (Math.max(Math.abs(x), Math.abs(z)) === 2)
-      assert.ok(m.spawnProp({ form: 'crate', hp: 120, x: -3 + x * 0.65, y: 0, z: -6 + z * 0.65 }));
+      assert.ok(m.spawnProp({ form: 'crate', hp: singleGate ? (x === 0 && z === -2 ? 1000 : undefined) : 120, x: -3 + x * 0.65, y: 0, z: -6 + z * 0.65 }));
   }
+  const reached = new Map();
   for (let i = 0; i < tickRate * 25 && !m.state.winner; i++) {
     m.step();
     for (const [j, a] of group.entries()) {
+      if (a.nextStrike && reached.get(a.id) !== a.nextStrike) {
+        assert.ok(m.clearStrike(a.body), 'objective hit through cover');
+        reached.set(a.id, a.nextStrike);
+      }
       assert.ok(!m.world.blocked(a.body, a.body));
       for (const b of group.slice(j + 1))
-        assert.ok(Math.hypot(a.body.x - b.body.x, a.body.z - b.body.z, a.body.y - b.body.y) >= 0.45);
+        assert.ok(Math.hypot(a.body.x - b.body.x, a.body.z - b.body.z, a.body.y - b.body.y) >= 2 * PLAYER_RADIUS);
     }
   }
   assert.equal(m.sceneProps.items.length, 15);
+  assert.ok(reached.size >= (singleGate ? 4 : 5), 'front attackers should leave the opening clear for the queue');
   assert.equal(m.reason, 'objective');
 });
