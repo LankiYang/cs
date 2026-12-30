@@ -29,7 +29,7 @@ npm run play:pve
 | 新玩法声明 | [共享注册表](../../shared/match-modes.js)声明运行时、地图、容量和匹配池。常规服负责爆破和死斗。两种竞技场玩法各有独立匹配池。 |
 | 地图与进程 | [受信任绑定](../../server/local-mode-maps.js)指定资源、开关和服务进程。守点的 `de_pvepyramid` 与生化的 `de_pyramid` 共用同一份地图文件，分别运行在独立进程内。当前碰撞世界仍以进程为单位。 |
 | 席位与加入 | [竞技场规则](../../server/arena-modes.js)选择模拟类、可分配席位、加入条件和离场行为。[房间](../../server/infection/rooms.js)处理连接、身份与重连。新增敌人只能进入模拟实体列表。 |
-| 仿真与结算 | [共享模拟循环](../../server/infection/match.js)处理命令、移动、武器与射击。[守点规则](../../server/pve/match.js)决定刷怪、目标、伤害、死亡和胜负。地图坐标、出生点、攻防时长与难度在[关卡配置](../../server/pve/pyramid.js)。 |
+| 仿真与结算 | [共享模拟循环](../../server/engine/arena-match.js)处理命令、移动、武器与射击。[守点规则](../../server/pve/match.js)决定刷怪、目标、伤害、死亡和胜负。地图坐标、出生点、攻防时长与难度在[关卡配置](../../server/pve/pyramid.js)。 |
 | 客户端 | [入口选择](../../client/match-runtime.js)在加载前验证模式和地图。[守点显示](../../client/infection/pve.js)读取每帧的 `state.pve`，重连不依赖历史事件。 |
 | 调度 | 大厅直连地图网关处理竞技场玩法。Go 控制面只接受战术玩法。新增专用地图时同步检查 [Go 调度规则](../../control-plane/internal/api/server.go)和两个路径的回归用例。 |
 

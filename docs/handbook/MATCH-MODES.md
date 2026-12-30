@@ -8,6 +8,17 @@
 | 调整已有玩法的目标档位 | 修改 shared/match-modes.js 中的目标和分钟数，检查胜负规则 | 大厅文案、快速匹配默认值、服务端目标校验和时限 |
 | 增加新玩法 | 先实现规则与对局适配，再注册模式和地图 | 已有的大厅、通用输入、武器、音效与 HUD 组件 |
 
+## 竞技场玩法的共享模拟
+
+生化和 PvE 由 [arenaMode](../../server/arena-modes.js) 选择比赛类，分别直接继承 [ArenaMatch](../../server/engine/arena-match.js)。团队与爆破继续使用标准对局。新增竞技场玩法可参考[守点](../../server/pve/match.js)与[生化](../../server/infection/match.js)。
+
+- 各玩法构造初始玩家与时钟，传入角色表、初始金额和补给计时起点。两种玩法首次补给均在第 45 秒。守点初始准备 12 秒，波间 7 秒，补给时钟不随波次重置。
+- 玩法的 `step` 推进阶段与刷怪，在有效步中调用一次 `simulate(now)`。公共循环复用输入、物理、角色分离、武器、投掷物和快照。战斗和地图辅助函数暂时仍从原有 infection 目录导入。
+- 移动前的 `prepareBots` 按当前存活名单处理战术。生化每 4 帧安排防守，PvE 每帧捕获队友位置。单个机器人在 `botInput` 里按观察者可见信息做决策。生化用可选的 `afterCombat` 在本次武器操作后排入回血，PvE 不产生该命令。
+- 模式自己实现 `resolve`、退款和 `remainingSeconds`。不要将 PvE 剩余敌人数 `remaining` 当作计时。公共快照中的 `remaining` 仍为秒数，守点剩余敌人在 `pve.remaining`。
+
+跨模式改动先运行 `npm run test:engine` 和 `npm run test:maps`。对照[初始席位、倒计时、补给与回血测试](../../tests/engine-arena-match.mjs)及[群体 AI 验收](ARENA-AI.md)。
+
 ## 注册和验证
 
 1. 在 shared/match-modes.js 增加标识、中文名称和简介。默认单独匹配，只有允许相互补位的模式才共用 pool。standard 表示原有常规地图进程已支持该模式。只有实际实现本地人机流程才启用 offline。

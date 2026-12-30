@@ -1,16 +1,15 @@
-import { ArenaMatch } from '../infection/match.js';
+import { ArenaMatch, live } from '../engine/arena-match.js';
 import { distance, push } from '../infection/combat.js';
 import { GroupSteering } from '../engine/group-steering.js';
 import { assault } from './bots.js';
 import { createPlayerState } from '../../shared/physics.js';
-import { infectionRules, tickRate } from '../../shared/infection.js';
+import { infectionRoles, infectionRules, tickRate } from '../../shared/infection.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { pyramid } from './pyramid.js';
 
 const capacity = matchModes.modes.pve.capacity;
 const seats = Object.freeze(Array.from({ length: capacity }, (_, index) => String(index + 1)));
 const { lanes, waves, objectiveAttack } = pyramid;
-const live = (a) => a.state.status === 'alive';
 function defenderSpawn(id) {
   const { x, y, z, yaw, spacing } = pyramid.defenderLine;
   return { x: x + (Number(id) - (capacity + 1) / 2) * spacing, y, z, yaw };
@@ -21,9 +20,15 @@ const actorState = (id, role, hp) => ({
 });
 
 export class PveMatch extends ArenaMatch {
-  constructor(options) {
+  constructor({ catalog = infectionRoles, ...options }) {
     const players = seats.map(id => ({ ...actorState(id, 'scout', 100), hp: 0, status: 'out', life: 0 }));
-    super({ ...options, state: { players, time: 0, phase: 'warmup', winner: null, deadline: pyramid.warmupSeconds, morale: 0 } });
+    super({
+      ...options, catalog, startingMoney: infectionRules.startingMoney,
+      // Both modes use the same supply schedule, independent of the shorter
+      // initial countdown and intermissions in this mode.
+      supplyStart: infectionRules.warmup,
+      state: { players, time: 0, phase: 'warmup', winner: null, deadline: pyramid.warmupSeconds, morale: 0 },
+    });
     this.playerIds = seats;
     this.members = new Set();
     this.behavior = Object.freeze({ ...pyramid.behavior, ...options.behavior });
@@ -45,6 +50,9 @@ export class PveMatch extends ArenaMatch {
   get joinable() {
     return !this.state.winner && (this.state.phase === 'warmup' ||
       (this.wave < this.waves && this.hasOnlineDefender));
+  }
+  get remainingSeconds() {
+    return this.state.winner ? 0 : Math.ceil(this.state.deadline - this.state.time);
   }
   get remaining() {
     let count = this.pending;
@@ -87,7 +95,7 @@ export class PveMatch extends ArenaMatch {
     const a = this.actors.get(id);
     this.entityViews.clear(a);
     Object.assign(a.state, { hp: 0, status: 'out', score: 0, disconnectedAt: null });
-    a.money = infectionRules.startingMoney;
+    a.money = this.startingMoney;
     a.weapon = 'ak47';
     a.kit = null;
   }
@@ -110,6 +118,9 @@ export class PveMatch extends ArenaMatch {
   clearStrike(body) {
     const atBase = p => ({ x: p.x, y: p.y + objectiveAttack.height, z: p.z });
     return this.world.clearLine(atBase(body), atBase(this.objective));
+  }
+  prepareBots(alive) {
+    this.group?.capture(alive);
   }
   botInput(a, targets, { nav, world } = this) {
     assault(this, a, targets, nav, world);
@@ -163,7 +174,6 @@ export class PveMatch extends ArenaMatch {
       this.nextSpawn = now;
     }
     if (this.state.phase === 'active' && this.pending && now >= this.nextSpawn) this.spawnEnemy(now);
-    this.group?.capture(this.actors.values());
     this.simulate(now);
     if (this.state.phase !== 'active') return;
     for (const a of this.actors.values()) {
@@ -195,7 +205,6 @@ export class PveMatch extends ArenaMatch {
   snapshot() {
     const view = super.snapshot();
     view.players = view.players.filter(p => p.bot || this.members.has(p.id));
-    view.remaining = this.state.winner ? 0 : Math.ceil(this.state.deadline - this.state.time);
     view.pve = {
       wave: this.wave, waves: this.waves, reason: this.reason, objective: { ...this.objective },
       remaining: this.remaining,
