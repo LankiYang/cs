@@ -32,8 +32,11 @@ export class SnapshotSender {
     }
     return record;
   }
+  get baseline() {
+    return this.sent.get(this.ack)?.state;
+  }
   encode(snapshot, now, { full = false, cache, marker } = {}) {
-    const base = this.sent.get(this.ack)?.state;
+    const base = this.baseline;
     const delta = !full && base && base.room === snapshot.room;
     if (!delta && !full && now - this.lastFull < 400) return null;
     const state = snapshot.events?.length ? { ...snapshot, events: [] } : snapshot;

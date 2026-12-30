@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { changeBodyForm } from './actor-physics.js';
 import { entityForm } from '../../shared/entity-forms.js';
+import { propOrder, propView } from './scene-props.js';
 
 // One registry per simulation. Only the authoritative mode can change an
 // entity's representation. A session, an actor and a projected object have
@@ -72,18 +73,15 @@ export class EntityViews {
 }
 
 // Anonymous geometry has no seat, role, team, inventory or reporting id.
-export function projectEntities(players, masked) {
-  const props = [];
+export function projectEntities(players, masked, scenery = []) {
+  const props = scenery.slice();
   const visible = players.filter(player => {
     if (!masked.has(player.id)) return true;
     const object = masked.get(player.id);
-    if (object) {
-      const { x, y, z } = player;
-      props.push({ id: object.alias, form: object.form, x, y, z });
-    }
+    if (object && player.status === 'alive') props.push(propView(object.alias, object.form, player));
     return false;
   });
   // Roster order is itself an identity hint.
-  props.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  props.sort(propOrder);
   return { players: visible, props };
 }

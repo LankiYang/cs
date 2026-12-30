@@ -1,5 +1,7 @@
-import { separateActors } from '../engine/actor-physics.js';
+import { fitsAmongActors, separateActors } from '../engine/actor-physics.js';
 import { EntityViews } from '../engine/entity-views.js';
+import { SceneProps, roundToHundredth as fixed } from '../engine/scene-props.js';
+import { entityForm } from '../../shared/entity-forms.js';
 import { stepRole } from '../../shared/infection-physics.js';
 import { packMovementState } from '../../shared/movement-commands.js';
 import { tickTime } from '../../shared/snapshot-view.js';
@@ -15,7 +17,6 @@ import { defenses, think } from './bots.js';
 const dt = 1 / tickRate;
 const speedScale = (a, now) => a.spec.speed * (now < a.slowUntil ? a.slow : 1) * (1 + 0.025 * (a.state.level - 1));
 const live = (a) => a.state.status === 'alive';
-const fixed = (n) => Math.round(n * 100) / 100;
 const clamp = (n, limit) => (Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : 0);
 
 export class ArenaMatch {
@@ -37,10 +38,11 @@ export class ArenaMatch {
     this.frames = 0;
     this.poseHistory = new PlayerTimeline();
     this.entityViews = new EntityViews();
+    this.sceneProps = new SceneProps();
     this.round = round;
     this.events = [];
     this.serial = 0;
-    this.utility = infectionUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal);
+    this.utility = infectionUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal, this.sceneProps);
     this.grenades = this.utility.simulation.projectiles;
     this.drops = new Drops(rules.warmup, map.spawns, seed);
     this.state = state;
@@ -63,9 +65,22 @@ export class ArenaMatch {
     );
   }
   // Mode capability, never an input field or a client-selected target.
+  get reservedPositions() { return this.map.spawns; }
+  spawnProp(spec) {
+    return this.sceneProps.spawn(spec, this.actors.values(), this.reservedPositions);
+  }
+  removeProp(id) { return this.sceneProps.remove(id); }
+  damageProp(id, amount) { return this.sceneProps.damage(id, amount); }
+
+  fitsForm(actor, shape) {
+    return fitsAmongActors(actor, shape, [...this.actors.values()].filter(live), this.sceneProps.items);
+  }
   setEntityView(id, options) {
     const actor = this.actors.get(id);
     if (!actor) throw Error('Unknown actor');
+    const next = entityForm(options?.form);
+    if ((next || options?.form == null) && (actor.form ?? null) !== (options?.form ?? null) &&
+        !this.fitsForm(actor, next)) return false;
     return this.entityViews.set(actor, options);
   }
   // A forced retirement can hand the actor back to a bot. If a standing
@@ -73,7 +88,7 @@ export class ArenaMatch {
   resetEntityView(a) {
     const transformed = !!a.form;
     this.entityViews.clear(a);
-    if (transformed && !isHullClear(a.body)) this.relocate(a);
+    if (transformed && (!isHullClear(a.body) || !this.fitsForm(a, null))) this.relocate(a);
   }
   reset(a) {
     a.spec = this.catalog[a.state.role];
@@ -215,6 +230,15 @@ export class ArenaMatch {
     const fighting = phase !== 'warmup';
     if (fighting) this.drops.step(now, this.signal);
     const alive = [...this.actors.values()].filter(live);
+    // All movers start from the same tick. Only the simulation knows which
+    // colliders are actors. Ignore the controlled body's own box.
+    const scenery = this.sceneProps.items;
+    let props = scenery;
+    for (const a of alive) if (a.form) {
+      if (props === scenery) props = scenery.slice();
+      const { x, y, z } = a.body;
+      props.push({ id: a.id, form: a.form, x, y, z });
+    }
     if (this.frames % 4 === 1) this.defenses?.update(alive, now);
     const commands = [];
     const queue = (a, t, type, extra = {}) =>
@@ -240,11 +264,12 @@ export class ArenaMatch {
       }
       const { body: b, input: i, spec } = a;
       const scale = speedScale(a, now);
-      stepRole(b, { ...i, speedScale: scale }, spec.jump, a.form);
+      stepRole(b, { ...i, speedScale: scale }, spec.jump, a.form,
+        a.form ? props.filter(p => p.id !== a.id) : props);
       if (b.outOfWorld || b.y < -8) this.relocate(a);
       if (i.skill && spec.skill && fighting) queue(a, null, spec.skill);
     }
-    separateActors(alive);
+    separateActors(alive, scenery);
     const release = () => {
       for (const a of alive)
         if (a.held) {
@@ -264,7 +289,7 @@ export class ArenaMatch {
     for (const a of alive) {
       if (a.state.disconnectedAt !== null) continue;
       this.drops.pickup(a, this.signal);
-      combat(a, foes(a), queue, this.signal, this.utility.simulation, this.poseHistory);
+      combat(a, foes(a), queue, this.signal, this.utility.simulation, this.poseHistory, this.sceneProps);
       if (a.spec.claw && a.state.hp < a.state.maxHp && now - a.lastCombat > 4 && this.frames % 6 === 0)
         queue(a, null, 'heal', { amount: Math.hypot(a.body.vx, a.body.vz) > 0.3 ? 10 : 30 });
     }
@@ -283,6 +308,7 @@ export class ArenaMatch {
       morale,
       events: this.events.slice(),
       drops: this.drops.boxes,
+      ...(this.sceneProps.items.length && { props: this.sceneProps.items }),
       // Older clients only unpack the leading three position fields.
       grenades: this.grenades.map((g) => [fixed(g.x),fixed(g.y),fixed(g.z),g.id,fixed(g.vx),fixed(g.vy),fixed(g.vz)]),
       players: Array.from(this.actors.values(), (a) => {

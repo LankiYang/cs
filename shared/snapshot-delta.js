@@ -124,8 +124,26 @@ export function applyDeltaSnapshot(packet, prevSnapshot) {
     for (const k of packet._del) delete full[k];
   }
   for (const key of Object.keys(packet)) {
-    if (key === 'type' || key === 'time' || key === 'p' || key === 'rm' || key === 'po' || key === '_del' || key === 'events' || key === 'sid' || key === 'baseSid') continue;
+    if (key === 'type' || key === 'time' || key === 'p' || key === 'rm' || key === 'po' || key === '_del' || key === 'events' || key === 'sid' || key === 'baseSid' || key === 'propMoves') continue;
     full[key] = packet[key];
+  }
+
+  if (Object.hasOwn(packet, 'propMoves')) {
+    // Only a named base can define these slots. Validate before accepting
+    // the frame and leave the base intact for reordered packets.
+    const moves = packet.propMoves, props = prevSnapshot.props;
+    if (!Number.isSafeInteger(packet.sid) || !Number.isSafeInteger(packet.baseSid) ||
+        packet.baseSid <= 0 || packet.sid <= packet.baseSid || !Array.isArray(props) || full.props !== props ||
+        !Array.isArray(moves) || !moves.length || moves.length > props.length) return null;
+    full.props = props.slice();
+    let last = -1;
+    for (const move of moves) {
+      if (!Array.isArray(move) || move.length !== 4 || !move.every(Number.isFinite)) return null;
+      const [index, x, y, z] = move;
+      if (!Number.isInteger(index) || index <= last || !props[index]) return null;
+      last = index;
+      full.props[index] = { ...props[index], x, y, z };
+    }
   }
 
   const byId = new Map();
@@ -195,7 +213,8 @@ export class SnapshotReceiver {
     let state = packet;
     if (packet.type === 'snapshotDelta') {
       const base = Number.isSafeInteger(packet.baseSid) ? this.history.get(packet.baseSid) : this.current;
-      if (!base || this.recovering) {
+      state = !this.recovering && base && applyDeltaSnapshot(packet, base);
+      if (!state) {
         if (numbered && now - this.lastRequest >= 350) {
           this.lastRequest = now;
           this.recovering = true;
@@ -203,7 +222,6 @@ export class SnapshotReceiver {
         }
         return null;
       }
-      state = applyDeltaSnapshot(packet, base);
     }
     // A full view transition retires every previous base, but never rewinds
     // the sequence counter. A delayed packet cannot resurrect a removed actor.

@@ -225,7 +225,7 @@ export function createInfectionRound({
   // Only the fixed 30 Hz send advances physics. Button edges also send immediately.
   let predictedBody, movedAt = 0;
   const movement = new MovementPrediction((body, move) =>
-    stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump, me.form), 1 / tickRate
+    stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump, me.form, state.props), 1 / tickRate
   );
   function send(fixedStep = false) {
     if (!connected || !me || waiting || me.status !== 'alive' || !canSend()) return;

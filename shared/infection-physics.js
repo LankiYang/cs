@@ -2,6 +2,7 @@ import { BoxGeometry, Vector3 } from 'three';
 import { initPhysics, stepPlayer, JUMP_SPEED } from './physics.js';
 import { wallPositions } from './infection-walls.js';
 import { entityForm } from './entity-forms.js';
+import { propCollision } from './prop-collision.js';
 import { tickRate } from './infection.js';
 
 // Read the source mesh before the client batches geometry or adds decorative ladders.
@@ -46,9 +47,9 @@ export function initArenaPhysics({ key, ladders, boxes, walls = [] }, positions)
   return triangles.length / 9;
 }
 
-export function stepRole(body, input, jumpScale, formId = null) {
+export function stepRole(body, input, jumpScale, formId = null, props = []) {
   const grounded = body.grounded;
-  stepPlayer(body, input, 1 / tickRate, entityForm(formId));
+  stepPlayer(body, input, 1 / tickRate, entityForm(formId), propCollision(props));
   if (grounded && !body.grounded && body.vy > JUMP_SPEED - 1)
     body.vy += JUMP_SPEED * (Math.sqrt(jumpScale) - 1);
 }

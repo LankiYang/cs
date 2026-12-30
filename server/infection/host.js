@@ -56,6 +56,7 @@ async function createHost({
   catalog = infectionRoles,
   roster = {},
   registry,
+  sceneProps,
 } = {}) {
   const rules = arenaMode(mode);
   if (rules.mapKey && rules.mapKey !== key) throw Error('Unsupported arena map');
@@ -323,7 +324,9 @@ async function createHost({
           }
           if (!room) {
             if (rooms.size >= maxRooms) throw Error('服务器当前房间数量已达上限');
-            room = new Room(newRoomCode(rooms), { mode, map, nav, catalog, roster, password, winTarget: join.winTarget, antiCheat, telemetry });
+            room = new Room(newRoomCode(rooms), {
+              mode, map, nav, catalog, roster, sceneProps, password, winTarget: join.winTarget, antiCheat, telemetry,
+            });
           }
           const clientIpHash = gateway && /^[a-f0-9]{12}$/.test(request.headers['x-cs2-client-ip-hash'])
             ? request.headers['x-cs2-client-ip-hash'].slice(0, 16)

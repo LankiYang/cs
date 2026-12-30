@@ -9,6 +9,7 @@ import { GrenadeSimulation } from '../grenades.js';
 import { raycastWorldContact, raycastGrenadeWorld } from '../../shared/physics.js';
 import { clearLine } from './maps.js';
 import { entityForm } from '../../shared/entity-forms.js';
+import { propBlocked, propContact, propPoint, tracePropBullet } from '../engine/prop-contact.js';
 import { formContact, traceActorBullet } from '../engine/hit-shapes.js';
 
 export const eye = (b) => new Vector3(b.x, b.y + b.height - 0.17, b.z);
@@ -48,7 +49,7 @@ export function shotPose(t) {
   };
 }
 
-function fireGun(a, targets, gun, signal, queue, history) {
+function fireGun(a, targets, gun, signal, queue, history, sceneProps) {
   const zoomLevel =
     gun.zoomFovs.length > 1 && a.input.alt ? Math.min(a.input.zoomLevel || 1, gun.zoomFovs.length - 1) : 0;
   const { players, rewindMs } = rewindShotTargets(
@@ -59,6 +60,13 @@ function fireGun(a, targets, gun, signal, queue, history) {
   );
   const shooter = { id: a.id, team: a.spec.team };
   const results = new Map();
+  const items = sceneProps?.items;
+  const propDamage = items?.length ? new Map() : null;
+  function traceCover(options) {
+    return tracePropBullet(options, items, (item, damage) =>
+      propDamage.set(item, (propDamage.get(item) ?? 0) + damage)
+    );
+  }
   const { origin, pellets: traces } = resolveGunfire({
     shooter,
     pose: a.form ? { ...a.body, form: a.form } : a.body,
@@ -68,7 +76,7 @@ function fireGun(a, targets, gun, signal, queue, history) {
     zoomLevel,
     random: a.random,
     headMultiplier: 2.5,
-    traceBullet: players.some(p => p.form) ? traceActorBullet : undefined,
+    traceBullet: propDamage ? traceCover : players.some(p => p.form) ? traceActorBullet : undefined,
     onHit(victim, damage, hit) {
       const target = targets.find((t) => t.id === victim.id);
       const result = results.get(target) ?? { damage: 0, head: false };
@@ -91,11 +99,14 @@ function fireGun(a, targets, gun, signal, queue, history) {
     origin: point(origin),
     ...(pellets.length === 1 ? pellets[0] : { pellets }),
   });
+  const shotDamage = damage => Math.min(1000, Math.max(1, Math.round(damage * (a.kit.power > a.now ? 1.35 : 1))));
+  // All pellets see the same cover, even when the first pellet would destroy it.
+  if (propDamage) for (const [item, damage] of propDamage) sceneProps.damage(item.id, shotDamage(damage));
   for (const [target, { damage, head }] of results)
     queue(a, target, 'shot', {
       weapon: gun.id,
       head,
-      damage: Math.min(1000, Math.max(1, Math.round(damage * (a.kit.power > a.now ? 1.35 : 1)))),
+      damage: shotDamage(damage),
       impulse: arsenals[gun.id][1] * (head ? 1.35 : 1),
     });
 }
@@ -119,10 +130,11 @@ function advanceReload(kit, now) {
   }
 }
 
-export function withinArc(a, targets, profile) {
+export function withinArc(a, targets, profile, items) {
   const start = eye(a.body),
     aim = direction(a.body);
-  return targets
+  const candidates = items?.length ? [...targets, ...items.map(item => ({ item, body: item, form: item.form }))] : targets;
+  return candidates
     .filter((t) => {
       const contact = formContact(t, start);
       const point = contact ?? eye(t.body);
@@ -131,7 +143,7 @@ export function withinArc(a, targets, profile) {
       return (
         v.length() <= profile.reach + (contact ? 0 : t.spec.radius) &&
         (v.length() < 0.35 || aim.dot(v.normalize()) >= profile.arc) &&
-        clearLine(start, point)
+        clearLine(start, point) && !propBlocked(items, start, point, t.item)
       );
     })
     .sort((x, y) => distance(x.body, a.body) - distance(y.body, a.body))
@@ -166,7 +178,7 @@ export function selectWeapon(a) {
   }
 }
 
-export function combat(a, targets, queue, signal, utility, history) {
+export function combat(a, targets, queue, signal, utility, history, sceneProps = null) {
   const { input: i, kit, now } = a;
   const spec = a.spec;
   if (kit) advanceReload(kit, now);
@@ -178,8 +190,10 @@ export function combat(a, targets, queue, signal, utility, history) {
   if (a.pending && now >= a.pending.at) {
     const { profile, heavy } = a.pending;
     a.pending = null;
-    for (const t of withinArc(a, targets, profile))
-      queue(a, t, spec.claw ? 'claw' : 'blade', { heavy, impulse: 1.3 });
+    for (const t of withinArc(a, targets, profile, sceneProps?.items)) {
+      if (t.item) sceneProps.damage(t.item.id, (spec.claw ?? spec.blade)[+heavy]);
+      else queue(a, t, spec.claw ? 'claw' : 'blade', { heavy, impulse: 1.3 });
+    }
   }
   if (a.ready > now + 1e-8 || kit?.reload || a.pending || a.picking) return;
   if (kit && i.throw && kit.grenades > 0) {
@@ -221,7 +235,7 @@ export function combat(a, targets, queue, signal, utility, history) {
     a.shots++;
     a.lastCombat = now;
     a.ready = start + weaponFireInterval(gun, 'primary');
-    fireGun(a, targets, gun, signal, queue, history);
+    fireGun(a, targets, gun, signal, queue, history, sceneProps);
     return;
   }
   if (!i.fire && !i.alt) return;
@@ -235,12 +249,17 @@ export function combat(a, targets, queue, signal, utility, history) {
 }
 // The shared simulation owns flight, contact normals, bounces and the fuse.
 // Only the damage policy and the compact event representation are mode-specific.
-export function infectionUtility(clock, signal) {
+export function infectionUtility(clock, signal, sceneProps = null) {
   const blasts = [];
+  function contact(origin, dir, length) {
+    const wall = raycastWorldContact(origin, dir, length);
+    const prop = propContact(sceneProps.items, origin, dir, wall?.distance ?? length);
+    return prop ? { distance: prop.distance, normal: prop.normal } : wall;
+  }
   const simulation = new GrenadeSimulation({
     clock,
     raycastWorld: raycastGrenadeWorld,
-    raycastContact: raycastWorldContact,
+    raycastContact: sceneProps ? contact : raycastWorldContact,
     onExplosion: (g) => blasts.push(g),
     emit(type, event) {
       const { x, y, z } = event.origin;
@@ -257,12 +276,21 @@ export function infectionUtility(clock, signal) {
       const a = actors.get(g.ownerId);
       if (!a?.kit || a.state.life !== g.ownerLife || a.state.status !== 'alive') continue;
       const pos = new Vector3(g.x, g.y, g.z);
+      const items = sceneProps?.items;
+      function blastDamage(aim, ignore) {
+        const d = aim.distanceTo(pos);
+        return d < 7 && clearLine(pos, aim) && !propBlocked(items, pos, aim, ignore) ? Math.ceil((7 - d) * 128) : 0;
+      }
       for (const t of actors.values()) {
         if (t.spec.team === a.spec.team || t.state.status !== 'alive') continue;
-        const aim = formContact(t, pos) ?? eye(t.body),
-          d = aim.distanceTo(pos);
-        if (d < 7 && clearLine(pos, aim))
-          queue(a, t, 'shot', { weapon: 'hegrenade', damage: Math.ceil((7 - d) * 128), impulse: 2, from: pos });
+        const damage = blastDamage(formContact(t, pos) ?? eye(t.body));
+        if (damage) queue(a, t, 'shot', { weapon: 'hegrenade', damage, impulse: 2, from: pos });
+      }
+      if (items?.length) {
+        const amounts = items.map(item => blastDamage(propPoint(item, pos), item));
+        items.forEach((item, i) => {
+          if (amounts[i]) sceneProps.damage(item.id, amounts[i]);
+        });
       }
     }
     blasts.length = 0;

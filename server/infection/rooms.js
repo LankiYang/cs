@@ -250,7 +250,13 @@ export class Room {
     };
   }
   start() {
-    this.match = new this.rules.Match({ ...this.options, seed: randomInt(0x100000000), round: ++this.round });
+    const { sceneProps = [], ...options } = this.options;
+    const match = new this.rules.Match({ ...options, seed: randomInt(0x100000000), round: this.round + 1 });
+    for (const [index, spec] of sceneProps.entries()) {
+      if (!match.spawnProp(spec)) throw Error('Invalid scene prop at index ' + index);
+    }
+    this.match = match;
+    this.round++;
     this.seatIds = this.rules.seats(this.match);
     this.restart = null;
     this.published = 0;
@@ -307,6 +313,7 @@ export class Room {
     initAfkState(peer, Date.now());
     peer.views = new Map();
     peer.stream = join.snapshotDelta === 1 && join.ackDelta === 1 ? new SnapshotSender() : null;
+    peer.propMoves = Boolean(peer.stream && join.propMoves === 1);
     this.resetStream(peer);
     this.lifetime.joined(peer.secret);
     if (!peer.waiting) this.match.link(peer.id, true, peer.weapon);
@@ -320,6 +327,7 @@ export class Room {
         rulesVersion: RULES_VERSION,
         assetVersion: ASSET_VERSION,
         ackDelta: peer.stream ? 1 : 0,
+        ...(peer.propMoves && { propMoves: 1 }),
         id: peer.id,
         resumeToken: peer.secret,
         reconnectGraceMs: infectionRules.grace * 1000,

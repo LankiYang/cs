@@ -453,7 +453,7 @@ function arenaMatch(){
     const ws=socket=openTransport(activeSocketURL,activeWsFallbackUrls,!useRtc());
     lastFrame=performance.now();
     bindJoin(ws,entry,token=>{
-      send({...joinFields(round.touch,token),mode:arenaMode,version:infectionProtocol,
+      send({...joinFields(round.touch,token),mode:arenaMode,version:infectionProtocol,propMoves:1,
         ...(!room&&isAllowedWinTarget(arenaMode,totalRounds)?{winTarget:totalRounds}:{}),
         room,existing:!!room,resumeToken:resume,resumeOnly:Boolean(seat&&matchSession.recovering),weapon,password:pendingRoomPassword});
     });

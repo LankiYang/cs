@@ -11,6 +11,10 @@ const capacity = matchModes.modes.pve.capacity;
 const seats = Object.freeze(Array.from({ length: capacity }, (_, index) => String(index + 1)));
 const { lanes, waves, objectiveAttack } = pyramid;
 const live = (a) => a.state.status === 'alive';
+function defenderSpawn(id) {
+  const { x, y, z, yaw, spacing } = pyramid.defenderLine;
+  return { x: x + (Number(id) - (capacity + 1) / 2) * spacing, y, z, yaw };
+}
 const actorState = (id, role, hp) => ({
   id, role, hp, maxHp: hp, life: 1, level: 1, score: 0, status: 'alive',
   disconnectedAt: null, shieldUntil: 0, immuneUntil: 0, readyAt: 0,
@@ -48,10 +52,11 @@ export class PveMatch extends ArenaMatch {
   refund() {
     return { ok: false, message: '守点模式不支持退款。' };
   }
+  get reservedPositions() {
+    return [...super.reservedPositions, ...seats.map(defenderSpawn), ...lanes, this.objective];
+  }
   preparePlayer(a) {
-    const { x, y, z, yaw, spacing } = pyramid.defenderLine;
-    const offset = (Number(a.id) - (capacity + 1) / 2) * spacing;
-    a.body = createPlayerState({ x: x + offset, y, z, yaw });
+    a.body = createPlayerState(defenderSpawn(a.id));
     if (this.state.phase === 'warmup')
       Object.assign(a.state, { hp: a.state.maxHp, status: 'alive', life: a.state.life + 1 });
     this.reset(a);

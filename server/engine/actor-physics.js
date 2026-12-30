@@ -1,5 +1,23 @@
 import { entityForm } from '../../shared/entity-forms.js';
-import { isHullClear, PLAYER_RADIUS, STAND_HEIGHT } from '../../shared/physics.js';
+import { intersects, overlapsProp } from '../../shared/prop-collision.js';
+import { hullFor, isHullClear, PLAYER_RADIUS, STAND_HEIGHT } from '../../shared/physics.js';
+
+// Read live poses for separation. A box may have just been moved by the
+// solver, so the colliders sampled for the beginning of the tick are stale.
+function overlapsActors(point, height, shape, others, self, partner) {
+  const hull = hullFor(point, height, shape);
+  for (const a of others) {
+    if (a === self || a === partner) continue;
+    if (intersects(hull, hullFor(a.body, a.body.height, entityForm(a.form)))) return true;
+  }
+  return false;
+}
+
+export function fitsAmongActors(actor, shape, others, scenery) {
+  const height = shape?.height ?? STAND_HEIGHT;
+  return !overlapsProp(actor.body, height, shape, scenery) &&
+    !overlapsActors(actor.body, height, shape, others, actor);
+}
 
 // Validate before changing the network identity or the rewind history. Never
 // let a rejected expansion silently change what a viewer sees or can hit.
@@ -15,16 +33,22 @@ export function changeBodyForm(actor, formId, retiring = false) {
   return true;
 }
 
-function moveAside(body, shape, dx, dz) {
+function moveAside(actor, shape, dx, dz, props, boxes, partner) {
+  const { body } = actor;
   const x = body.x + dx, z = body.z + dz;
-  if (!isHullClear({ x, y: body.y, z }, body.height, shape)) return;
+  const next = { x, y: body.y, z };
+  if (!isHullClear(next, body.height, shape)) return false;
+  if (overlapsProp(next, body.height, shape, props)) return false;
+  if (boxes?.length && overlapsActors(next, body.height, shape, boxes, actor, partner)) return false;
   body.x = x;
   body.z = z;
+  return true;
 }
 
 // Horizontal separation only. A second actor cannot be used as a step
 // through a ceiling. Ordinary players keep the original circular separation.
-export function separateActors(actors) {
+export function separateActors(actors, props = []) {
+  const boxes = actors.some(a => a.form) ? actors.filter(a => a.form) : null;
   for (let i = 0; i < actors.length; i++) {
     const a = actors[i].body;
     for (let j = i + 1; j < actors.length; j++) {
@@ -46,8 +70,20 @@ export function separateActors(actors) {
         x = bias * (distance ? dx / distance : 1);
         z = bias * (distance ? dz / distance : 0);
       }
-      moveAside(a, left, x, z);
-      moveAside(b, right, -x, -z);
+      // A stationary disguise must not drift when someone walks up to it.
+      // If the person is pinned, stop the incoming box at the contact face.
+      if (Boolean(left) !== Boolean(right)) {
+        const [player, box, sign] = left ? [actors[j], actors[i], -2] : [actors[i], actors[j], 2];
+        if (!moveAside(player, null, sign * x, sign * z, props, boxes, box)) {
+          if (moveAside(box, left || right, -sign * x, -sign * z, props, boxes, player)) {
+            if (x) box.body.vx = 0;
+            if (z) box.body.vz = 0;
+          }
+        }
+      } else {
+        moveAside(actors[i], left, x, z, props, boxes, actors[j]);
+        moveAside(actors[j], right, -x, -z, props, boxes, actors[i]);
+      }
     }
   }
 }
