@@ -1,4 +1,5 @@
-import { BoxGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
+import { templeGeometry } from './temple-geometry.js';
+import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { entityForm } from '../shared/entity-forms.js';
 
@@ -43,21 +44,42 @@ export class EntityViews {
     this.scene = scene;
     this.nodes = new Map();
     this.seen = new Set();
+    this.batches = new Map();
+    this.matrix = new Matrix4();
   }
 
   sync(props) {
     if (!this.scene) return;
     if (!Array.isArray(props) || !props.length) return this.clear();
+    for (const batch of this.batches.values()) batch.count = 0;
     for (const prop of props) {
       if (!prop || typeof prop.id !== 'string' || !prop.id || this.seen.has(prop.id)) continue;
       const { id, x, y, z } = prop;
       const form = entityForm(prop.form);
-      if (form?.id !== 'crate' || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      if (!form || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
       this.seen.add(id);
+      this.material ??= new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+      if (form.id !== 'crate') {
+        // One instanced draw per silhouette, mixing scene and player props.
+        let batch = this.batches.get(form.id);
+        if (!batch) {
+          // 64 pieces of scenery plus eight seats, allocated once per form.
+          batch = new InstancedMesh(templeGeometry(form), this.material, 72);
+          batch.count = 0;
+          this.batches.set(form.id, batch);
+        }
+        if (batch.count < batch.instanceMatrix.count)
+          batch.setMatrixAt(batch.count++, this.matrix.makeTranslation(x, y, z));
+        const previous = this.nodes.get(id);
+        if (previous) {
+          previous.removeFromParent();
+          this.nodes.delete(id);
+        }
+        continue;
+      }
       let mesh = this.nodes.get(id);
       if (!mesh) {
         this.geometry ??= crateGeometry(form);
-        this.material ??= new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
         mesh = new Mesh(this.geometry, this.material);
         this.nodes.set(id, mesh);
         this.scene.add(mesh);
@@ -69,17 +91,32 @@ export class EntityViews {
       mesh.removeFromParent();
       this.nodes.delete(id);
     }
+    for (const batch of this.batches.values()) {
+      if (!batch.count) batch.removeFromParent();
+      else {
+        batch.instanceMatrix.needsUpdate = true;
+        batch.boundingSphere = null;
+        batch.boundingBox = null;
+        if (!batch.parent) this.scene.add(batch);
+      }
+    }
     this.seen.clear();
   }
 
   clear() {
     for (const mesh of this.nodes.values()) mesh.removeFromParent();
     this.nodes.clear();
+    for (const batch of this.batches.values()) batch.removeFromParent();
   }
 
   dispose() {
     if (!this.scene) return;
     this.clear();
+    for (const batch of this.batches.values()) {
+      batch.geometry.dispose();
+      batch.dispose();
+    }
+    this.batches.clear();
     this.geometry?.dispose();
     this.material?.dispose();
     this.geometry = this.material = this.scene = null;

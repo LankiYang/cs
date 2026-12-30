@@ -36,9 +36,12 @@ import { actors, arena, prepareAssets } from './visuals.js';
 import { controls } from './input.js';
 import './interface.css';
 import '../pve/hud.css';
+import '../prophunt/hud.css';
 import { arenaLink } from '../match-runtime.js';
 import { createDefenseHUD } from '../pve/hud.js';
 import { defensePresentation } from '../pve/presentation.js';
+import { disguiseAction, huntPresentation, huntPrompt } from '../prophunt/presentation.js';
+import { entityForm } from '../../shared/entity-forms.js';
 
 export function createInfectionRound({
   mode,
@@ -67,7 +70,8 @@ export function createInfectionRound({
   failMatch,
 }) {
   const defense = mode === 'pve';
-  const presentation = defense ? defensePresentation : infectionPresentation;
+  const hunt = mode === 'prophunt';
+  const presentation = hunt ? huntPresentation : defense ? defensePresentation : infectionPresentation;
   const $ = (id) => document.getElementById(id);
   let touch = mobileDevice();
   const text = (id, value) => {
@@ -85,7 +89,7 @@ export function createInfectionRound({
     waiting,
     playing = false;
   let renderedView = null,
-    lastEvent = 0;
+    lastEvent = 0, lastHuntHit = 0;
   let seq = 0,
     life = '',
     lastFrame = 0,
@@ -152,7 +156,7 @@ export function createInfectionRound({
   }
   $('cancel-load').onclick = $('back-load').onclick = leave;
   $('retry-load').onclick = () => location.reload();
-  text('loading-weapon', weapon.toUpperCase());
+  text('loading-weapon', hunt ? '猎人 · ' + weapon.toUpperCase() : weapon.toUpperCase());
   text('load-bytes', presentation.loading);
   function loading(step, label) {
     text('load-label', label);
@@ -238,6 +242,9 @@ export function createInfectionRound({
   function send(fixedStep = false) {
     if (!connected || !me || waiting || me.status !== 'alive' || !canSend()) return;
     const packet = snapshots.attach(input.packet());
+    if (hunt && me.role === 'hunter' && state.phase === 'warmup') {
+      Object.assign(packet, { forward: 0, right: 0, jump: false, crouch: false, fire: false, alt: false, throw: false });
+    }
     packet.pitch = aimPitch(packet.pitch, recoil);
     if (getWeapon(me.weapon).zoomFovs?.length > 1 && !zoomed()) packet.alt = false;
     sendPacket({
@@ -353,7 +360,7 @@ export function createInfectionRound({
     pickup: '获得补给',
   };
   function event(e, listener) {
-    if (defense && ['origin', 'infect', 'transform', 'evolve', 'finale'].includes(e.kind)) return;
+    if (mode !== 'infection' && ['origin', 'infect', 'transform', 'evolve', 'finale'].includes(e.kind)) return;
     const localShot = e.kind === 'shot' && e.id === id && me.life === e.life && !waiting;
     const predicted = localShot && prediction.pending.some((p) => p.id === e.shotId && p.weapon === e.weapon);
     models.event(e, id, time(), predicted);
@@ -400,10 +407,10 @@ export function createInfectionRound({
     if (e.kind === 'result') {
       const team = config.catalog[me.role].team;
       const won = state.winner === team || (state.winner === 'survivors' && team === 'human');
-      if (!defense) toyProgress.recordInfectionEvent(e, { id, waiting, won });
+      if (mode === 'infection') toyProgress.recordInfectionEvent(e, { id, waiting, won });
       tone(won ? 830 : 145, 0.82, 0.15);
     } else if (e.by === id) {
-      if (!defense) toyProgress.recordInfectionEvent(e, { id, waiting });
+      if (mode === 'infection') toyProgress.recordInfectionEvent(e, { id, waiting });
     }
     if (['origin', 'infect', 'transform', 'evolve', 'shield'].includes(e.kind) && e.id === id) {
       const flash = $('pulse');
@@ -494,16 +501,16 @@ export function createInfectionRound({
       boardLabel: config.map.name + ' · ' + room + ' 号房',
       ping,
       labels: {
-        weapon: kit ? undefined : defense ? '观战' : spec.claw ? '感染利爪' : '守卫双刃',
-        skin: kit ? '手雷 × ' + kit.grenades : defense ? '' : cooldown,
-        hint: kit ? (slot.id === 'knife' ? '轻击 / 重击' : input.bind('reload') + ' 换弹') : cooldown,
+        weapon: kit ? undefined : hunt ? (entityForm(me.form)?.name ?? '观战') : defense ? '观战' : spec.claw ? '感染利爪' : '守卫双刃',
+        skin: kit ? '手雷 × ' + kit.grenades : defense || hunt ? '' : cooldown,
+        hint: kit ? (slot.id === 'knife' ? '轻击 / 重击' : input.bind('reload') + ' 换弹') : hunt ? '' : cooldown,
       },
     });
     models.sync(snapshot);
     remotePlayers.push(snapshot, performance.now());
     spectator = viewer;
     const own = snapshot.players.find(p => p.id === id);
-    if (!waiting && own?.reportId) {
+    if (!hunt && !waiting && own?.reportId) {
       recordPlayers(snapshot, room, own.reportId, mode, !roster);
     }
     roster = snapshot;
@@ -537,7 +544,8 @@ export function createInfectionRound({
     radar.supplies = state.drops;
     const alive = viewer.alive;
     banner(status.message);
-    if ($('hud').dataset.side !== spec.base) $('hud').dataset.side = spec.base;
+    const side = spec.base ?? me.role;
+    if ($('hud').dataset.side !== side) $('hud').dataset.side = side;
     $('round-time').classList.toggle('danger', !warm && state.remaining <= 20);
     const nearest = state.drops.reduce(
       (min, d) => Math.min(min, Math.hypot(d.x - me.x, d.z - me.z)),
@@ -546,7 +554,9 @@ export function createInfectionRound({
     const supply = !waiting && kit && Number.isFinite(nearest) ? '补给 ' + Math.ceil(nearest) + ' m' : '';
     const near =
       kit && state.drops.find((b) => Math.hypot(me.x - b.x, me.y - b.y, me.z - b.z) < supplies.range);
-    const skill = defense ? null : infectionSkill(spec.skill, state.phase, alive && !state.winner);
+    const disguised = hunt && me.role === 'hider';
+    const skill = disguised && alive && !state.winner ? disguiseAction :
+      mode === 'infection' ? infectionSkill(spec.skill, state.phase, alive && !state.winner) : null;
     const hint =
       !alive || warm || state.winner
         ? ''
@@ -563,7 +573,7 @@ export function createInfectionRound({
                   : kit?.power > now
                     ? '强化弹药 ' + Math.ceil(kit.power - now) + 's'
                     : '';
-    const prompt = hint || supply;
+    const prompt = hunt ? huntPrompt(state, me, meData, touch, input.bind) : hint || supply;
     $('interact-prompt').hidden = !prompt;
     text('interact-text', prompt);
     display.interactTrack.hidden = !meData?.pickup;
@@ -578,6 +588,7 @@ export function createInfectionRound({
       warm,
       winner: state.winner,
       action: skill,
+      disguised,
       near,
     });
   }
@@ -638,6 +649,7 @@ export function createInfectionRound({
     const next = snapshots.accept(msg.state);
     if (!next) return false;
     if (defense && !next.pve) return stop('守点状态不匹配，请返回大厅重新进入');
+    if (hunt && !next.hunt) return stop('躲猫猫状态不匹配，请返回大厅重新进入');
     connected = true;
 
     lastFrame = time();
@@ -653,6 +665,7 @@ export function createInfectionRound({
       if (newRound) {
         shop.cancel();
         lastEvent = 0;
+        lastHuntHit = 0;
         models.reset();
         sound.reset();
       } else {
@@ -675,6 +688,7 @@ export function createInfectionRound({
       tone(830 + (5 - state.remaining) * 90, 0.23, 0.15);
     waiting = msg.waiting;
     meData = msg.me;
+    const previousForm = me?.form;
     me = localViewer(state, id, waiting, config.map.center);
     if (!me) return stop('当前视角已失效，请重新进入房间');
     // A new role may no longer be eligible to call toggleBuy().
@@ -683,10 +697,12 @@ export function createInfectionRound({
       $('buy-menu').hidden = true;
       input.shop(false);
     }
-    const key = [state.round, id, me.life, waiting, me.form].join('/');
+    // A disguise change invalidates the old hull's movement history, but it
+    // must not release a held key, reset aim or cancel a touch joystick.
+    const key = [state.round, id, me.life, waiting, hunt ? null : me.form].join('/');
     const movementState = unpackMovementState(meData?.move);
     if (waiting || me.status !== 'alive' || !movementState) predictedBody = null;
-    else if (!predictedBody || key !== life) {
+    else if (!predictedBody || key !== life || previousForm !== me.form) {
       predictedBody = { ...movementState, lifeId: me.life };
       movement.reset(predictedBody);
       movedAt = 0;
@@ -706,6 +722,16 @@ export function createInfectionRound({
     }
     prediction.expire(performance.now());
     hud(msg.wins, msg.totalRounds);
+    if (hunt && meData?.huntHit?.seq > lastHuntHit) {
+      const hit = meData.huntHit;
+      lastHuntHit = hit.seq;
+      display.hit(false, hit.damage);
+      audio.hit({ headshot: false, weapon: me.weapon });
+      if (hit.kills) {
+        display.showKillConfirmation({ title: '找到躲藏者', victim: '', combo: hit.kills });
+        audio.kill({ headshot: false });
+      }
+    }
     const listener = observedPlayer();
     sound.update(state, me, listener === me ? input.angles.yaw : listener.yaw, teamOf, waiting, listener);
     for (const e of state.events || []) {
@@ -802,7 +828,7 @@ export function createInfectionRound({
       accuracy: accuracyForShot(gun, stance, zoomLevel).total,
       verticalFov: camera.fov,
     });
-    $('crosshair').hidden = observer || aim;
+    $('crosshair').hidden = observer || aim || !!me.form;
     camera.updateProjectionMatrix();
     defenseHUD?.locate(camera, aim);
     crosshair.update({

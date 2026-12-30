@@ -204,7 +204,7 @@ export class Room {
     const actor = this.match.actors.get(peer.id);
     if (!actor || peer.waiting || !infectionRadio.includes(text))
       return { ok: false, message: '请在入场后使用快捷指令' };
-    const team = actor.spec.claw ? 'T' : 'CT';
+    const team = actor.spec.team === 'human' ? 'CT' : 'T';
     const speaker = { id: peer.id, name: '#' + peer.id, team, alive: actor.state.status === 'alive', chatRate: peer.chatRate };
     // Resolve recipients at send time. Never put team radio in the public snapshot.
     const result = say({
@@ -216,7 +216,7 @@ export class Room {
           if (recipient.waiting || recipient.socket?.readyState !== 1) continue;
           const other = this.viewer(recipient);
           if (!this.match.entityViews.canIdentify(other, peer.id)) continue;
-          if (!other || (event.audienceTeam && !!other.spec.claw !== !!actor.spec.claw)) continue;
+          if (!other || (event.audienceTeam && this.match.factions.between(actor, other) !== 'ally')) continue;
           recipient.socket.send(packet);
         }
       },
@@ -446,7 +446,8 @@ export class Room {
       }
     }
     if (this.match.state.winner && this.restart === null) {
-      this.wins[this.match.state.winner]++;
+      const winner = this.match.state.winner;
+      this.wins[this.rules.winningSide?.(winner, this.round) ?? winner]++;
       this.restart = this.frame + tickRate * 6;
     }
   }
@@ -478,9 +479,12 @@ export class Room {
       const viewer = this.viewer(peer);
       const { key, masked } = this.match.entityViews.scope(viewer);
       if (peer.scope !== undefined && peer.scope !== key) {
-        // Drop queued events and rewind references from the previous audience.
-        // Old acknowledgements cannot restore that view after a change.
+        // In a masked stream eventsFor checks the audience at emission. Keep
+        // new-scope events already emitted after e.g. a disguise change this
+        // tick. Public streams have no such filter, so discard their backlog.
+        const cursor = peer.eventCursor;
         this.resetStream(peer);
+        if (masked) peer.eventCursor = peer.confirmedEvent = cursor;
         peer.viewEpoch = (peer.viewEpoch ?? 0) + 1;
       }
       peer.scope = key;

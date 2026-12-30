@@ -1,3 +1,4 @@
+import { huntLoading } from './prophunt/presentation.js';
 import { defenseLoading } from './pve/presentation.js';
 import { arenaMaps, matchModes } from '../shared/match-modes.js';
 import {PERFORMANCE_MAPS} from '../shared/performance-map-pool.js';
@@ -22,16 +23,23 @@ export function mountPortalRoom(id, graphicsMode) {
     const arena = arenaMaps[id];
     const mode = matchModes.modes[arena.modes[0]];
     const defense = mode.id === 'pve';
+    const hunt = mode.id === 'prophunt';
+    const intro = hunt ? huntLoading : defense ? defenseLoading : null;
     const loading = document.getElementById('loading-screen');
     loading.querySelector('.wordmark').href = library;
+    if (hunt) {
+      document.title = mode.label + ' · ' + arena.nameZh + ' · 随时随地CS';
+      loading.querySelector('.wordmark').textContent = '随时随地CS';
+      loading.querySelector('#load-bytes').textContent = intro.summary;
+    }
     loading.querySelector('.loading-tactical img')?.remove();
     loading.querySelector('h1').textContent = arena.name.toUpperCase();
     loading.querySelector('.loading-location').textContent = arena.nameZh;
-    loading.querySelector('.loading-map-title p').textContent = defense ? defenseLoading.description : '占领高台，守住通道。最后三名队员可变身守卫。';
+    loading.querySelector('.loading-map-title p').textContent = intro?.description ?? '占领高台，守住通道。最后三名队员可变身守卫。';
     loading.querySelector('#loading-mode').textContent = mode.label + ' · ' + (defense ? '1–' : '') + mode.capacity + ' 人';
-    loading.querySelector('#loading-team').textContent = defense ? defenseLoading.team : '随机感染';
-    loading.querySelector('#loading-weapon').textContent = '准备装备';
-    loading.querySelector('#loading-tip').textContent = defense ? defenseLoading.tip : '枪击可以暂时击倒感染者，近战可永久淘汰。';
+    loading.querySelector('#loading-team').textContent = intro?.team ?? '随机感染';
+    loading.querySelector('#loading-weapon').textContent = hunt ? '两局换边' : '准备装备';
+    loading.querySelector('#loading-tip').textContent = intro?.tip ?? '枪击可以暂时击倒感染者，近战可永久淘汰。';
     const cover = staticBase('mode-previews/' + (arena.cover || arena.preview));
     loading.style.setProperty('--loading-map-cover', 'url("' + cover + '")');
     return;

@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { on, once } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
+import { WebSocket } from 'ws';
+import { protocol } from '../shared/infection.js';
+import { huntForms } from '../shared/entity-forms.js';
+import { SnapshotReceiver } from '../shared/snapshot-delta.js';
+
+const mapId = 'de_hidepyramid';
+const play = 'play/' + mapId + '/';
+const quick = 'quick-join.json?mode=prophunt';
+
+async function gateway(t, enabled) {
+  const root = await mkdtemp(join(tmpdir(), 'prophunt-gateway-'));
+  await writeFile(join(root, 'catalog.json'), JSON.stringify({ maps: [] }));
+  const child = spawn(process.execPath, ['server/performance-maps.js'], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: {
+      ...process.env, PERF_MAP_ROOT: root, PERF_HOST: '127.0.0.1', PORT: '0',
+      PERF_PROPHUNT: enabled ? '1' : '0', PERF_INFECTION: '1', PERF_PVE: '1',
+      PERF_ROOMS_CACHE_MS: '0', PERF_CONTROL_PLANE_URL: '', PERF_CLUSTER_PEERS: '', PERF_CLUSTER_CONFIG: '',
+      PERF_TOY_JWKS_URL: 'data:application/json,%7B%22keys%22%3A%5B%5D%7D',
+    },
+  });
+  const sockets = new Set();
+  const exited = once(child, 'exit');
+  t.after(async () => {
+    for (const ws of sockets) ws.terminate();
+    child.kill();
+    await exited;
+    await rm(root, { recursive: true, force: true });
+  });
+  let output = '';
+  const signal = AbortSignal.timeout(15000);
+  while (!output.includes('/perf/')) output += (await once(child.stdout, 'data', { signal }))[0];
+  const base = output.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
+  const get = path => fetch(base + '/perf/' + path, { signal: AbortSignal.timeout(15000), redirect: 'manual' });
+  async function json(path) {
+    const response = await get(path);
+    assert.equal(response.status, 200, path);
+    return response.json();
+  }
+  async function enter(fields = {}) {
+    const ws = new WebSocket(base.replace('http:', 'ws:') + '/perf/' + play + 'ws', { origin: base });
+    sockets.add(ws);
+    const signal = AbortSignal.timeout(45000);
+    const inbox = on(ws, 'message', { signal, close: ['close'] });
+    const send = message => ws.send(JSON.stringify(message));
+    const receiver = new SnapshotReceiver(ackSid => send({ type: 'snapAck', ackSid }));
+    async function next(accept) {
+      for (;;) {
+        const { value, done } = await inbox.next();
+        assert.ok(!done, 'socket closed before the expected packet');
+        const packet = JSON.parse(value[0]);
+        const state = packet.type === 'frame' ? receiver.accept(packet.state) : null;
+        if (accept(packet, state)) return { packet, state };
+        assert.notEqual(packet.type, 'error', packet.code);
+      }
+    }
+    await once(ws, 'open', { signal });
+    send({ type: 'join', version: protocol, mode: 'prophunt', snapshotDelta: 1, ackDelta: 1, propMoves: 1, ...fields });
+    const { packet: welcome } = await next(packet => packet.type === 'welcome');
+    return { ws, welcome, next, send };
+  }
+  return { get, json, enter };
+}
+
+test('Prop Hunt requires its own map opt-in even with both other Pyramid modes enabled', async t => {
+  const { get, json } = await gateway(t, false);
+  const { maps } = await json('catalog.json');
+  assert.ok(!maps.some(map => map.id === mapId));
+  assert.equal((await json(quick)).unavailable, true);
+  assert.equal((await get(play + '?matchMode=prophunt')).status, 400);
+  assert.equal((await json('quick-join.json?mode=infection')).mapId, 'de_pyramid');
+  assert.equal((await json('quick-join.json?mode=pve')).mapId, 'de_pvepyramid');
+  assert.equal((await json('health')).workers.length, 0);
+});
+
+test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding through search and resume',
+  { timeout: 60000 }, async t => {
+    const { get, json, enter } = await gateway(t, true);
+    const { maps } = await json('catalog.json');
+    assert.deepEqual(maps.find(map => map.id === mapId).modes, ['prophunt']);
+    const create = await json(quick);
+    assert.equal(create.action, 'create');
+    assert.equal(create.mapId, mapId);
+    assert.equal(create.mode, 'prophunt');
+    assert.match(create.joinUrl, /matchMode=prophunt/);
+    assert.doesNotMatch(create.joinUrl, /winTarget|bots=/);
+    assert.equal((await json(quick + '&sameMap=1&preferredMap=de_pyramid')).unavailable, true);
+    assert.equal((await json(play + 'private-map.json')).mapId, mapId);
+    assert.equal((await json('health')).workers.length, 0);
+    const config = await json(play + 'config');
+    assert.equal(config.mode, 'prophunt');
+    assert.deepEqual(Object.keys(config.catalog).sort(), ['hider', 'hunter']);
+    assert.deepEqual(config.models, {});
+    assert.equal((await get(play + 'room-directory.json')).status, 404);
+
+    const hider = await enter({ winTarget: 13, bots: 0 });
+    const { room, id, resumeToken } = hider.welcome;
+    assert.equal(hider.welcome.mode, 'prophunt');
+    assert.equal(hider.welcome.capacity, 8);
+    assert.equal(hider.welcome.ackDelta, 1);
+    const existing = { room, existing: true };
+    const hunter = await enter(existing);
+    const { packet: own, state: hidden } = await hider.next((_, state) => state);
+    const self = hidden.players.find(p => p.id === id);
+    assert.equal(own.totalRounds, 2);
+    assert.equal(own.me.kit, null);
+    assert.equal(own.me.form, huntForms[0].id);
+    assert.equal(self.role, 'hider');
+    assert.ok(self.reportId);
+    assert.equal(hidden.players.filter(p => p.role === 'hider').length, 1);
+    const { packet: ready, state: blind } = await hunter.next((p, state) => state && p.state.type === 'snapshotDelta');
+    assert.equal(ready.me.buyAllowed, true);
+    assert.equal(ready.me.form, undefined);
+    assert.equal(blind.phase, 'warmup');
+    assert.deepEqual(blind.hunt, { hunters: 4, hiders: 4 });
+    assert.equal(blind.players.length, 4);
+    assert.ok(blind.players.every(p => p.role === 'hunter'));
+    assert.deepEqual(blind.props, []);
+
+    async function directory(count) {
+      let row;
+      for (let i = 0; i < 40; i++) {
+        row = (await json('find-room.json?code=' + room)).room;
+        if (row?.humans === count) break;
+        await pause(75);
+      }
+      assert.equal(row.humans, count);
+      assert.equal(row.bots, 8 - count);
+      assert.equal(row.capacity, 8);
+      assert.equal(row.mode, 'prophunt');
+      assert.equal(row.mapId, mapId);
+      assert.equal(row.winTarget, undefined);
+      assert.ok(!JSON.stringify(row).includes(resumeToken));
+      assert.ok(!JSON.stringify(row).includes(self.reportId));
+      assert.equal(row.players?.length ?? 0, 0);
+      return row;
+    }
+    assert.ok((await directory(2)).joinable);
+    const recommendation = await json(quick);
+    assert.equal(recommendation.action, 'join');
+    assert.equal(recommendation.room.code, room);
+    assert.equal((await json('quick-join.json?mode=pve')).action, 'create');
+
+    // Observe the real countdown and the first packet after the audience changes.
+    const active = (_, state) => state?.phase === 'active';
+    const [seen, searched] = await Promise.all([hunter.next(active), hider.next(active)]);
+    assert.equal(seen.packet.state.type, 'snapshot');
+    assert.equal(seen.state.props.length, hidden.props.length + 4);
+    assert.ok(seen.state.players.every(p => p.role === 'hunter'));
+    assert.ok(!JSON.stringify(seen.packet).includes(self.reportId));
+    const target = searched.state.players.find(p => p.id === id);
+    assert.ok(seen.state.props.some(p => p.form === target.form && p.x === target.x && p.z === target.z));
+    for (const prop of seen.state.props) {
+      assert.deepEqual(Object.keys(prop), ['id', 'form', 'x', 'y', 'z']);
+      assert.match(prop.id, /^[0-9a-f-]{36}$/);
+    }
+    const late = await enter(existing);
+    const spectator = await late.next((_, state) => state);
+    assert.equal(spectator.packet.waiting, true);
+    assert.equal(spectator.packet.me, null);
+    assert.ok(!spectator.state.players.some(p => p.role === 'hider'));
+    assert.ok(!JSON.stringify(spectator.packet).includes(self.reportId));
+    await directory(3);
+
+    const closed = once(hunter.ws, 'close');
+    hunter.ws.terminate();
+    await closed;
+    await directory(2);
+    const back = await enter({ ...existing, resumeOnly: true, resumeToken: hunter.welcome.resumeToken });
+    assert.ok(back.welcome.resumed);
+    assert.equal(back.welcome.id, hunter.welcome.id);
+    const resumed = await back.next((_, state) => state);
+    assert.equal(resumed.packet.state.type, 'snapshot');
+    assert.equal(resumed.packet.waiting, false);
+    assert.ok(!resumed.state.players.some(p => p.role === 'hider'));
+    assert.ok(!JSON.stringify(resumed.packet).includes(self.reportId));
+  });

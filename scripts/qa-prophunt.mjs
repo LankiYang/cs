@@ -1,0 +1,94 @@
+// Two real browser contexts. Only fast-forward the local simulation between checks.
+import assert from 'node:assert/strict';
+import { launch } from '../server/infection/host.js';
+import { useMatchBuild } from './qa-match-page.mjs';
+
+const { chromium } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'],
+});
+const pages = [], errors = [];
+let host;
+const evidence = process.env.PROPHUNT_EVIDENCE;
+async function screenshot(page, name) {
+  if (evidence) await page.screenshot({ path: evidence + '/' + name + '.jpg', quality: 88 });
+}
+async function join(url, touch) {
+  const page = await browser.newPage({
+    viewport: touch ? { width: 844, height: 390 } : { width: 1152, height: 648 },
+    isMobile: touch, hasTouch: touch,
+  });
+  pages.push(page);
+  page.setDefaultTimeout(11000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
+    ? route.continue() : route.abort());
+  await useMatchBuild(page, new URL(url).origin);
+  await page.goto(url);
+  if (touch) await page.tap('#resume-button');
+  else await page.click('#resume-button');
+  await page.waitForSelector('#identity:not(:empty)');
+  console.log(await page.locator('#identity').innerText(), await page.locator('#phase').innerText());
+  return page;
+}
+function until(room, ready) {
+  const limit = room.frame + 4000;
+  while (!ready() && room.frame < limit) room.advance();
+  assert(ready(), 'Room did not advance to the expected stage');
+  room.publish();
+}
+try {
+  host = await launch({ mode: 'prophunt', port: 0 });
+  const pc = await join('http://127.0.0.1:' + host.port +
+    '/play.html?map=de_hidepyramid&matchMode=prophunt&autostart=1', false);
+  await pc.keyboard.down('ShiftLeft');
+  await pc.keyboard.press('KeyF', { delay: 120 });
+  await pc.waitForSelector('#identity:has-text("日轮石座")');
+  await pc.waitForTimeout(180);
+  assert.ok([...host.rooms.values()][0].match.actors.get('1').input.walk, 'transform released held walk');
+  await pc.keyboard.up('ShiftLeft');
+  const mobile = await join(pc.url(), true);
+  assert.equal(host.rooms.size, 1);
+  const [room] = host.rooms.values();
+  assert.equal(room.peers.size, 2);
+  await screenshot(pc, 'hide-desktop');
+  await screenshot(mobile, 'hunter-touch');
+  until(room, () => room.match.state.phase === 'active');
+  await mobile.waitForSelector('#phase:has-text("搜寻中")');
+  await screenshot(mobile, 'seek-touch');
+  until(room, () => room.match.state.winner);
+  await pc.waitForSelector('#phase:has-text("本局结束")');
+  until(room, () => room.round === 2);
+  await pc.waitForSelector('#identity:has-text("猎人")');
+  await mobile.waitForSelector('#identity:has-text("躲藏者")');
+  await mobile.tap('#touch-controls [data-action="inspect"]');
+  await mobile.waitForSelector('#identity:has-text("日轮石座")');
+  assert.equal(await mobile.isVisible('#touch-controls [data-action="fire"]'), false);
+  await screenshot(mobile, 'hide-touch');
+  await pc.keyboard.press('KeyB');
+  await pc.waitForSelector('#buy-menu');
+  until(room, () => room.match.state.phase === 'active');
+  await pc.waitForSelector('#buy-menu', { state: 'hidden' });
+  await pc.waitForSelector('#phase:has-text("搜寻中")');
+  await screenshot(pc, 'seek-desktop');
+  until(room, () => room.complete);
+  await mobile.waitForSelector('#phase:has-text("本局结束")');
+  assert.equal(room.wins.survivors + room.wins.infected, 2);
+  assert.deepEqual(errors, []);
+  console.log('Two rounds, keyboard and touch, both sides, shop closes, no page or HTTP errors', room.wins);
+} catch (error) {
+  console.log(errors.slice(0, 5));
+  for (const room of host?.rooms.values() ?? []) for (const { id } of room.peers.values()) {
+    const { form, formHintUntil, seq, move } = room.match.personal(id);
+    console.log({ id, form, formHintUntil, seq, position: move.slice(0, 3) });
+  }
+  for (const [i, page] of pages.entries()) {
+    console.log((await page.locator('body').innerText()).slice(0, 480));
+    await screenshot(page, 'error-' + i);
+  }
+  throw error;
+} finally {
+  await browser.close();
+  await host?.close();
+}

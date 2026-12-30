@@ -1,0 +1,19 @@
+.prophunt #hud[data-side="hider"] #weapon-name {
+  display: none;
+}
+.prophunt #hud #identity {
+  --role-accent: #99d8ff;
+  border-inline-start: 3px solid var(--role-accent);
+  color: var(--role-accent);
+  letter-spacing: 0.04em;
+}
+.prophunt #hud[data-side="hider"] #identity {
+  --role-accent: #ffe095;
+}
+.prophunt #hud #interact-text {
+  background: #101820d9;
+  border: 1px solid #ffe09542;
+  color: #fff3d6;
+  padding: 0.35em 0.75em;
+  white-space: nowrap;
+}

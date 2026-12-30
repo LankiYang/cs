@@ -63,6 +63,17 @@ export const modeDefinitions = [
     autoRoster: true,
     hint: '波间可买枪 · 不补人机队友',
   },
+  {
+    id: 'prophunt',
+    runtime: 'arena',
+    label: '躲猫猫',
+    summary: '4 对 4 · 伪装与搜寻',
+    autoRoster: true,
+    capacity: 8,
+    hideSeconds: 20,
+    searchSeconds: 90,
+    hint: '两局换边 · 空位自动补人机',
+  },
 ];
 
 export function createModeRegistry(definitions) {
@@ -171,4 +182,5 @@ export const infectionMaps = Object.freeze({
 export const arenaMaps = Object.freeze({
   de_pyramid: Object.freeze({ ...infectionMaps.de_pyramid, modes: Object.freeze(['infection']) }),
   de_pvepyramid: Object.freeze({ ...pyramid, id: 'de_pvepyramid', modes: Object.freeze(['pve']) }),
+  de_hidepyramid: Object.freeze({ ...pyramid, id: 'de_hidepyramid', modes: Object.freeze(['prophunt']) }),
 });

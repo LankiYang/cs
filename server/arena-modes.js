@@ -3,6 +3,7 @@ import { normalizeWinTarget } from '../shared/match-rules.js';
 import { InfectionMatch } from './infection/match.js';
 import { resolveRoster } from './infection-round.js';
 import { PveMatch, defenderCatalog } from './pve/match.js';
+import { PropHuntMatch, huntRoles } from './prophunt/match.js';
 
 // The host chooses the implementation once, before accepting connections.
 // Seat IDs remain stable even when a match spawns or removes additional actors.
@@ -24,6 +25,20 @@ const modes = new Map([
       }
     },
     directory: (match, humans, rounds) => ({ bots: match.actors.size - humans, winTarget: rounds }),
+  }],
+  ['prophunt', {
+    Match: PropHuntMatch,
+    roleCatalog: () => huntRoles,
+    mapKey: 'pyramid',
+    rounds: () => 2,
+    seats: match => [...match.actors.keys()],
+    canJoin: (match, lastRound) => !lastRound || match.state.phase === 'warmup',
+    waitsForRound: match => match.state.phase !== 'warmup',
+    release: (match, id) => match.release(id),
+    directory: (match, humans) => ({ bots: match.actors.size - humans }),
+    // Count wins for the original squads, even when their jobs reverse.
+    winningSide: (winner, round) => round === 1 || winner === 'draw' ? winner
+      : winner === 'survivors' ? 'infected' : 'survivors',
   }],
   ['pve', {
     Match: PveMatch,

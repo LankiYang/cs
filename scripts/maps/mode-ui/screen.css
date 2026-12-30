@@ -1998,3 +1998,42 @@ html.arena-theme {
   body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-footer { margin-top: 4px; padding-top: 4px; }
   body.toy-host.toy-landscape #customModal.auto-roster .cs-btn-gold { min-height: 28px; font-size: 12px; }
 }
+
+/* Keep the last mode accessible when all five rulesets are enabled locally. */
+.command-mode-pills.many-modes { min-width: 0; }
+.cs-choice-row.many-modes { gap: 5px; }
+.cs-choice-row.many-modes .cs-choice { padding-inline: 3px; align-content: start; }
+.cs-choice-row.many-modes .cs-choice small { text-wrap: balance; }
+#quickOfflineBtn[hidden] + #openCustomModal,
+#quickOfflineMobile[hidden] + #openCustomFromBar { grid-column: 1 / -1; }
+.hunt-brief {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--portal-muted);
+}
+.hunt-brief strong { color: var(--portal-gold); font-size: 14px; }
+.hunt-brief p { margin: 0; }
+.hunt-brief b { color: var(--portal-ink); margin-right: .5em; }
+@media (max-width: 1080px) {
+  .cs-choice-row.many-modes .cs-choice strong { font-size: 11px; white-space: nowrap; }
+  .cs-choice-row.many-modes .cs-choice small { display: none; }
+  .hunt-brief { gap: 3px; font-size: 11.5px; }
+  .hunt-brief strong { font-size: 12px; }
+}
+@media (max-width: 600px) and (min-height: 501px) {
+  .command-mode-pills.many-modes {
+    grid-template-columns: repeat(var(--mode-count), minmax(0, 1fr));
+    gap: 3px;
+    padding-inline: 0;
+  }
+  .command-mode-pills.many-modes .cmd-pill { font-size: 11px; padding-inline: 1px; }
+}
+@media (max-width: 360px) {
+  .command-mode-pills.many-modes .cmd-pill,
+  .cs-choice-row.many-modes .cs-choice strong { font-size: 10px; }
+}
+@media (max-height: 500px) {
+  #customModal .cs-map-grid.single-map .cs-map-card[data-map="de_hidepyramid"] { max-height: 31dvh; }
+}

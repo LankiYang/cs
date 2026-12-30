@@ -8,7 +8,7 @@ export function localViewer(state, id, waiting, center) {
   const player = state.players.find(p => p.id === id);
   if (player || !waiting) return player;
   return {
-    id, status: 'out', role: 'scout', life: 0, hp: 0, maxHp: 100,
+    id, status: 'out', role: state.hunt ? 'hunter' : 'scout', life: 0, hp: 0, maxHp: 100,
     x: center[0], y: 0, z: center[1], height: 1.8, yaw: 0, pitch: 0,
   };
 }
@@ -67,7 +67,8 @@ export function infectionFrame({ mode = 'infection', state, me, kit, waiting, ro
       tick: state.tick,
       time: now * 1000,
       round: { phase: state.phase, number: state.round },
-      ...(mode === 'pve' ? defenseSnapshot(state, scores) : { scores }),
+      ...(mode === 'pve' ? defenseSnapshot(state, scores) : mode === 'prophunt'
+        ? { scores: { CT: state.hunt.hunters, T: state.hunt.hiders } } : { scores }),
     },
   };
 }
@@ -82,7 +83,7 @@ export function infectionSkill(skill, phase, playable) {
   return null;
 }
 
-export function infectionTouchActions({ kit, weapon, alive, canCycle, warm, action, near }) {
+export function infectionTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }) {
   const slot = { hidden: !kit };
   return {
     buy: { hidden: !alive, disabled: !warm },
@@ -96,6 +97,9 @@ export function infectionTouchActions({ kit, weapon, alive, canCycle, warm, acti
     knife: slot,
     bomb: { hidden: true },
     fire: alive && !kit ? { label: '轻击' } : undefined,
+    ...(disguised && alive && {
+      buy: { hidden: true }, fire: { hidden: true }, altFire: { hidden: true }, reload: { hidden: true },
+    }),
   };
 }
 

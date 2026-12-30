@@ -529,7 +529,7 @@ export function controls({
   }
   let lastState,
     observing = false;
-  function update({ kit, alive, canCycle, warm, winner, action, near }) {
+  function update({ kit, alive, canCycle, warm, winner, action, near, disguised }) {
     observing = !alive;
     hasKit = !!kit;
     skill = action;
@@ -545,6 +545,7 @@ export function controls({
       warm,
       winner,
       action?.label,
+      disguised,
       !!kit,
       !!near,
       kit?.grenades,
@@ -564,7 +565,7 @@ export function controls({
       spectator: !alive,
       canCycle,
       actions: {
-        ...infectionTouchActions({ kit, weapon, alive, canCycle, warm, action, near }),
+        ...infectionTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }),
         chatTeam: { hidden: !radioEnabled },
       },
     });

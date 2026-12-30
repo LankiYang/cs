@@ -22,8 +22,10 @@ export class EntityViews {
     if (form || visibleTo) {
       this.#entries.set(actor.id, { actor, form, visibleTo, alias: form ? randomUUID() : null });
     } else this.#entries.delete(actor.id);
-    // Even a change and reversal between network ticks invalidates prior access.
-    this.#revision++;
+    // A different shape with the same unconditional object-only audience changes
+    // the alias and hit history, not who can hear a shot. All access changes,
+    // even a reversal between publishes, must still invalidate the old scope.
+    if (!(previous?.form && form && !previous.visibleTo && !visibleTo)) this.#revision++;
     return true;
   }
 

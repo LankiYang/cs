@@ -61,6 +61,7 @@ async function configureMatch(){
  if(matchRuntime(mode,parsedMatchRoute?.mapId,isOfflineMode)==='arena'){
   document.body.classList.add('infection','portal-room');
   if(mode==='pve')document.body.classList.add('pve');
+  if(mode==='prophunt')document.body.classList.add('prophunt');
   document.getElementById('menu').hidden=true;
   const pulse=document.createElement('div');
   pulse.id='pulse';

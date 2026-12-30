@@ -13,6 +13,7 @@ const pyramidAssets = {
 const bindings = [
   { flag: 'PERF_INFECTION', map: pyramidMap },
   { flag: 'PERF_PVE', map: { ...arenaMaps.de_pvepyramid, primaryWeapons: arenaPrimaries } },
+  { flag: 'PERF_PROPHUNT', map: { ...arenaMaps.de_hidepyramid, primaryWeapons: arenaPrimaries } },
 ].map(({ flag, map }) => ({
   ...pyramidAssets,
   flag,

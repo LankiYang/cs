@@ -10,9 +10,10 @@
 
 ## 竞技场玩法的共享模拟
 
-生化和 PvE 由 [arenaMode](../../server/arena-modes.js) 选择比赛类，分别直接继承 [ArenaMatch](../../server/engine/arena-match.js)。团队与爆破继续使用标准对局。新增竞技场玩法可参考[守点](../../server/pve/match.js)与[生化](../../server/infection/match.js)。
+生化、PvE 和躲猫猫由 [arenaMode](../../server/arena-modes.js) 选择比赛类，分别直接继承 [ArenaMatch](../../server/engine/arena-match.js)。团队与爆破继续使用标准对局。新增竞技场玩法可参考[守点](../../server/pve/match.js)、[生化](../../server/infection/match.js)和[躲猫猫](../../server/prophunt/match.js)。
 
-- 各玩法构造初始玩家与时钟，传入角色表、初始金额和补给计时起点。两种玩法首次补给均在第 45 秒。守点初始准备 12 秒，波间 7 秒，补给时钟不随波次重置。
+- 各玩法构造初始玩家与时钟，传入角色表、初始金额和补给计时起点。生化和守点首次补给均在第 45 秒。守点初始准备 12 秒，波间 7 秒，补给时钟不随波次重置。躲猫猫关闭补给。
+- [躲猫猫](PROPHUNT-PLAYTEST.md)复用同一房间入口，以匿名物体替代其他躲藏者。普通角色和匿名物体分开发送，人数直接取 `hunt`。需要换边时，模式的 `winningSide` 将本局胜方映射到原队伍后再累加比分。未实现这个映射的模式仍按本局胜方累计。
 - 玩法的 `step` 推进阶段与刷怪，在有效步中调用一次 `simulate(now)`。公共循环复用输入、物理、角色分离、武器、投掷物和快照。客户端和服务端共用[移动规则](../../shared/arena-physics.js)、[近战与补给数值](../../shared/arena.js)和[可选武器清单](../../shared/arena-weapons.js)。
 - [战斗判定](../../server/engine/arena-combat.js)处理射线、回溯、近战、手雷和拾取。[角色效果](../../server/engine/actor-effects.js)处理生命值、保护到期、技能冷却、击退和减速。计时使用对局秒数，到期时立即失效。治疗不能复活，换命会清除护盾、按本次出生设置保护时间，同时保留已消耗的技能冷却。能否施放、伤害倍率和死亡后果由玩法判断。
 - 房间启动时通过 `roleCatalog` 选定本模式的角色，以同一份清单创建比赛、登记模型和下发配置。生化校验完整角色阵容。守点默认只使用 `scout` 和 `carrier`，调整[波次配置](PVE-PLAYTEST.md#配置波次)后按计划选择需要的角色模型。

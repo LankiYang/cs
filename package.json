@@ -30,6 +30,7 @@
     "cdn:test": "node --test tests/cdn-*.test.mjs",
     "start:perf": "node server/performance-maps.js",
     "play:pve": "node local/start.mjs --pve",
+    "play:prophunt": "node local/start.mjs --prophunt",
     "play:infection": "PERF_INFECTION=1 node server/performance-maps.js",
     "moderation": "node ops/moderation/server.js",
     "moderation:key": "node ops/moderation/server.js --key"

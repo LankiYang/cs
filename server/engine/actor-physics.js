@@ -34,6 +34,7 @@ export function changeBodyForm(actor, formId, retiring = false) {
 }
 
 function moveAside(actor, shape, dx, dz, props, boxes, partner) {
+  if (actor.anchored) return false;
   const { body } = actor;
   const x = body.x + dx, z = body.z + dz;
   const next = { x, y: body.y, z };

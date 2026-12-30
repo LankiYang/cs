@@ -1191,10 +1191,12 @@ function imageURL(file) {
 /* 6. Dual-Layer Crossfade Living Map Stage */
 function setStageMapVisual(map) {
   if (!map) return;
-  if ($('stageMapZh')) $('stageMapZh').textContent = map.nameZh;
+  const hunt = map.modes?.[0] === 'prophunt';
+  if ($('stageMapZh')) $('stageMapZh').textContent = hunt ? map.nameZh + ' · ' + modeLabels.prophunt : map.nameZh;
   if ($('stageMapEn')) $('stageMapEn').textContent = map.name;
   if ($('stageMapSize')) {
-    $('stageMapSize').textContent = map.modes && rules[map.modes[0]] ? rules[map.modes[0]].info.label+' · '+modeLabels[map.modes[0]] : Number.isFinite(map.gzipBytes)
+    $('stageMapSize').textContent = hunt ? '4 对 4 · 两局换边'
+      : map.modes && rules[map.modes[0]] ? rules[map.modes[0]].info.label+' · '+modeLabels[map.modes[0]] : Number.isFinite(map.gzipBytes)
       ? `极速加载 · ${(map.gzipBytes / 1e6).toFixed(1)} MB`
       : '5v5 经典地图';
   }
@@ -1299,6 +1301,7 @@ function renderQuickJoinUI(rec) {
     title.textContent = `快速开战 · ${mapLabel}`;
     hint.textContent = rules[modeKey].options.length
       ? `${nodeTag}秒开「${modeLabel} · ${opt.label}」新战局 · ${opt.sub}`
+      : modeKey === 'prophunt' ? `${nodeTag}躲猫猫 · ${rules[modeKey].hideSeconds} 秒躲藏 · ${rules[modeKey].searchSeconds} 秒搜寻`
       : `${nodeTag}${rules[modeKey].summary}`;
   }
 }
@@ -1390,8 +1393,21 @@ function syncCustomUI() {
   document.querySelector('[data-custom-match-type="offline"]').closest('.cs-field').hidden = !rule.offline;
   $('customWinTargetField').hidden = !rule.options.length;
   for (const field of [ $('customBotMinus').closest('.cs-field'), document.querySelector('[data-custom-team]').closest('.cs-field')]) field.hidden = automatic;
-  $('primaryField').hidden = !map?.primaryWeapons;
+  const hunt = customMode === 'prophunt';
+  if ($('huntBrief')) {
+    $('huntBrief').hidden = !hunt;
+    if (hunt) {
+      $('huntHideTime').textContent = rule.hideSeconds;
+      $('huntSearchTime').textContent = rule.searchSeconds;
+    }
+  }
+  $('primaryField').hidden = !map?.primaryWeapons?.length;
   if (map?.primaryWeapons?.length) {
+    const label = hunt ? '猎人主武器' : '初始主武器';
+    $('primaryField').querySelector('.cs-field-label').textContent = label;
+    $('primaryChoices').setAttribute('aria-label', '选择' + label);
+    $('primaryField').querySelector('.cs-field-note').textContent =
+      customMode === 'infection' ? '随机感染 · 空位由人机补齐' : rule.hint || '';
     if (!map.primaryWeapons.includes(primary)) primary=map.primaryWeapons[0];
     $('primaryChoices').replaceChildren(...map.primaryWeapons.map(id => {
       const button = document.createElement('button');
@@ -1520,8 +1536,12 @@ function buildMapUI() {
     live.hidden = true;
     const name = document.createElement('strong');
     const sharedTitle = map.modes?.length === 1 && maps.some(other => other !== map && other.nameZh === map.nameZh);
-    name.textContent = sharedTitle ? modeLabels[map.modes[0]] : map.nameZh;
-    if (sharedTitle) btn.title = map.nameZh + ' · ' + name.textContent;
+    const showMode = sharedTitle || map.modes?.[0] === 'prophunt';
+    name.textContent = showMode ? modeLabels[map.modes[0]] : map.nameZh;
+    if (showMode) {
+      btn.title = map.nameZh + ' · ' + name.textContent;
+      btn.setAttribute('aria-label', btn.title);
+    }
     btn.append(img, live, name);
     btn.addEventListener('click', () => {
       selectMap(map);
@@ -1563,7 +1583,10 @@ function buildMapUI() {
 /* 9. Event Bindings */
 function syncQuickModePills() {
   document.querySelectorAll('[data-quick-mode]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.quickMode === quickMode);
+    const active = btn.dataset.quickMode === quickMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+    if (active) btn.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   });
 }
 function renderModes(available) {
@@ -1602,6 +1625,7 @@ function renderModes(available) {
   custom.replaceChildren(...available.map(id=>option(id,false)));
   for(const row of [quick,custom]){
     row.classList.toggle('has-extra-mode',available.length>2);
+    row.classList.toggle('many-modes',available.length>=5);
     row.style.setProperty('--mode-count', String(row.childElementCount));
   }
   syncQuickModePills();
@@ -1771,7 +1795,12 @@ async function load() {
     }
     const available = matchModes.available(maps);
     if (!available.length) throw Error('No playable modes');
-    if (available.includes(query.get('mode'))) quickMode = query.get('mode');
+    const requestedMap = maps.find(map => map.id === query.get('map') && map.modes?.length === 1);
+    const requestedMode = query.get('mode') || requestedMap?.modes[0];
+    if (available.includes(requestedMode)) {
+      quickMode = requestedMode;
+      if (requestedMap && supportsMode(requestedMap, quickMode)) mapPreferences.set(quickMode, requestedMap);
+    }
     if (quickMode!=='any' && !available.includes(quickMode)) quickMode = 'any';
     if (!available.includes(customMode)) customMode = available[0];
     if (!rules[customMode].offline) customMatchType = 'online';

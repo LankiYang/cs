@@ -214,6 +214,11 @@
         <section class="cs-modal-col" data-accent="blue">
           <h3>选择地图</h3>
           <div class="cs-map-grid" id="customMapGrid" role="group" aria-label="可用对战地图"></div>
+          <div class="hunt-brief" id="huntBrief" hidden>
+            <strong>4 对 4 · 两局换边</strong>
+            <p><b>躲藏者</b><span id="huntHideTime"></span> 秒藏好，可变成釉陶罐、日轮石座或莲纹宝匣。</p>
+            <p><b>猎人</b><span id="huntSearchTime"></span> 秒内淘汰全部躲藏者，超时则躲藏方胜。</p>
+          </div>
         </section>
 
         <!-- Right Column: T Gold Accent — Match Settings (Zero Dropdowns, Zero UGC) -->
@@ -243,7 +248,7 @@
           <div class="cs-field" id="primaryField" hidden>
             <div class="cs-field-head">
               <span class="cs-field-label">初始主武器</span>
-              <small class="cs-field-note">随机感染 · 空位由人机补齐</small>
+              <small class="cs-field-note"></small>
             </div>
             <div class="cs-team-row" id="primaryChoices" role="group" aria-label="初始主武器"></div>
           </div>

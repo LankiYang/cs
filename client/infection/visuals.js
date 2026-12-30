@@ -691,7 +691,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
           obj.removeFromParent();
           effects.delete(key);
         }
-      if (me.status !== 'alive') return false;
+      if (me.status !== 'alive' || me.form) return false;
       const throwRemaining = (me.throwUntil || 0) - state.time;
       if (throwRemaining > 0 && !guns.ready.has('hegrenade')) guns.preload('hegrenade');
       // The stock throw lowers the arm out of frame at ~0.31 s. Begin
