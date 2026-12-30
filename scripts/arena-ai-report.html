@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日轮石室 · AI 路线对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--old:#ffb070;--new:#5ee2c1;--quiet:#a2b4bd;--line:#31434c}
+body{margin:0 auto;padding:28px 22px 60px;background:#0c1318;color:#f1f6fa;font:14px/1.6 system-ui,sans-serif;max-width:1120px;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3.2vw,34px);letter-spacing:.03em}
+h2{font-size:18px}small,footer,p{color:var(--quiet)}small{font-size:12px;letter-spacing:.04em}
+header,.line,nav,.ctrl,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line{justify-content:space-between}header{margin-bottom:22px}
+.tag{font:600 12px ui-monospace,monospace;letter-spacing:.16em;color:var(--new)}
+section{overflow:hidden;background:#121e26;border:1px solid var(--line);border-radius:13px}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.summary section{padding:14px 20px}
+.summary strong{display:block;margin-top:3px;font-size:24px;letter-spacing:.02em}
+.old{color:var(--old)}.new{color:var(--new)}.arrow{color:#718995;margin:0 .55em;font-weight:400}
+nav{justify-content:space-between;padding:15px 20px;gap:10px;border-bottom:1px solid var(--line)}
+button,select{font:inherit;cursor:pointer;border:1px solid var(--line);background:#1b2b34;color:inherit;border-radius:6px;padding:7px 13px}
+button:hover,select:hover{border-color:var(--new)}button[aria-pressed=true],#play{background:var(--new);color:#092f28;border-color:var(--new);font-weight:600}
+#lanes{display:flex;gap:6px}#lanes button{min-width:61px}
+.legend{padding:15px 20px 0;gap:20px;justify-content:space-between}
+.legend b{overflow-wrap:anywhere}
+#plot{width:100%;display:block;min-height:170px;background-image:radial-gradient(ellipse at center,#1b303a88,transparent 76%)}
+.ctrl{border-top:1px solid var(--line);padding:12px 20px;background:#15242c}
+input{flex:1;min-width:40px;accent-color:var(--new)}
+#play{min-width:80px}output{font:14px ui-monospace,monospace;color:#cfdae1}
+#detail{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}
+#detail div{padding:14px 20px}#detail div+div{border-left:1px solid var(--line)}
+#detail b{font-size:17px}#detail p{margin-top:4px}
+article{margin-top:28px}.line{margin-bottom:10px}
+table{border-collapse:collapse;width:100%;text-align:right}th,td{padding:9px 16px;border-bottom:1px solid #263842}
+th{background:#192933;color:var(--quiet);font-weight:500}
+th:first-child,td:first-child{text-align:left}tr:last-child td{border:0}
+tr.selected{background:#20353e}td button{border:none;padding:1px 0;background:none}td button:hover{text-decoration:underline}
+footer{margin-top:16px;line-height:1.9;font-size:13px}
+@media(max-width:660px){
+ body{padding:18px 10px 32px;font-size:13px}header{gap:6px;margin-bottom:14px}
+ .summary{gap:5px}.summary section{padding:9px 6px;text-align:center}.summary strong{font-size:15px}.arrow{margin:0 .15em}
+ .legend,nav,.ctrl,#detail div{padding:10px;gap:6px}.legend{padding-bottom:0}
+ .legend b{font-size:12px}#lanes button{min-width:44px}
+ button,select{padding:6px 7px}#play{min-width:50px}output{font-size:12px}#detail b{font-size:14px}
+ td,th{padding:7px 4px;font-size:12px}#plot{min-height:122px}
+}
+</style>
+<header>
+ <div><div class="tag">FPS &nbsp; / &nbsp; PVE &nbsp; + &nbsp; PYRAMID</div><h1>日轮石室 · AI 路线对照</h1></div>
+ <p id="conditions"></p>
+</header>
+<div class="summary"></div>
+<section>
+ <nav><div id="lanes"></div><select id="scene" aria-label="选择场景"></select></nav>
+ <div class="legend"><b class="old" id="baseline"></b><b class="new" id="candidate"></b><small id="layout"></small></div>
+ <svg id="plot" viewBox="0 0 1000 270" aria-label="两版 AI 同步轨迹，起点在左，据点在右"></svg>
+ <div class="ctrl">
+  <button id="play">回放</button><input type="range" min="0" step="1" aria-label="模拟帧">
+  <output></output><select id="speed" aria-label="播放速度">
+   <option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+  </select>
+ </div>
+ <div id="detail"></div>
+</section>
+<article>
+ <div class="line"><h2>各路线首次有效命中</h2><small>选择一行切换回放 · 单位为秒</small></div>
+ <section><table>
+  <thead><tr><th>路线与场景</th><th class="old">基线</th><th class="new">本轮</th><th>耗时变化</th></tr></thead>
+  <tbody></tbody>
+ </table></section>
+</article>
+<footer>
+ 轨迹使用服务端每帧位置，沿起点到据点的方向旋转投影。网格间距 1 米，方块表示木箱，虚线圆表示 2 米攻击范围。未绘制静态地形。<br>
+ 每条路线记录到首次未被木箱挡住的据点扣血或测试截止。先结束的一方停在最后一个记录点。低位移指任意连续 1 秒水平净位移小于 0.2 米。<br>
+ 数据来自三路、六种布置、单个首波敌人，统计只覆盖本页的 18 组场景。隔箱命中按整条记录累计。
+</footer>
+<script>
+const runs = /*RUNS*/null;
+const { tickRate: hz, seed, maxTicks, objective, order } = runs[0];
+const $ = s => document.querySelector(s);
+const lanes = ['北路','西路','东路'];
+const scenes = {open:'空路',single:'单箱',row:'三箱并排',late:'1 秒后加箱',break:'2 秒后破坏',near:'据点前掩体'};
+const colors = ['#ffb070','#5ee2c1'];
+const slider = $('input'), plot = $('#plot'), play = $('#play');
+const sec = frame => (frame / hz).toFixed(2);
+const hit = r => r.hit == null ? '超时' : sec(r.hit);
+$('#conditions').textContent = hz+' Hz　/　'+maxTicks/hz+' 秒上限　/　种子 '+seed+'　/　顺序 '+order;
+$('#baseline').textContent = '┅  基线 · '+runs[0].name;
+$('#candidate').textContent = '━  本轮 · '+runs[1].name;
+for (const [label, score] of [
+  ['有效命中路线', rs => rs.filter(r=>r.hit!=null).length+'/'+rs.length],
+  ['低位移路线', rs => rs.filter(r=>r.stalled).length],
+  ['隔箱命中次数', rs => rs.reduce((n,r)=>n+r.blockedHits,0)]
+]) {
+  $('.summary').innerHTML += '<section><p>'+label+'</p><strong><span class="old">'+score(runs[0].routes)+
+    '</span><span class="arrow">→</span><span class="new">'+score(runs[1].routes)+'</span></strong></section>';
+}
+let lane=0, kind='row', pair, maxFrame, project, scale, timer=0, clock;
+lanes.forEach((text,i)=>{
+  const b=document.createElement('button');
+  b.textContent=text; b.onclick=()=>select(i,kind); $('#lanes').append(b);
+});
+for(const [k,label] of Object.entries(scenes)) $('#scene').add(new Option(label,k));
+$('#scene').onchange=e=>select(lane,e.target.value);
+runs[0].routes.forEach((a,i)=>{
+  const b=runs[1].routes[i], diff=b.hit-a.hit;
+  const delta=a.hit==null ? (b.hit==null?'均超时':'恢复命中') :
+    b.hit==null ? '本轮超时' : !diff?'持平':(diff>0?'+':'')+sec(diff);
+  const row=$('tbody').insertRow(), button=document.createElement('button');
+  button.textContent=lanes[a.lane]+' · '+scenes[a.kind];
+  button.onclick=()=>{select(a.lane,a.kind); $('#lanes').scrollIntoView({block:'start'});};
+  row.insertCell().append(button);
+  for (const v of [hit(a),hit(b),delta]) row.insertCell().textContent=v;
+  row.lastChild.className=a.hit===b.hit?'':(b.hit==null||a.hit!=null&&diff>0?'old':'new');
+});
+function select(l,k) {
+  pause(); lane=l;kind=k;
+  const i=runs[0].routes.findIndex(r=>r.kind===k&&r.lane===l);
+  pair=runs.map(run=>run.routes[i]);
+  $('#scene').value=k;
+  [...$('#lanes').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===l));
+  [...$('tbody').rows].forEach((row,j)=>row.classList.toggle('selected',j===i));
+  maxFrame=Math.max(...pair.map(r=>r.track.length-1));
+  slider.max=maxFrame;
+  const start=pair[0].track[0], dx=objective[0]-start[0], dz=objective[2]-start[2];
+  const length=Math.hypot(dx,dz), u=dx/length,v=dz/length;
+  scale=Math.min(46,910/(length+3.2));
+  project=([x,,z])=>[500+((x-start[0])*u+(z-start[2])*v-(length+1.5)/2)*scale,
+                     135+((z-start[2])*u-(x-start[0])*v)*scale];
+  $('#detail').innerHTML=pair.map((r,j)=>'<div><b class="'+(j?'new':'old')+'">'+(j?'本轮':'基线')+'　'+
+    (r.hit==null?'超时未命中':hit(r)+' 秒命中')+'</b><p>隔箱命中 '+r.blockedHits+' 次　·　'+
+    (r.stalled?'出现低位移':'未出现低位移')+'</p></div>').join('');
+  draw(maxFrame);
+}
+function draw(f) {
+  slider.value=f;
+  $('output').textContent=sec(f)+' / '+sec(maxFrame)+' s';
+  const r=pair[0], boxes=f>=r.addAt&&(r.removeAt==null||f<r.removeAt)?r.boxes:[];
+  $('#layout').textContent=boxes.length+' 个木箱　/　第 '+f+' 帧';
+  const [x,y]=project(objective);
+  let s='<defs><pattern id="grid" width="'+scale+'" height="'+scale+'" patternUnits="userSpaceOnUse">'+
+    '<path d="M 0 '+scale+' V 0 H '+scale+'" fill="none" stroke="#334b55" stroke-width="1"/></pattern></defs>'+
+    '<rect x="0" y="12" width="1000" height="246" fill="url(#grid)"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r="'+scale*2+'" stroke="#b0c6d6" stroke-dasharray="5 6" fill="#58728724"/>'+
+    '<circle cx="'+x+'" cy="'+y+'" r="8" stroke="white" stroke-width="2" fill="#7897a5"/>'+
+    '<text text-anchor="middle" x="'+x+'" y="'+(y-25)+'" fill="#dce7ec" font-size="19">据点</text>';
+  for(const [bx,,bz] of boxes){
+    const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>project([bx+i*.32,0,bz+j*.32]).join(','));
+    s+='<polygon points="'+points.join(' ')+'" stroke="#e9d9b5" stroke-width="1.4" fill="#836d54"/>';
+  }
+  pair.forEach((r,j)=>{
+    const coords=r.track.slice(0,f+1).map(project), [x,y]=coords.at(-1);
+    s+='<polyline points="'+coords.map(p=>p.join(',')).join(' ')+'" fill="none" stroke="'+colors[j]+
+      '" stroke-width="'+(j?4:8)+'" stroke-linejoin="round" stroke-dasharray="'+(j?'none':'10 6')+'"/>'+
+      '<circle cx="'+x+'" cy="'+y+'" r="'+(j?7:12)+'" stroke="#112028" stroke-width="2" fill="'+colors[j]+'"/>';
+  });
+  plot.innerHTML=s;
+}
+function pause() {
+  cancelAnimationFrame(timer); timer=0;
+  play.textContent=+slider.value===maxFrame?'回放':'播放';
+}
+function animate(now) {
+  const f=Math.min(maxFrame,Math.floor(+slider.value+(now-clock)*hz*$('#speed').value/1000));
+  if(f>+slider.value) {
+    clock+=(f-slider.value)*1000/hz/$('#speed').value;
+    draw(f);
+  }
+  if(f===maxFrame) pause(); else timer=requestAnimationFrame(animate);
+}
+play.onclick=()=>{
+  if(timer) return pause();
+  if(+slider.value===maxFrame) draw(0);
+  clock=performance.now(); play.textContent='暂停'; timer=requestAnimationFrame(animate);
+};
+slider.oninput=()=>{pause();draw(+slider.value);};
+select(lane,kind);
+</script>
+</html>

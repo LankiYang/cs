@@ -1,4 +1,4 @@
-import { isHullClear, raycastWorldSurfaces, STEP_HEIGHT, GRAVITY, JUMP_SPEED } from '../../shared/physics.js';
+import { floorHeight, isHullClear, raycastWorldSurfaces, STEP_HEIGHT, GRAVITY, JUMP_SPEED } from '../../shared/physics.js';
 import { MinHeap } from '../../shared/min-heap.js';
 import { distance } from './combat.js';
 import { clearLine } from './maps.js';
@@ -66,7 +66,7 @@ export function navigation(map) {
       }
     }
   }
-  function nearest(p) {
+  function nearest(p, reachable) {
     let best,
       d = 2.2;
     const x = Math.round(p.x / step),
@@ -75,7 +75,7 @@ export function navigation(map) {
       for (let j = z - 2; j <= z + 2; j++) {
         for (const n of columns.get(key(i, j)) || []) {
           const score = distance(p, n) + Math.abs(n.y - p.y) * 0.35;
-          if (score >= d) continue;
+          if (score >= d || (reachable && !reachable(p, n))) continue;
           const y = Math.max(p.y, n.y) + 0.72;
           if (!clearLine(at(n, y), at(p, y))) continue;
           d = score;
@@ -103,24 +103,36 @@ export function navigation(map) {
     if (both) connect(b, a, [...route].reverse(), cost);
   }
   // One reverse shortest-path tree per firing position, reused across rounds/rooms.
-  function field(end) {
+  function field(end, blocked) {
     const cost = new Float64Array(nodes.length).fill(Infinity),
       next = new Array(nodes.length);
     const heap = new MinHeap();
     cost[end.index] = 0;
     heap.push({ node: end, cost: 0 });
-    while (heap.size) {
-      const { node, cost: d } = heap.pop();
-      if (d > cost[node.index]) continue;
-      for (const e of node.incoming) {
-        const k = e.a.index;
-        if (d + e.cost >= cost[k]) continue;
-        cost[k] = d + e.cost;
-        next[k] = e;
-        heap.push({ node: e.a, cost: cost[k] });
+    // For moving goals, expand only as far as the actors requesting a route.
+    // Once popped, a node's distance cannot improve.
+    const settled = blocked && new Uint8Array(nodes.length);
+    function expand(start) {
+      if (start && settled[start.index]) return;
+      while (heap.size) {
+        const { node, cost: d } = heap.pop();
+        if (d > cost[node.index]) continue;
+        if (settled) settled[node.index] = 1;
+        for (const e of node.incoming) {
+          const k = e.a.index;
+          if (d + e.cost >= cost[k] || blocked?.(e)) continue;
+          cost[k] = d + e.cost;
+          next[k] = e;
+          heap.push({ node: e.a, cost: cost[k] });
+        }
+        if (node === start) break;
       }
     }
-    return { next, cost };
+    if (!blocked) {
+      expand();
+      return { next, cost };
+    }
+    return { next, cost, expand };
   }
   const posts = raw.posts.map((p) => ({
     id: p.id,
@@ -177,13 +189,7 @@ export function navigation(map) {
     if (tree && Number.isFinite(tree.cost[start.index])) {
       for (let e = tree.next[start.index]; e; e = tree.next[e.b.index]) edges.push(e);
     } else edges = chase(start, end);
-    const points = [];
-    for (const e of edges) {
-      if (e.points) points.push(...e.points);
-      else points.push({ x: e.b.x, y: e.b.y, z: e.b.z, jump: e.b.y - e.a.y > STEP_HEIGHT });
-    }
-    points.push(to);
-    return points;
+    return waypoints(edges, to);
   }
   // Reuse the walkable columns as a compact, height-shaded minimap.
   const rows = [];
@@ -200,7 +206,106 @@ export function navigation(map) {
   function acrossGap(from, to) {
     return landings.some((pad) => Math.abs(to.y - pad.y) < 0.4 && flat(to, pad) < 2.3 && flat(from, pad) > 2.3);
   }
-  return { path, nearest, dist, posts, radar, acrossGap };
+  return { path, nearest, dist, posts, radar, acrossGap, field };
+}
+
+function waypoints(edges, to, connectors = false) {
+  const points = [];
+  for (const e of edges) {
+    if (e.points) points.push(...e.points);
+    if (!e.points || connectors) {
+      points.push({ x: e.b.x, y: e.b.y, z: e.b.z, jump: !e.points && e.b.y - e.a.y > STEP_HEIGHT });
+    }
+  }
+  points.push(to);
+  return points;
+}
+
+// Never put prop state on the shared graph. A layout change invalidates both
+// successful and unreachable routes. Static distances remain ranking estimates.
+export function roomNavigation(nav, world) {
+  if (!nav) return nav;
+  let layout;
+  const trees = new Map();
+  function blocked(edge) {
+    let from = edge.a;
+    if (edge.points) {
+      for (const point of edge.points) {
+        if (world.blocked(from, point, 0.08)) return true;
+        from = point;
+      }
+    }
+    return world.blocked(from, edge.b, 0.08);
+  }
+  // Allow actors already touching cover to step out of the steering margin.
+  function reachable(p, n) {
+    return !world.blocked(p, n) && !world.blocked(n, n, 0.08);
+  }
+  function nearest(p) {
+    return world.items.length ? nav.nearest(p, reachable) : nav.nearest(p);
+  }
+  // Only remove waypoints on level ground. Never skip authored jumps,
+  // stairs or ladder passages. Check both the floor and body clearance.
+  function shortcut(from, points) {
+    const result = [];
+    for (let i = 0; i < points.length; i++) {
+      let end = i;
+      while (end < Math.min(points.length, i + 16) && !points[end].kind && !points[end].jump &&
+             Math.abs(points[end].y - from.y) < 0.06) end++;
+      for (let j = end - 1; j > i; j--) {
+        const to = points[j];
+        if (world.blocked(from, to, 0.1)) continue;
+        const n = Math.ceil(flat(from, to) / 0.36);
+        let clear = true;
+        for (let k = 1; k < n; k++) {
+          const x = from.x + (to.x - from.x) * k / n, z = from.z + (to.z - from.z) * k / n;
+          if (!isHullClear({ x, y: from.y + 0.02, z }) || floorHeight(x, z, from.y + 0.1, 0.2) === null) {
+            clear = false;
+            break;
+          }
+        }
+        if (clear) { i = j; break; }
+      }
+      from = points[i];
+      result.push(from);
+    }
+    return result;
+  }
+  function path(from, to) {
+    if (layout !== world.items) {
+      trees.clear();
+      layout = world.items;
+    }
+    if (!layout.length) return nav.path(from, to);
+    // Most defensive slots still have a clear precomputed route.
+    if (to.fixed) {
+      const route = nav.path(from, to);
+      if (route.length > 1 && route.every((p, i) => !world.blocked(route[i - 1] ?? from, p, 0.08))) {
+        return route;
+      }
+    }
+    const start = nearest(from), end = nearest(to);
+    if (!start || !end) return [];
+    let tree = trees.get(end);
+    if (!tree) {
+      // Bound memory even when chasing a moving target across the map.
+      if (trees.size >= 4) trees.delete(trees.keys().next().value);
+      tree = nav.field(end, blocked);
+      trees.set(end, tree);
+    }
+    tree.expand(start);
+    if (!Number.isFinite(tree.cost[start.index])) return [];
+    const edges = [];
+    for (let e = tree.next[start.index]; e; e = tree.next[e.b.index]) edges.push(e);
+    const points = waypoints(edges, to, true);
+    if (world.blocked(from, points[0], 0.08)) points.unshift({ x: start.x, y: start.y, z: start.z });
+    return shortcut(from, points);
+  }
+  return {
+    ...nav, nearest, path,
+    get layout() { return world.items.length ? world.items : null; },
+    cutsCorner: (from, to, goal) => world.blocked(from, to, to === goal ? 0 : 0.05),
+  };
 }
 
 export function steer(body, input, goal, speed = 1) {
@@ -217,9 +322,12 @@ export function steer(body, input, goal, speed = 1) {
 export function follow(a, nav, goal, aiming = false) {
   const { body: b, input: i, now } = a;
   let r = a.route;
-  if (!r || r.goal !== goal || (!r.fixed && now >= r.replan && b.grounded && !r.points[r.index]?.kind)) {
+  const layout = nav.layout;
+  if (!r || r.layout !== layout || r.goal !== goal ||
+      (!r.fixed && now >= r.replan && b.grounded && !r.points[r.index]?.kind)) {
     r = a.route = {
       goal,
+      layout,
       points: nav.path(b, goal),
       index: 0,
       replan: now + 1,
@@ -228,11 +336,16 @@ export function follow(a, nav, goal, aiming = false) {
       best: Infinity,
     };
   }
+  if (!r.points.length) {
+    i.forward = i.right = 0;
+    return false;
+  }
   let next = r.points[r.index];
   while (r.index < r.points.length - 1) {
     if (next.kind === 'hop' && (!b.grounded || Math.abs(b.y - next.y) > 0.2)) break;
     const near = next.kind === 'hop' ? 0.26 : next.kind === 'crawl' ? 0.18 : next.kind ? 0.36 : 0.55;
     if (flat(b, next) > near || Math.abs(b.y - next.y) > 0.62 || b.ladderId) break;
+    if (layout && nav.cutsCorner(b, r.points[r.index + 1], goal)) break;
     r.index++;
     next = r.points[r.index];
     r.last = now;

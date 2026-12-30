@@ -10,6 +10,7 @@ export class EntityViews {
   #entries = new Map();
   #revision = 0;
   #atEmission = new WeakMap();
+  get hasMasks() { return this.#entries.size > 0; }
 
   set(actor, { form = null, visibleTo = null } = {}, retiring = false) {
     if (form !== null && !entityForm(form)) throw Error('Unknown entity form');

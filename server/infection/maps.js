@@ -1,4 +1,5 @@
-import { Vector3 } from 'three';
+import { clearLine } from '../engine/arena-world.js';
+export { clearLine };
 import { pyramidDefense } from './pyramid-defense.js';
 import { pyramidWalls } from './pyramid-walls.js';
 import { readFile } from 'node:fs/promises';
@@ -135,11 +136,6 @@ export async function loadMap(key, root, registry = maps) {
     shading,
     triangles: triangleCount,
   };
-}
-export function clearLine(a, b) {
-  const dir = new Vector3().subVectors(b, a),
-    distance = dir.length();
-  return distance < 0.001 || raycastWorld(a, dir, distance - 0.01) === null;
 }
 export function spawnFor(spawns, others, team) {
   let best,

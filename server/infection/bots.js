@@ -3,13 +3,20 @@ import { clearLine } from './maps.js';
 import { follow, steer } from './bot-navigation.js';
 export { navigation } from './bot-navigation.js';
 
+const terrain = { clearLine };
+
 // No assignment, temporary danger or random state is shared between rooms.
-export function defenses(nav, seed) {
+export function defenses(nav, seed, world) {
   if (!nav?.posts.length) return null;
   const blocked = new Map();
+  // A breach known to one defender may be hidden from another.
+  const hazards = new WeakMap();
+  const unsafe = (a, post, now) => blocked.get(post) > now || hazards.get(a)?.get(post) > now;
+  const sight = world ?? terrain;
   let state = seed >>> 0;
   const roll = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
   function choose(a, all, now, avoid) {
+    if (world && world.hasMasks !== false) all = all.filter(t => t === a || world.canIdentify(a, t));
     const start = nav.nearest(a.body);
     const used = new Set(all.map((t) => t.order?.slot));
     // Prefer an escape that does not run straight through the attacker.
@@ -17,7 +24,7 @@ export function defenses(nav, seed) {
     let best,
       score = Infinity;
     for (const post of nav.posts) {
-      if (post === avoid || blocked.get(post) > now || a.failed?.get(post) > now) continue;
+      if (post === avoid || unsafe(a, post, now) || a.failed?.get(post) > now) continue;
       const load = post.slots.filter((s) => used.has(s)).length;
       const jitter = roll() * 20;
       for (const slot of post.slots) {
@@ -39,24 +46,32 @@ export function defenses(nav, seed) {
     a.retryAt = now + (best ? 0 : 1);
   }
   function update(alive, now) {
-    const enemies = alive.filter((a) => a.spec.claw);
-    for (const post of nav.posts) {
-      if (
-        enemies.some((t) =>
-          post.slots.some(
-            (s) =>
-              Math.abs(s.y - t.body.y) < 1.65 &&
-              distance(s, t.body) < 3.6 &&
-              clearLine(eye(t.body), { ...s, y: s.y + 1.2 })
-          )
-        )
-      )
-        blocked.set(post, now + 9);
+    const guards = alive.filter(a => a.bot && a.kit);
+    const masked = world && world.hasMasks !== false;
+    for (const t of alive) {
+      if (!t.spec.claw) continue;
+      const observers = masked && guards.filter(a => world.canIdentify(a, t));
+      if (observers && !observers.length) continue;
+      for (const post of nav.posts) {
+        if (post.slots.some(s =>
+          Math.abs(s.y - t.body.y) < 1.65 &&
+          distance(s, t.body) < 3.6 &&
+          sight.clearLine(eye(t.body), { ...s, y: s.y + 1.2 })
+        )) {
+          if (!masked) {
+            blocked.set(post, now + 9);
+            continue;
+          }
+          for (const a of observers) {
+            if (!hazards.has(a)) hazards.set(a, new Map());
+            hazards.get(a).set(post, now + 9);
+          }
+        }
+      }
     }
-    for (const a of alive) {
-      if (!a.bot || !a.kit) continue;
+    for (const a of guards) {
       const old = a.order?.post;
-      if (old && blocked.get(old) > now) {
+      if (old && unsafe(a, old, now)) {
         a.retreatUntil = now + 4;
         choose(a, alive, now, old);
       } else if (!old && !(a.retryAt > now)) choose(a, alive, now);
@@ -89,15 +104,34 @@ function hold(a, nav, seen) {
   }
 }
 
-export function think(a, targets, nav, phase, drops) {
+export function think(a, targets, nav, phase, drops, world) {
   const b = a.body,
     now = a.now;
-  if (now < a.thinkAt) return;
+  // Held fire and moving route goals must not survive a change of audience.
+  const masked = world && world.hasMasks !== false;
+  const changed = world && a.botItems !== world.items;
+  const id = a.botTarget ?? a.focus;
+  const last = masked && id != null && targets.find(t => t.id === id);
+  const lost = masked && id != null && (!last || !world.canIdentify(a, last));
+  if (!lost && !changed && now < a.thinkAt) return;
+  if (changed) {
+    a.botItems = world.items;
+    a.route = null;
+  }
+  if (masked) {
+    targets = targets.filter(t => world.canIdentify(a, t));
+    if (lost || (a.focus != null && !targets.some(t => t.id === a.focus))) {
+      a.focus = null;
+      a.focusUntil = 0;
+      a.route = null;
+    }
+  }
+  const sight = world ?? terrain;
   a.thinkAt = now + 0.125;
   const scout = !!a.kit,
     guard = a.spec.base === 'guardian';
   const available = targets.map((t) => ({ t, d: distance(b, t.body) })).sort((x, y) => x.d - y.d);
-  const visible = ({ t }) => clearLine(eye(b), eye(t.body));
+  const visible = ({ t }) => sight.clearLine(eye(b), eye(t.body));
   let seen = available.find(visible);
   let atk = seen || available[0];
   if (!scout && atk) {
@@ -114,6 +148,7 @@ export function think(a, targets, nav, phase, drops) {
     }
     if (seen !== atk) seen = visible(atk) ? atk : undefined;
   }
+  if (world) a.botTarget = atk?.t.id;
   const i = (a.input = { yaw: b.yaw, pitch: 0, skill: phase === 'finale' && scout });
   const sway = Math.sin(now * 2.8 + Number(a.id) * 5);
   if (seen) {
@@ -131,11 +166,14 @@ export function think(a, targets, nav, phase, drops) {
       now >= (a.retreatUntil || 0) &&
       (!seen || seen.d > 8) &&
       drops.find(
-        (x) => distance(x, b) < 4 && Math.abs(x.y - b.y) < 0.6 && clearLine(eye(b), { ...x, y: x.y + 0.45 })
+        (x) => distance(x, b) < 4 && Math.abs(x.y - b.y) < 0.6 && sight.clearLine(eye(b), { ...x, y: x.y + 0.45 })
       );
     if (box) {
       i.use = distance(b, box) < 1.65;
-      if (!i.use) steer(b, i, box);
+      if (!i.use) {
+        if (nav && world?.blocked(b, box)) follow(a, nav, box);
+        else steer(b, i, box);
+      }
       return;
     }
     if (a.order) {
@@ -145,7 +183,8 @@ export function think(a, targets, nav, phase, drops) {
   }
   if (!atk) return;
   const { d, t } = atk;
-  const close = d < (guard ? 2.72 : 2.06);
+  const detour = seen && (!scout || d > 15) && world?.blocked(b, t.body);
+  const close = d < (guard ? 2.72 : 2.06) && !detour;
   if (!scout) {
     i.skill = a.spec.skill === 'shield' && !!seen && d < 13;
     i.fire = !!seen && close;
@@ -156,10 +195,10 @@ export function think(a, targets, nav, phase, drops) {
   const crossing = waypoint && (waypoint.kind || waypoint.jump || !b.grounded);
   const needsRoute = !scout && !close &&
     (crossing || Math.abs(t.body.y - b.y) > 0.38 || nav?.acrossGap?.(b, t.body));
-  if (nav && (!seen || b.ladderId || needsRoute)) {
+  if (nav && (!seen || b.ladderId || needsRoute || detour)) {
     const slot = t.order?.slot;
     const goal = slot && distance(slot, t.body) < 1 ? slot : t.body;
-    if (!follow(a, nav, goal, !!seen && close)) a.focusUntil = 0;
+    if (!follow(a, nav, goal, !!seen && (close || scout))) a.focusUntil = 0;
     return;
   }
   a.route = null;

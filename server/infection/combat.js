@@ -7,9 +7,9 @@ import { WEAPONS } from '../../shared/weapons.js';
 import { infectionPrimary, arsenals, infectionRules, meleeProfiles, supplies, tickRate } from '../../shared/infection.js';
 import { GrenadeSimulation } from '../grenades.js';
 import { raycastWorldContact, raycastGrenadeWorld } from '../../shared/physics.js';
-import { clearLine } from './maps.js';
+import { clearLine } from '../engine/arena-world.js';
 import { entityForm } from '../../shared/entity-forms.js';
-import { propBlocked, propContact, propPoint, tracePropBullet } from '../engine/prop-contact.js';
+import { propContact, propPoint, tracePropBullet } from '../engine/prop-contact.js';
 import { formContact, traceActorBullet } from '../engine/hit-shapes.js';
 
 export const eye = (b) => new Vector3(b.x, b.y + b.height - 0.17, b.z);
@@ -143,7 +143,7 @@ export function withinArc(a, targets, profile, items) {
       return (
         v.length() <= profile.reach + (contact ? 0 : t.spec.radius) &&
         (v.length() < 0.35 || aim.dot(v.normalize()) >= profile.arc) &&
-        clearLine(start, point) && !propBlocked(items, start, point, t.item)
+        clearLine(start, point, items, t.item)
       );
     })
     .sort((x, y) => distance(x.body, a.body) - distance(y.body, a.body))
@@ -279,7 +279,7 @@ export function infectionUtility(clock, signal, sceneProps = null) {
       const items = sceneProps?.items;
       function blastDamage(aim, ignore) {
         const d = aim.distanceTo(pos);
-        return d < 7 && clearLine(pos, aim) && !propBlocked(items, pos, aim, ignore) ? Math.ceil((7 - d) * 128) : 0;
+        return d < 7 && clearLine(pos, aim, items, ignore) ? Math.ceil((7 - d) * 128) : 0;
       }
       for (const t of actors.values()) {
         if (t.spec.team === a.spec.team || t.state.status !== 'alive') continue;
@@ -318,14 +318,14 @@ export class Drops {
     }
     signal('drop');
   }
-  pickup(a, signal) {
+  pickup(a, signal, items) {
     const { kit, body, now } = a;
     const box =
       a.input.use &&
       kit &&
       !a.pending &&
       this.boxes.find(
-        (b) => distance(body, b) < supplies.range && clearLine(eye(body), { ...b, y: b.y + 0.45 })
+        (b) => distance(body, b) < supplies.range && clearLine(eye(body), { ...b, y: b.y + 0.45 }, items)
       );
     if (!box) {
       a.picking = null;

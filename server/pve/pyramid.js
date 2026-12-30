@@ -10,7 +10,7 @@ export const pyramid = {
   warmupSeconds: 12,
   intermissionSeconds: 7,
   waveSeconds: 75,
-  objectiveAttack: { range: 2, damage: 4, intervalSeconds: 1 },
+  objectiveAttack: { range: 2, height: 0.4, damage: 4, intervalSeconds: 1 },
   waves: [
     { count: 3, hp: 75, speed: 0.60, spawnSeconds: 2.5 },
     { count: 5, hp: 90, speed: 0.65, spawnSeconds: 2 },

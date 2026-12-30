@@ -1,4 +1,6 @@
 import { fitsAmongActors, separateActors } from '../engine/actor-physics.js';
+import { ArenaWorld } from '../engine/arena-world.js';
+import { botWorlds } from './bot-worlds.js';
 import { EntityViews } from '../engine/entity-views.js';
 import { SceneProps, roundToHundredth as fixed } from '../engine/scene-props.js';
 import { entityForm } from '../../shared/entity-forms.js';
@@ -31,7 +33,6 @@ export class ArenaMatch {
   }) {
     this.map = map;
     this.catalog = catalog;
-    this.nav = nav;
     // Seed only the spread sampler. Bot choices and role selection keep their own streams.
     let spreadSeed = (seed ^ 0x531cb7a9) >>> 0;
     const random = () => (spreadSeed = (Math.imul(1664525, spreadSeed) + 1013904223) >>> 0) / 4294967296;
@@ -39,6 +40,9 @@ export class ArenaMatch {
     this.poseHistory = new PlayerTimeline();
     this.entityViews = new EntityViews();
     this.sceneProps = new SceneProps();
+    this.world = new ArenaWorld(this.sceneProps, this.entityViews);
+    this.botWorlds = botWorlds(nav, this.world);
+    this.nav = this.botWorlds.nav;
     this.round = round;
     this.events = [];
     this.serial = 0;
@@ -117,6 +121,8 @@ export class ArenaMatch {
       failed: null,
       retreatUntil: 0,
       focus: null,
+      botTarget: null,
+      botItems: null,
       focusUntil: 0,
       thinkAt: 0,
       nextHop: 0,
@@ -254,8 +260,11 @@ export class ArenaMatch {
     const foes = (a) => alive.filter((t) => a.spec.team !== t.spec.team);
     for (const a of alive) {
       a.now = now;
-      if (a.bot) this.botInput(a, foes(a));
-      else if (this.frames - a.lastInput > 12 || a.state.disconnectedAt !== null) a.input = {};
+      if (a.bot) {
+        // A wind-up cannot keep tracking an identity that just disappeared.
+        if (a.pending && a.botTarget && !this.entityViews.canIdentify(a, a.botTarget)) a.pending = null;
+        this.botInput(a, foes(a), this.botWorlds.forViewer(a, this.frames));
+      } else if (this.frames - a.lastInput > 12 || a.state.disconnectedAt !== null) a.input = {};
       if (!a.bot) {
         a.held = a.input;
         // Held fire repeats. A held throw or skill must not consume the next charge.
@@ -288,7 +297,7 @@ export class ArenaMatch {
     if (commands.length) this.resolve(now, commands.splice(0));
     for (const a of alive) {
       if (a.state.disconnectedAt !== null) continue;
-      this.drops.pickup(a, this.signal);
+      this.drops.pickup(a, this.signal, this.sceneProps.items);
       combat(a, foes(a), queue, this.signal, this.utility.simulation, this.poseHistory, this.sceneProps);
       if (a.spec.claw && a.state.hp < a.state.maxHp && now - a.lastCombat > 4 && this.frames % 6 === 0)
         queue(a, null, 'heal', { amount: Math.hypot(a.body.vx, a.body.vz) > 0.3 ? 10 : 30 });
@@ -371,11 +380,11 @@ export class InfectionMatch extends ArenaMatch {
     const game = createInfectionRound({ ids, seed, round, catalog, roster, protection: 1.6 });
     super({ ...options, seed, round, catalog, state: game.snapshot() });
     this.game = game;
-    this.defenses = defenses(this.nav, seed);
+    this.defenses = defenses(this.nav, seed, this.world);
     this.links = [];
   }
-  botInput(a, targets) {
-    think(a, targets, this.nav, this.state.phase, this.drops.boxes);
+  botInput(a, targets, { nav, world } = this) {
+    think(a, targets, nav, this.state.phase, this.drops.boxes, world);
   }
   link(id, connected, weapon) {
     const a = this.actors.get(id);

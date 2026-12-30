@@ -16,6 +16,7 @@
     "dev:ha": "node scripts/dev-ha-cluster.mjs",
     "logic:check": "node scripts/verify-logic-split.mjs",
     "test": "node --test --test-concurrency=4 tests/*.mjs",
+    "bench:ai": "node scripts/bench-arena-ai.mjs",
     "test:engine": "node --test --test-concurrency=2 tests/engine-*.mjs tests/snapshot-*.mjs",
     "assets:fetch": "node scripts/fetch-assets.mjs",
     "assets:check": "node scripts/fetch-assets.mjs --check",

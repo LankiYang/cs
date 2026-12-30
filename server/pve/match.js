@@ -1,6 +1,5 @@
 import { ArenaMatch } from '../infection/match.js';
 import { distance, eye, push } from '../infection/combat.js';
-import { clearLine } from '../infection/maps.js';
 import { follow, steer } from '../infection/bot-navigation.js';
 import { createPlayerState } from '../../shared/physics.js';
 import { infectionRules, tickRate } from '../../shared/infection.js';
@@ -15,6 +14,30 @@ function defenderSpawn(id) {
   const { x, y, z, yaw, spacing } = pyramid.defenderLine;
   return { x: x + (Number(id) - (capacity + 1) / 2) * spacing, y, z, yaw };
 }
+// A body outside the bot's audience can still stop it physically. React
+// only to our own lost progress, never to the hidden position or identity.
+function bypassContact(a) {
+  const { x, z, grounded } = a.body;
+  const progress = a.progress;
+  if (!grounded || !progress) {
+    a.progress = { x, z, at: a.now, until: 0, side: 1 };
+    return;
+  }
+  if (a.now - progress.at >= 0.4) {
+    if (Math.hypot(x - progress.x, z - progress.z) < 0.15) {
+      progress.side *= -1;
+      progress.until = a.now + 0.4;
+    }
+    progress.x = x;
+    progress.z = z;
+    progress.at = a.now;
+  }
+  if (a.now < progress.until) {
+    a.input.right = progress.side;
+    a.input.forward = 0.5;
+  }
+}
+
 const actorState = (id, role, hp) => ({
   id, role, hp, maxHp: hp, life: 1, level: 1, score: 0, status: 'alive',
   disconnectedAt: null, shieldUntil: 0, immuneUntil: 0, readyAt: 0,
@@ -100,21 +123,37 @@ export class PveMatch extends ArenaMatch {
     this.pending--;
     this.nextSpawn = now + spawnSeconds;
   }
-  botInput(a, targets) {
+  // The objective is attacked at its base. A waist-high obstacle can block a
+  // strike even when the target is visible from the attacker's eye height.
+  clearStrike(body) {
+    const atBase = p => ({ x: p.x, y: p.y + objectiveAttack.height, z: p.z });
+    return this.world.clearLine(atBase(body), atBase(this.objective));
+  }
+  botInput(a, targets, { nav, world } = this) {
     const b = a.body;
     const input = a.input = { yaw: b.yaw, pitch: 0 };
-    const victim = targets.find(t => distance(b, t.body) < 2 && clearLine(eye(b), eye(t.body)));
+    const victim = targets.find(t => world.canIdentify(a, t) && distance(b, t.body) < 2 &&
+      !world.blocked(b, t.body) && world.clearLine(eye(b), eye(t.body)));
+    a.botTarget = victim?.id;
     if (victim) {
+      a.progress = null;
       input.yaw = Math.atan2(b.x - victim.body.x, b.z - victim.body.z);
       input.fire = true;
       return;
     }
-    if (distance(b, this.objective) < 1.2) return;
-    if (this.nav && !clearLine(eye(b), { ...this.objective, y: 1 })) {
-      follow(a, this.nav, this.objective);
+    if (distance(b, this.objective) < 1.2 && this.clearStrike(b)) return;
+    // Once committed to a detour, don't cut back through a low map wall
+    // simply because the last crate cleared the direct eye ray.
+    const following = a.route?.layout === world.items && a.route.points.length;
+    if (nav && (following || world.blocked(b, this.objective, 0.08) ||
+        !world.clearLine(eye(b), { ...this.objective, y: 1 }))) {
+      a.progress = null;
+      follow(a, nav, this.objective);
     } else {
+      a.route = null;
       input.yaw = Math.atan2(b.x - this.objective.x, b.z - this.objective.z);
       steer(b, input, this.objective);
+      bypassContact(a);
     }
   }
   resolve(now, commands) {
@@ -174,7 +213,8 @@ export class PveMatch extends ArenaMatch {
         this.entityViews.clear(a);
         this.actors.delete(a.id);
       }
-      else if (distance(a.body, this.objective) <= objectiveAttack.range && now >= (a.nextStrike ?? 0)) {
+      else if (distance(a.body, this.objective) <= objectiveAttack.range &&
+          now >= (a.nextStrike ?? 0) && this.clearStrike(a.body)) {
         this.objective.hp = Math.max(0, this.objective.hp - objectiveAttack.damage);
         a.nextStrike = now + objectiveAttack.intervalSeconds;
       }
