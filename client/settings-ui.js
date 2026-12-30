@@ -633,7 +633,7 @@ export function mountSettings({
     deviceTypeSelect.onchange = applyDeviceType;
     deviceTypeSelect.oninput = applyDeviceType;
   }
-  subscribeDeviceType(() => { videoRefresh(); });
+  const unsubscribeDevice = subscribeDeviceType(() => { videoRefresh(); });
   const orientation = select('#cs-orientation');
   const directionHint = select('#cs-orientation-hint');
   orientation.onchange = async () => {
@@ -917,6 +917,13 @@ export function mountSettings({
     activateTab,
     syncMouse,
     videoRefresh,
+    dispose() {
+      unsubscribeDevice();
+      crosshairImport.cancel();
+      preview.dispose();
+      modal.remove();
+      returnFocus = null;
+    },
     open(tabName = null) {
       crosshairImport.cancel();
       videoRefresh();

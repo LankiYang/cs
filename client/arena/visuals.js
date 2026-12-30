@@ -26,7 +26,7 @@ import {
 
 // Append after reading the GLB's baked vertex shading. Share existing texture
 // batches and UV scale, so closing a passage costs no new texture or draw call.
-function appendWalls(groups, walls) {
+function appendWalls(groups, walls, parent) {
   const byName = new Map();
   for (const group of groups.values()) for (const mesh of group) byName.set(mesh.material.name, group);
   for (const wall of walls) {
@@ -41,13 +41,17 @@ function appendWalls(groups, walls) {
     const c = new Float32Array(18).fill(shade);
     g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
     if (group[0].geometry.attributes.normal) g.computeVertexNormals();
-    group.push(new T.Mesh(g, group[0].material));
+    const mesh = new T.Mesh(g, group[0].material);
+    parent.add(mesh);
+    group.push(mesh);
   }
 }
 
 export async function arena(scene, renderer, map, touch, signal) {
-  scene.background = new T.Color(0x40362b);
-  scene.fog = new T.FogExp2(0x726253, 0.009);
+  if (signal?.aborted) return;
+  const previousBackground = scene.background, previousFog = scene.fog;
+  const background = scene.background = new T.Color(0x40362b);
+  const fog = scene.fog = new T.FogExp2(0x726253, 0.009);
   const sun = new T.DirectionalLight(0xffe3bb, 4.5);
   sun.position.set(-46, 132, 36);
   const sky = new T.HemisphereLight(0xe7edf5, 0xffc48f, 2.1);
@@ -55,15 +59,35 @@ export async function arena(scene, renderer, map, touch, signal) {
   sun.name = 'dust2-web-sun';
   scene.add(sky, sun);
   const staticMeshes = new T.Group();
+  const replacedMaterials = new Set();
   scene.add(staticMeshes);
-  signal?.addEventListener('abort', () => {
+  let disposed = false;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    signal?.removeEventListener('abort', dispose);
+    if (scene.background === background) scene.background = previousBackground;
+    if (scene.fog === fog) scene.fog = previousFog;
     sun.shadow.dispose();
     sky.removeFromParent();
     sun.removeFromParent();
+    // Include materials detached by batching in the same disposal walk.
+    // Their textures and bitmaps may also belong to the surviving material.
+    if (replacedMaterials.size) staticMeshes.material = [...replacedMaterials];
     disposeModelSource(staticMeshes);
-  }, { once: true });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFShadowMap;
+  }
+  signal?.addEventListener('abort', dispose, { once: true });
+  try {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = T.PCFShadowMap;
+    await buildArena(staticMeshes, sun, map, touch, signal, replacedMaterials);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+}
+
+async function buildArena(staticMeshes, sun, map, touch, signal, replacedMaterials) {
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -66, right: 66, top: 66, bottom: -66, far: 240 });
   sun.shadow.mapSize.set(touch ? 1024 : 2048, touch ? 1024 : 2048);
@@ -71,16 +95,19 @@ export async function arena(scene, renderer, map, touch, signal) {
   sun.shadow.bias = -0.00015;
   sun.shadow.autoUpdate = false;
   sun.shadow.needsUpdate = true;
+  // Ladders share buffers within this map. Their variable heights must not
+  // populate the persistent cache of actor silhouettes.
+  const ladders = new Map();
   for (const rail of map.ladders) {
     const [x, y, z] = rail.bottom,
       h = rail.top[1] - y;
     const ladder = shape('ladder' + h, (b) => {
       for (const sign of [-1, 1]) b(bronze, sign * 0.48, h / 2, 0, 0.076, h, 0.1);
       for (let i = 0.19; i < h; i += 0.29) b(gold, 0, i, 0, 1, 0.052, 0.085);
-    });
+    }, ladders);
     ladder.position.set(x + rail.normal[0] * 0.05, y, z + rail.normal[1] * 0.05);
     ladder.rotation.y = Math.atan2(...rail.normal);
-    scene.add(ladder);
+    staticMeshes.add(ladder);
   }
   if (map.boxes) {
     initArenaPhysics(map);
@@ -98,17 +125,33 @@ export async function arena(scene, renderer, map, touch, signal) {
   const url = new URL(getStaticRuntime() ? (map.arenaPath || 'assets/infection/arena.glb') : 'arena.glb', location.href);
   const response = await fetchAssetDownload(url, { signal });
   if (!response.ok) throw Error('HTTP ' + response.status);
-  const world = (await new GLTFLoader().parseAsync(await response.arrayBuffer(), new URL('.', url).href))
-    .scene;
+  const bytes = await response.arrayBuffer();
+  if (signal?.aborted) return;
+  const { scene: world } = await new GLTFLoader().parseAsync(bytes, new URL('.', url).href);
   if (signal?.aborted) return disposeModelSource(world);
+  // Own the parsed data before physics validation, baking or merging can fail.
+  staticMeshes.add(world);
   initArenaPhysics(map, arenaPositions(world, map.exclude, map.walls));
   const ao = map.ao ? atob(map.ao) : '';
   const groups = new Map();
+  // GLTF nodes can share one buffer. Bake a private copy when another node
+  // still needs the original, including nodes excluded from the batches.
+  const users = new Map();
+  world.traverse(o => {
+    if (o.isMesh) users.set(o.geometry, (users.get(o.geometry) || 0) + 1);
+  });
+  function writableGeometry(mesh) {
+    const g = mesh.geometry, count = users.get(g);
+    if (!(count > 1)) return g;
+    users.set(g, count - 1);
+    mesh.geometry = g.clone();
+    return mesh.geometry;
+  }
   let offset = 0;
   world.updateMatrixWorld(true);
   world.traverse((o) => {
     if (!o.isMesh || map.exclude.includes(o.name)) return;
-    const g = o.geometry;
+    const g = ao && o.geometry.attributes.color ? writableGeometry(o) : o.geometry;
     const colors = g.attributes.color;
     if (colors && ao)
       for (let i = 0; i < colors.count; i++) {
@@ -131,13 +174,15 @@ export async function arena(scene, renderer, map, touch, signal) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(o);
   });
-  if (map.walls?.length) appendWalls(groups, map.walls);
+  if (map.walls?.length) appendWalls(groups, map.walls, staticMeshes);
   for (const group of groups.values()) {
     const material = group[0].material;
     if (material.map) material.map.anisotropy = touch ? 2 : 4;
     if (group.length > 1) {
-      const geometry = mergeGeometries(group.map((o) => o.geometry.applyMatrix4(o.matrixWorld)));
+      const geometry = mergeGeometries(group.map((o) => writableGeometry(o).applyMatrix4(o.matrixWorld)));
+      if (!geometry) throw Error('地图网格无法合并');
       for (const o of group) {
+        if (o.material !== material) replacedMaterials.add(o.material);
         o.removeFromParent();
         o.geometry.dispose();
       }
@@ -165,16 +210,15 @@ export async function arena(scene, renderer, map, touch, signal) {
         );
     };
   }
-  staticMeshes.add(world);
-  scene.traverse((o) => {
+  staticMeshes.traverse((o) => {
     if (o.isMesh && !map.exclude.includes(o.name)) o.receiveShadow = o.castShadow = true;
   });
 }
 
 // Merge rigid parts once, share one geometry per silhouette, never clone textures per player.
 const rigid = new Map();
-function shape(key, draw) {
-  if (!rigid.has(key)) {
+function shape(key, draw, cache = rigid) {
+  if (!cache.has(key)) {
     const parts = [];
     const box = (color, x, y, z, w, h, d, tilt = 0, roll = 0) => {
       const g = new T.BoxGeometry(w, h, d).toNonIndexed();
@@ -197,10 +241,10 @@ function shape(key, draw) {
       parts.push(g);
     };
     draw(box, facet);
-    rigid.set(key, new T.Mesh(mergeGeometries(parts), new T.MeshStandardMaterial({ vertexColors: true })));
+    cache.set(key, new T.Mesh(mergeGeometries(parts), new T.MeshStandardMaterial({ vertexColors: true })));
     for (const g of parts) g.dispose();
   }
-  return rigid.get(key).clone();
+  return cache.get(key).clone();
 }
 const metal = 0x30373b,
   edge = 0x687176,
@@ -317,10 +361,14 @@ function soldier(spec) {
   return root;
 }
 export async function prepareAssets(models, signal) {
+  signal?.throwIfAborted();
   const roles = new RoleModels(models, parseInfectionModel, { signal });
+  let disposed = false;
   const sources = {
     roles,
     dispose() {
+      if (disposed) return;
+      disposed = true;
       signal?.removeEventListener('abort', sources.dispose);
       roles.dispose();
       disposeModelSource(sources.squad?.scene);
@@ -331,14 +379,19 @@ export async function prepareAssets(models, signal) {
   signal?.addEventListener('abort', sources.dispose, { once: true });
   const squad = squadAssets(signal)
     .then((v) => {
-      if (signal?.aborted) disposeModelSource(v.scene);
+      if (disposed) disposeModelSource(v.scene);
       else sources.squad = v;
     })
     .catch((e) => {
-      if (!signal?.aborted) console.warn('备用队员模型', e.message);
+      if (!disposed) console.warn('备用队员模型', e.message);
     });
-  await Promise.all([squad, ...Object.keys(models).map((role) => roles.request(role, 'third'))]);
-  return sources;
+  try {
+    await Promise.all([squad, ...Object.keys(models).map((role) => roles.request(role, 'third'))]);
+    return sources;
+  } catch (error) {
+    sources.dispose();
+    throw error;
+  }
 }
 // Share geometry and materials across transient effects and across rounds.
 const shell = new T.SphereGeometry(1, 16, 10);
@@ -432,6 +485,7 @@ export function nearestWeapons(players, viewer, catalog, eye, frustum, bounds, a
   return new Set(candidates.slice(0, limit).map((c) => c.id));
 }
 export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, viewScene, viewCam) {
+  let disposed = false;
   const traces = new Effects(scene);
   const flight = new ProjectileEffects(scene);
   let native, viewerId;
@@ -454,6 +508,15 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
     kick = 0,
     heavy = false,
     tilt = 0;
+  function detachHand() {
+    hand?.removeFromParent();
+    if (src) {
+      // The role cache owns this rig across rounds. Leave it ready for reuse.
+      src.mixer.stopAllAction();
+      src.scene.removeFromParent();
+    }
+    hand = src = null;
+  }
   function showWeapon(spec, id) {
     if (spec.base === 'guardian') id = 'dual';
     const loaded = sources.roles.get(spec.model, 'first');
@@ -463,7 +526,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       if (hand && !hand.visible && performance.now() >= fallbackAt) hand.visible = true;
       return;
     }
-    hand?.removeFromParent();
+    detachHand();
     weapon = key;
     src = loaded;
     if (!src && spec.model) sources.roles.request(spec.model, 'first');
@@ -508,6 +571,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
   }
   return {
     sync(snapshot) {
+      if (disposed) return;
       flight.sync(snapshot);
       if (snapshot.props?.length) props ??= new EntityViews(scene);
       props?.sync(snapshot.props);
@@ -515,13 +579,18 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       for (const p of snapshot.players) roster.add(p.id);
       rosterChanged = true;
     },
-    utilityEvent: (event) => flight.event(event),
+    utilityEvent(event) {
+      if (!disposed) flight.event(event);
+    },
     preload: (id) => guns.preload(id),
     prewarm() {
+      if (disposed) return;
       sources.roles.prewarm();
       if (allowOptionalPrefetch()) guns.preload('hegrenade');
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       this.reset();
       props?.dispose();
       traces.dispose();
@@ -553,12 +622,13 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       this.resetView();
       kick = tilt = 0;
       guns.reset();
+      native = false;
       viewerId = null;
-      hand?.removeFromParent();
-      hand = src = null;
+      detachHand();
       weapon = '';
     },
     event(e, me, time, predicted = false) {
+      if (disposed) return;
       if (e.kind === 'shot')
         traces.shotEvent({ ...e, shooterId: e.id }, viewerId, native ? guns : null, camera);
       if (['transform', 'origin', 'infect', 'evolve', 'down', 'eliminate'].includes(e.kind)) {
@@ -587,6 +657,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       }
     },
     update(state, me, dt, t, aim, reload, empty = false) {
+      if (disposed) return false;
       // A wave can remove an actor outright. Keep its last pose through
       // event handling so the impact burst can copy it, then retire it.
       if (rosterChanged) {

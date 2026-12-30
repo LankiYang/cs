@@ -32,6 +32,9 @@ import { controls } from './input.js';
 import './styles.css';
 import { arenaLink } from '../match-runtime.js';
 
+const backToLobby = () => location.replace(lobbyHref());
+const retryLoad = () => location.reload();
+
 export function createArenaRound({
   mode,
   world,
@@ -92,28 +95,47 @@ export function createArenaRound({
   room = roomCode;
   const sound = feedback(weapon, audio, music);
   const { tone, unlock } = sound;
+  // Keep sources alive until their actors have detached. A failed parallel
+  // boot or an explicit dispose can also cancel just this round's work.
+  const lifetime = new AbortController();
+  let disposed = false, preparing, inviteHandler;
   function dispose() {
+    if (disposed) return;
+    disposed = true;
     playing = connected = false;
+    entry.removeEventListener('abort', dispose);
     modeHUD?.dispose();
     models?.dispose();
     models = null;
+    lifetime.abort();
     window.removeEventListener('resize', resize);
-    shop.cancel();
+    crosshair.dispose();
+    for (const id of ['cancel-load', 'back-load']) {
+      if ($(id).onclick === leave) $(id).onclick = backToLobby;
+    }
+    for (const id of ['invite-button', 'pause-invite']) {
+      if (inviteHandler && $(id).onclick === inviteHandler) $(id).onclick = null;
+    }
+    inviteHandler = null;
+    shop.dispose();
     $('buy-menu').hidden = true;
     input.stop();
     input.chat.dispose();
-    sound.reset();
-    audio.stopAll();
+    sound.dispose();
     remotePlayers.clear();
+    prediction.reset();
+    observation.reset();
+    movement.reset();
+    predictedBody = sight = radar = config = null;
     renderedView = roster = spectator = null;
     state = me = meData = null;
   }
   function leave() {
     leaveMatch();
-    location.replace(lobbyHref());
+    backToLobby();
   }
   $('cancel-load').onclick = $('back-load').onclick = leave;
-  $('retry-load').onclick = () => location.reload();
+  $('retry-load').onclick = retryLoad;
   text('loading-weapon', (presentation.weaponPrefix ?? '') + weapon.toUpperCase());
   text('load-bytes', presentation.loading);
   function loading(step, label) {
@@ -262,7 +284,7 @@ export function createArenaRound({
 
   let pixelBudget = 2350000;
   function resize() {
-    if (!renderer) return;
+    if (disposed || !renderer) return;
     const { brightness, mobileClarity, flatRenderScale } = input.settings;
     const w = innerWidth,
       h = innerHeight;
@@ -424,6 +446,7 @@ export function createArenaRound({
     text('loading-error-text', msg);
   }
   function message(msg) {
+    if (disposed) return false;
     if (msg.type === 'pong' && Number.isFinite(msg.time)) {
       ping = Math.max(0, Math.round(performance.now() - msg.time));
       return;
@@ -446,7 +469,8 @@ export function createArenaRound({
       room = msg.room;
       const invite = arenaLink(location.href, mode, room, route?.isStaticPlay ? mapId : null);
       replaceRoomUrl(invite.href);
-      $('invite-button').onclick = $('pause-invite').onclick = () => copyRoomInvite(invite, room, display);
+      inviteHandler = () => copyRoomInvite(invite, room, display);
+      $('invite-button').onclick = $('pause-invite').onclick = inviteHandler;
       if (!$('loading-screen').hidden) {
         // An expired invite or a password challenge must not start loading
         // equipment that will be discarded before the seat is confirmed.
@@ -556,6 +580,7 @@ export function createArenaRound({
     return true;
   }
   function disconnected() {
+    if (disposed) return;
     predictedBody = null;
     renderedView = null;
     remotePlayers.clear();
@@ -568,6 +593,7 @@ export function createArenaRound({
     return observation.targetId == null ? me : players.find((p) => p.id === observation.targetId) || me;
   }
   function updateView(now, dt) {
+    if (disposed) return false;
     const t = now / 1000;
     if (!me) {
       const [x, z] = config.map.center;
@@ -663,13 +689,14 @@ export function createArenaRound({
     renderedView = observer || !connected ? null : remotePlayers.reference;
     return showWeapon;
   }
-  async function prepare() {
-    config = await (
-      await fetch(new URL(getStaticRuntime()?.infectionConfigPath || 'config', location.href), {
-        signal: entry,
-      })
-    ).json();
-    if (entry.aborted) return;
+  async function load() {
+    const { signal } = lifetime;
+    const response = await fetch(new URL(getStaticRuntime()?.infectionConfigPath || 'config', location.href), { signal });
+    if (signal.aborted) return;
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const data = await response.json();
+    if (signal.aborted) return;
+    config = data;
     $('loading-screen').querySelector('.loading-location').textContent = config.map.name;
     $('loading-screen').querySelector('h1').textContent = config.map.key.toUpperCase();
     radar = radarLayer(config.map.radar);
@@ -678,10 +705,10 @@ export function createArenaRound({
     resize();
     window.addEventListener('resize', resize);
     const [, sources] = await Promise.all([
-      arena(world, renderer, config.map, touch, entry),
-      prepareAssets(config.models, entry),
+      arena(world, renderer, config.map, touch, signal),
+      prepareAssets(config.models, signal),
     ]);
-    if (entry.aborted) return;
+    if (signal.aborted) return;
     sight = raycastWorld;
     const weaponGeometry = new RemoteWeaponGeometry(() => new WeaponWorker());
     models = actors(world, camera, config.catalog, sources, touch, weaponGeometry, gunScene, gunCamera);
@@ -689,21 +716,32 @@ export function createArenaRound({
     playing = true;
     crosshair.refreshLayout();
     if (!room) await models.preload(weapon);
-    if (entry.aborted) return;
+    if (signal.aborted) return;
     loading(2, '正在加入房间');
   }
+  if (entry.aborted) dispose();
+  else entry.addEventListener('abort', dispose, { once: true });
   return {
-    prepare,
+    prepare() {
+      if (disposed) return Promise.resolve();
+      return preparing ??= load().catch(error => {
+        if (disposed) return;
+        dispose();
+        throw error;
+      });
+    },
     showResult(wins) {
       if (modeHUD?.finish) modeHUD.finish(wins, route?.isStaticPlay ? mapId : null, lobbyHref());
       else location.replace(lobbyHref());
     },
     suspendGraphics() {
+      if (disposed) return;
       shop.cancel();
       predictedBody = null;
       input.suspend();
     },
     restoreGraphics(reduce) {
+      if (disposed) return;
       if (reduce) pixelBudget = 691200;
       resize();
       world.traverse(o => { if (o.shadow) o.shadow.needsUpdate = true; });

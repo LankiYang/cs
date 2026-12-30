@@ -1,3 +1,4 @@
+import { sharedModelLoad, checkModelSource } from './shared-model-load.js';
 import * as THREE from 'three';
 import { gameGLTFLoader } from './gltf-loader.js';
 import { DEFAULT_GLOVE_ID, GLOVE_MODELS, getGlove, normalizeGloveId } from '../shared/gloves.js';
@@ -29,13 +30,17 @@ function decodeImageBlob(blob) {
 async function loadTextureAsset(relPath, { bytes = 0, sha256 = '', srgb = false, signal, timeoutMs = 12000 } = {}) {
   if (!relPath) return null;
   if (loadedTextures.has(relPath)) return loadedTextures.get(relPath);
-  if (pendingTextures.has(relPath)) return pendingTextures.get(relPath);
-  const task = (async () => {
+  return sharedModelLoad(pendingTextures, relPath, signal, async signal => {
     const url = new URL(relPath, document.baseURI);
     const response = await fetchCachedAsset(url.href, { bytes, sha256, signal, timeoutMs });
     if (!response.ok) throw new Error(`手套贴图加载失败 (${response.status})`);
     const blob = await response.blob();
+    signal?.throwIfAborted();
     const source = await decodeImageBlob(blob);
+    if (signal?.aborted) {
+      source.close?.();
+      signal.throwIfAborted();
+    }
     const tex = new THREE.Texture(source);
     // glTF 2.0 UV convention (top-left origin) + RepeatWrapping for Valve's mirrored right-glove UVs in [-1, 0]
     tex.flipY = false;
@@ -46,13 +51,7 @@ async function loadTextureAsset(relPath, { bytes = 0, sha256 = '', srgb = false,
     tex.needsUpdate = true;
     loadedTextures.set(relPath, tex);
     return tex;
-  })();
-  pendingTextures.set(relPath, task);
-  try {
-    return await task;
-  } finally {
-    pendingTextures.delete(relPath);
-  }
+  });
 }
 
 // The Specialist cuff is narrower than the agent wrist and follows the palm
@@ -143,23 +142,19 @@ async function loadGloveModel(modelType, { signal, timeoutMs = 12000 } = {}) {
   const def = GLOVE_MODELS[modelType];
   if (!def || def.builtin) return null;
   if (loadedModels.has(modelType)) return loadedModels.get(modelType);
-  if (pendingModels.has(modelType)) return pendingModels.get(modelType);
-  const task = (async () => {
+  return sharedModelLoad(pendingModels, modelType, signal, async signal => {
     const url = new URL(def.model, document.baseURI);
     const response = await fetchCachedAsset(url.href, { bytes: def.bytes, sha256: def.sha256, signal, timeoutMs });
     if (!response.ok) throw new Error(`手套模型加载失败 (${response.status})`);
-    const {scene} = await gameGLTFLoader(undefined, { signal }).parseAsync(await response.arrayBuffer(), new URL('.', url).href);
+    const bytes = await response.arrayBuffer();
+    signal?.throwIfAborted();
+    const { scene } = await gameGLTFLoader(undefined, { signal }).parseAsync(bytes, new URL('.', url).href);
+    checkModelSource(scene, signal);
     prepareGloveGeometry(scene, modelType);
     const parsed = {scene};
     loadedModels.set(modelType, parsed);
     return parsed;
-  })();
-  pendingModels.set(modelType, task);
-  try {
-    return await task;
-  } finally {
-    pendingModels.delete(modelType);
-  }
+  });
 }
 
 export function loadedGlove(id) {
@@ -183,6 +178,7 @@ export function loadedGlove(id) {
 
 export async function loadGlove(id, { signal, timeoutMs = 12000 } = {}) {
   const cleanId = normalizeGloveId(id);
+  signal?.throwIfAborted();
   const ready = loadedGlove(cleanId);
   if (ready) return ready;
   const glove = getGlove(cleanId);
@@ -201,6 +197,7 @@ export async function loadGlove(id, { signal, timeoutMs = 12000 } = {}) {
     jobs.push(loadGloveModel(glove.modelType, { signal, timeoutMs }));
   }
   await Promise.all(jobs);
+  signal?.throwIfAborted();
   return loadedGlove(cleanId);
 }
 

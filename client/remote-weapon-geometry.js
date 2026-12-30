@@ -13,6 +13,7 @@ export class RemoteWeaponGeometry {
     this.disabled = false;
   }
   apply(visual) {
+    if (this.disabled) return false;
     if (this.attached.has(visual)) return true;
     let ready = true;
     const swaps = [];
@@ -33,6 +34,7 @@ export class RemoteWeaponGeometry {
   prepare(source) {
     const id = ++this.serial;
     const release = () => {
+      clearTimeout(record.timeout);
       if (this.jobs.delete(id) && !this.jobs.size) this.stopWorker(false);
       this.results.delete(source);
       source.removeEventListener('dispose', release);
@@ -42,6 +44,7 @@ export class RemoteWeaponGeometry {
     source.addEventListener('dispose', release);
     this.results.set(source, record);
     if (source.groups.length > 1 || source.morphAttributes.position) return record;
+    this.jobs.set(id, source);
     try {
       if (!this.worker) {
         const worker = (this.worker = this.createWorker());
@@ -64,7 +67,9 @@ export class RemoteWeaponGeometry {
           vertices[i * 3 + 2] = pos.getZ(i);
         }
       const indices = source.index.array.slice();
-      this.jobs.set(id, source);
+      // A blocked worker may never emit an error. Avoid retaining pending
+      // meshes indefinitely and keep the existing low-cost fallback.
+      record.timeout = setTimeout(() => this.stopWorker(true), 15000);
       this.worker.postMessage({ id, indices, vertices }, [indices.buffer, vertices.buffer]);
     } catch {
       this.stopWorker(true);
@@ -73,9 +78,11 @@ export class RemoteWeaponGeometry {
   }
   receive({ id, indices }) {
     const source = this.jobs.get(id);
+    if (!source) return;
     this.jobs.delete(id);
     if (!this.jobs.size) this.stopWorker(false);
     const record = this.results.get(source);
+    clearTimeout(record?.timeout);
     if (!record || !indices?.length || indices.length >= source.index.count) return;
     const geometry = new BufferGeometry();
     for (const [name, attr] of Object.entries(source.attributes)) geometry.setAttribute(name, attr);
@@ -86,7 +93,9 @@ export class RemoteWeaponGeometry {
     if (disable) this.disabled = true;
     this.worker?.terminate();
     this.worker = null;
+    const pending = [...this.jobs.values()];
     this.jobs.clear();
+    for (const source of pending) this.results.get(source)?.release();
   }
   dispose() {
     this.stopWorker(true);

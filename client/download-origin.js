@@ -1,3 +1,4 @@
+import {waitForDownload} from './download-queue.js';
 import {validateDownloadConfig} from '../shared/download-config.js';
 import {isPackagedAgentPath} from '../shared/packaged-agent-assets.js';
 import {isPackagedSkinPath} from '../shared/packaged-skin-assets.js';
@@ -32,12 +33,12 @@ export async function initDownloadOrigin({configURL,pageURL=defaultPageURL(),sig
  const page=new URL(pageURL),url=new URL(configURL||'download-config.json',page);
  if(!['http:','https:'].includes(page.protocol)||url.origin!==page.origin||url.username||url.password||url.href.includes('?')||url.href.includes('#'))
   throw Error('Download configuration must come from the game origin');
- const response=await fetcher(url,{signal,cache:'no-store',mode:'same-origin',credentials:'same-origin',redirect:'error'});
+ const response=await waitForDownload(fetcher(url,{signal,cache:'no-store',mode:'same-origin',credentials:'same-origin',redirect:'error'}),signal);
  check(signal);
  if(response.url&&new URL(response.url).origin!==page.origin)throw Error('Download configuration redirected outside the game origin');
  if(response.type==='opaque'||response.type==='opaqueredirect')throw Error('Download configuration response is unreadable');
  const config=response.status===404?DEFAULT_CONFIG:
-  response.ok?validateDownloadConfig(await response.json(),page):null;
+  response.ok?validateDownloadConfig(await waitForDownload(response.json(),signal),page):null;
  check(signal);
  if(!config)throw Error('Download configuration unavailable ('+response.status+')');
  downloadOrigin=config;
@@ -79,15 +80,20 @@ export async function fetchAssetDownload(value,options={}){
  check(request.signal);
  const original=new URL(value,pageURL),remote=assetDownloadURL(original,{pageURL,config});
  const isCompressedLocal=remote.origin===original.origin&&((remote.pathname.endsWith('.gz')&&!original.pathname.endsWith('.gz'))||(remote.pathname.endsWith('.zst.glb')&&!original.pathname.endsWith('.zst.glb')));
- const fetchOriginal=async()=>{check(request.signal);const response=await fetcher(original,request);check(request.signal);return response;};
+ const download=async(url,init)=>{
+  check(request.signal);
+  const response=await waitForDownload(fetcher(url,init),request.signal);
+  check(request.signal);
+  return response;
+ };
+ const fetchOriginal=()=>download(original,request);
  if(remote.href===original.href)return fetchOriginal();
  if(isCompressedLocal){
-  const response=await fetcher(remote,request);
-  check(request.signal);
-  return maybeGunzipResponse(response);
+  const response=await download(remote,request);
+  return waitForDownload(maybeGunzipResponse(response),request.signal);
  }
  let response;
- try{response=await fetcher(remote,{...request,mode:'cors',credentials:'omit'});}
+ try{response=await download(remote,{...request,mode:'cors',credentials:'omit'});}
  catch(error){
   check(request.signal);
   if(!config.fallbackToGameServer||!networkError(error))throw error;
@@ -95,7 +101,7 @@ export async function fetchAssetDownload(value,options={}){
  }
  check(request.signal);
  if(config.fallbackToGameServer&&AVAILABILITY_STATUS.has(response.status)){
-  await response.body?.cancel().catch(()=>{});
+  void response.body?.cancel().catch(()=>{});
   check(request.signal);
   return fetchOriginal();
  }

@@ -1,3 +1,4 @@
+import { sharedModelLoad, checkModelSource } from './shared-model-load.js';
 import { UTILITY_ASSETS } from '../shared/utility-assets.js';
 import {gameGLTFLoader, renderAsset} from './gltf-loader.js';
 import { DEFAULT_SKINS, getSkin } from '../shared/skins.js';
@@ -8,18 +9,22 @@ import { takePreloadedSkin } from './room-skin-preload.js';
 
 const models=new Map(),pending=new Map(),references=new Map(),pinned=new Set();
 const animations=new Map(),roomHands=new Set(),retries=new Map(),skinFallbacks=new Map();
+const pendingAnimations = new Map();
 async function skinAnimations(asset,options){
-  let task=animations.get(asset.sha256);
-  if(!task){
-    task=(async()=>{
-      const response=takePreloadedSkin(asset)||await fetchCachedAsset(new URL(asset.model,document.baseURI),{sha256:asset.sha256,bytes:asset.bytes,...options});
-      if(!response.ok)throw new Error(`武器动作下载失败 (${response.status})`);
-      return (await gameGLTFLoader(undefined,{signal:options.signal}).parseAsync(await response.arrayBuffer(),'')).animations;
-    })();
-    animations.set(asset.sha256,task);
+  const key=asset.sha256;
+  options.signal?.throwIfAborted();
+  if(animations.has(key))return animations.get(key);
+  return sharedModelLoad(pendingAnimations,key,options.signal,async signal=>{
+    const response=takePreloadedSkin(asset)||await fetchCachedAsset(new URL(asset.model,document.baseURI),{sha256:key,bytes:asset.bytes,...options,signal});
+    if(!response.ok)throw new Error(`武器动作下载失败 (${response.status})`);
+    const bytes=await response.arrayBuffer();
+    signal?.throwIfAborted();
+    const result=await gameGLTFLoader(undefined,{signal}).parseAsync(bytes,'');
+    checkModelSource(result.scene,signal);
+    animations.set(key,result.animations);
     if(animations.size>6)animations.delete(animations.keys().next().value);
-  }
-  try{return await task;}catch(error){if(animations.get(asset.sha256)===task)animations.delete(asset.sha256);throw error;}
+    return result.animations;
+  });
 }
 export function isSkinLocallyBundled(id){
   const skin=getSkin(id)||UTILITY_ASSETS[id];
@@ -81,21 +86,21 @@ function trimSkins(protect){
   }
 }
 export async function loadSkin(id,{onProgress,signal,timeoutMs=0,priority=false,streaming=false}={}){id=getSkin(id)?.id??id;
+  signal?.throwIfAborted();
   if(models.has(id))return models.get(id);
-  if(pending.has(id))return pending.get(id);
   const skin=getSkin(id)||UTILITY_ASSETS[id];if(!skin)throw new Error('未找到这款皮肤。');
-  const task=(async()=>{
+  return sharedModelLoad(pending,id,signal,async (signal,onProgress)=>{
     const response=takePreloadedSkin(skin)||await fetchCachedAsset(new URL(skin.model,document.baseURI).href,{sha256:skin.sha256,bytes:skin.bytes,signal,onProgress,timeoutMs,priority,streaming});
     if(!response.ok)throw new Error(`皮肤下载失败 (${response.status})`);
     const buffer=await response.arrayBuffer();
     signal?.throwIfAborted();
     const clips=skin.animation?await skinAnimations(skin.animation,{signal,timeoutMs,priority,streaming}):null;
+    signal?.throwIfAborted();
     const model=renderAsset(await gameGLTFLoader(undefined,{signal}).parseAsync(buffer,new URL('.',new URL(skin.model,document.baseURI)).href));
+    checkModelSource(model.scene,signal);
     if(clips)model.animations=clips;
     models.set(id,model);retries.delete(id);skinFallbacks.delete(id);trimSkins(id);return model;
-  })();
-  pending.set(id,task);
-  try{return await task;}catch(error){signal?.throwIfAborted();throw error;}finally{pending.delete(id);}
+  },onProgress);
 }
 
 function retainAndUploadRoomSkin(skinId,source,renderer){
@@ -139,7 +144,7 @@ export async function loadWeaponSkin(id,{signal,timeoutMs=0,priority=false,fallb
       if(candidate!==normalized)skinFallbacks.set(normalized,candidate);
       return {id:candidate,source};
     }catch(error){
-      if(signal?.aborted||!fallbackToDefault)throw error;
+      if(error?.name==='AbortError'||signal?.aborted||!fallbackToDefault)throw error;
       markSkinFailed(candidate);
     }
   }

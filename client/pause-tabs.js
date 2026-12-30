@@ -31,11 +31,15 @@ export function mountPauseDevices(resume, { toast, onChange, onSelect }) {
       : mode === 'mobile' ? '已切换为「手机 / 平板触屏」· 点击进入战场启用虚拟摇杆'
       : `已恢复「${deviceTypeSummary().statusText}」`);
   });
-  subscribeDeviceType(() => {
+  const unsubscribe = subscribeDeviceType(() => {
     sync();
     onChange?.();
   });
   sync();
+  return () => {
+    unsubscribe();
+    pauseDeviceRow.remove();
+  };
 }
 
 const PAUSE_TAB_ICONS = {
@@ -67,7 +71,7 @@ const ARSENAL_META = {
 export function mountPauseTabs({ pauseMenu, settingsUI, quickOnly = false }) {
   const card = pauseMenu?.querySelector('.pause-card');
   if (!card || card.dataset.tabbed === '1') {
-    return { activateTab: () => {} };
+    return { activateTab: () => {}, dispose() {} };
   }
   card.dataset.tabbed = '1';
 
@@ -281,5 +285,5 @@ export function mountPauseTabs({ pauseMenu, settingsUI, quickOnly = false }) {
     scroll.scrollTop = 0;
   }
 
-  return { activateTab };
+  return { activateTab, dispose() { settingsUI = null; } };
 }

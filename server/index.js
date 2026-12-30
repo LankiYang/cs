@@ -19,7 +19,7 @@ import {BOT_DIFFICULTIES,normalizeBotDifficulty} from '../shared/bot-difficulty.
 import { botCount, isAllowedWinTarget, QUICK_JOIN_WIN_TARGETS } from '../shared/match-rules.js';
 import { initPhysics } from '../shared/physics.js';
 import {MAP} from '../shared/map-data.js';
-import { leftMatch, retireVacantRoom } from './room-lifecycle.js';
+import { closeRoomServer, leftMatch, retireVacantRoom } from './room-lifecycle.js';
 import { createRoomLoop } from './room-loop.js';
 import { GameRoom, TICK_RATE, SNAPSHOT_RATE } from './game.js';
 import {CLIENT_BUILD,RULES_VERSION,ASSET_VERSION,compatibilityError} from '../shared/online-build.js';
@@ -29,7 +29,7 @@ import { verifyJoinToken } from './join-token.js';
 import { startControlPlaneReporter } from './control-plane-client.js';
 import { decodeInputBinary, encodeSnapshotBinary } from '../shared/binary-protocol.js';
 import { SnapshotChannel } from './engine/snapshot-channel.js';
-import { socketHeartbeat } from './engine/socket-heartbeat.js';
+import { closeAfterNotice, socketHeartbeat } from './engine/socket-heartbeat.js';
 import { computeSideVisibleEnemies, maskHiddenEnemy } from './visibility-culling.js';
 import { clusterIpHash, formatBanRemaining } from './ban-store.js';
 import { isInputEnvelope, decodeInputEnvelope } from '../shared/input-envelope.js';
@@ -200,6 +200,7 @@ export async function startGameServer({
   const publicDir = path.join(ROOT, 'public');
   const downloadConfig=serverDownloadConfig();
   let draining = false;
+  let closing;
   let reporter = null;
   const beginDrain = () => { draining = true; reporter?.reportNow(); };
   const server = createServer(async (req, res) => {
@@ -422,6 +423,7 @@ export async function startGameServer({
       if (socket.playerId) telemetry.recordServerRtt(socket.playerId, rtt);
     });
     socket.on('message', (data, binary) => {
+      if (socket.readyState !== WebSocket.OPEN || socket.afkKicked || socket.matchKicked) return;
       const now = Date.now();
       socket.tokens = Math.min(150, socket.tokens + (now - socket.tokensAt) * 0.09); socket.tokensAt = now;
       if (socket.tokens < 1) { workerMetrics.wsRateLimited++; error(socket, 'RATE_LIMIT', '请求过于频繁。'); socket.close(1008, 'Rate limit'); return; }
@@ -621,7 +623,7 @@ export async function startGameServer({
             onKick: ({ message }) => {
               socket.matchKicked = true;
               error(socket, 'ANTICHEAT_KICK', message || '检测到异常作弊行为，当前连接已断开。');
-              setTimeout(() => { try { socket.close(1008, 'Anti-cheat'); } catch {} }, 40);
+              closeAfterNotice(socket, 1008, 'Anti-cheat');
             },
           });
           if (tokenClaims?.jti) usedJTIs.set(tokenClaims.jti, tokenClaims.exp);
@@ -715,8 +717,10 @@ export async function startGameServer({
       } else error(socket, 'UNKNOWN_MESSAGE', '不支持的消息类型。');
     });
     socket.on('close', (code,reason) => {
+      socket.snapshots = socket.lastBinaryPlayers = socket.inputKey = null;
+      socket.pendingEvents.length = 0;
       if (socket.playerId) {
-        telemetry.finishSession(socket.playerId, socket.afkKicked ? 'afk_kick' : (code === 1000 ? 'normal' : `code_${code}`));
+        telemetry.finishSession(socket.playerId, closing ? 'shutdown' : socket.afkKicked ? 'afk_kick' : (code === 1000 ? 'normal' : `code_${code}`));
         antiCheat.endSession(socket.playerId);
       }
       const room = rooms.get(socket.roomCode);
@@ -738,6 +742,19 @@ export async function startGameServer({
       reporter?.reportNow();
     });
   });
+  // Once a room is terminal, delayed close callbacks must not save another
+  // reconnect session or re-enter its simulation to replace a player.
+  function retireRoom(room, code, reason) {
+    rooms.delete(room.code);
+    room.lifetime.held.clear();
+    if (code) {
+      for (const socket of room.clients.values()) {
+        if (socket.readyState === WebSocket.OPEN) socket.close(code, reason);
+      }
+    }
+    room.clients.clear();
+    room.players.clear();
+  }
   const tickTimer = createRoomLoop({
     rooms, tickRate:TICK_RATE, snapshotRate:SNAPSHOT_RATE,
     active(room,code,nowWall){
@@ -766,12 +783,7 @@ export async function startGameServer({
           const shouldCount = room.mode === 'deathmatch' || Boolean(controlled?.alive);
           if (advanceAfk(sock, nowWall, afk, shouldCount, (code, message) => error(sock, code, message))) {
             workerMetrics.afkKicks++;
-            const closeTimer = setTimeout(() => { try { sock.close(1000, 'AFK'); } catch {} }, 40);
-            closeTimer.unref?.();
-            const forceClose = setTimeout(() => {
-              if (sock.readyState !== WebSocket.CLOSED) { try { sock.terminate(); } catch {} }
-            }, 3000);
-            forceClose.unref?.();
+            closeAfterNotice(sock, 1000, 'AFK', 3000);
           }
         }
       }
@@ -800,11 +812,18 @@ export async function startGameServer({
           else socket.legacySkipToggle = false;
           const shouldCoalesce = (effectiveBuffered > 24576 && (nowWall - socket.lastSnapshotSentAt) < 250)
             || (legacyUdpBacklogged && socket.legacySkipToggle && !(sideSnap.events?.length));
-          if (stream && !stream.usesAck && stream.baseline && shouldCoalesce) {
-            if (sideSnap.events?.length && socket.pendingEvents.length < 128) {
-              for (const ev of sideSnap.events) socket.pendingEvents.push(ev);
+          if (stream?.usesAck && sideSnap.events.length) {
+            // Reliable events are independent of the ACK stream's state cadence.
+            socket.send(JSON.stringify({ type: 'events', events: sideSnap.events }));
+          }
+          if (stream?.baseline && shouldCoalesce) {
+            if (stream.usesAck) continue;
+            // Flush early if this whole batch cannot fit. Never truncate an
+            // event or let one large frame exceed the connection's queue cap.
+            if (socket.pendingEvents.length + sideSnap.events.length <= 128) {
+              socket.pendingEvents.push(...sideSnap.events);
+              continue;
             }
-            continue;
           }
           if (socket.binaryProtocol === 2) {
             const frame = encodeSnapshotBinary(sideSnap, socket.lastBinaryPlayers);
@@ -812,10 +831,6 @@ export async function startGameServer({
             socket.send(frame, { compress: false });
           } else if (stream) {
             const view = snapshotForPlayer(sideSnap, socket.playerId);
-            if (stream.usesAck && view.events?.length) {
-              // Gameplay events use the reliable channel even if the state is throttled.
-              socket.send(JSON.stringify({ type: 'events', events: view.events }));
-            }
             // Only ordered clients with the identical side projection share serialized
             // deltas. Never cache a player's predictions, ACK IDs or queued events.
             const shared = !stream.usesAck && view === sideSnap && !socket.pendingEvents.length;
@@ -848,6 +863,8 @@ export async function startGameServer({
     onError(e,room){
       console.error('[room '+room.code+']', e);
       for(const socket of room.clients.values())error(socket,'SIMULATION_ERROR','房间模拟出现错误，请重新加入。');
+      retireRoom(room, 1011, 'Simulation error');
+      reporter?.reportNow();
     },
     measure:(duration,delay)=>performanceMetrics.record(duration,delay),
   }).start();
@@ -857,13 +874,10 @@ export async function startGameServer({
     for (const [jti, exp] of usedJTIs) {
       if (nowSec > exp) usedJTIs.delete(jti);
     }
-    for (const [code, room] of rooms) {
+    for (const room of rooms.values()) {
       room.lifetime.prune(nowMs);
       if (matchEndCleanupMs > 0 && room.match?.status === 'ended' && room.matchEndedWallAt > 0 && nowMs - room.matchEndedWallAt >= matchEndCleanupMs) {
-        rooms.delete(code);
-        for (const sock of room.clients.values()) {
-          try { if (sock.readyState === WebSocket.OPEN) sock.close(1000, 'Match ended'); } catch {}
-        }
+        retireRoom(room, 1000, 'Match ended');
         reporter?.reportNow();
         continue;
       }
@@ -874,8 +888,17 @@ export async function startGameServer({
       else socket.heartbeat();
     }
   }, 10000);
-  try { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(); }); }); }
-  catch (e) { clearInterval(tickTimer); clearInterval(heartbeatTimer); wss.close(); throw e; }
+  try {
+    await new Promise((resolve, reject) => {
+      wss.once('error', reject);
+      server.listen(port, host, () => { wss.off('error', reject); resolve(); });
+    });
+  } catch (e) {
+    clearInterval(tickTimer);
+    clearInterval(heartbeatTimer);
+    await Promise.all([closeRoomServer(server, wss), closeTelemetry()]);
+    throw e;
+  }
   const actualPort = server.address().port;
   if (controlPlaneUrl) {
     const advertisedMapId = privateMap?.mapId || MAP.id || 'de_dust2';
@@ -927,13 +950,13 @@ export async function startGameServer({
       },
     });
   }
-  let closed = false;
-  const close = async () => {
-    if (closed) return; closed = true; clearInterval(tickTimer); clearInterval(heartbeatTimer);
-    await closeTelemetry();
-    await reporter?.stop();
-    for (const socket of wss.clients) socket.terminate();
-    await Promise.all([new Promise(resolve => wss.close(resolve)), new Promise(resolve => server.close(resolve))]); rooms.clear();
+  const close = () => {
+    if (closing) return closing;
+    clearInterval(tickTimer);
+    clearInterval(heartbeatTimer);
+    for (const room of rooms.values()) retireRoom(room);
+    closing = Promise.all([closeRoomServer(server, wss), reporter?.stop()]).then(closeTelemetry);
+    return closing;
   };
   return { server, wss, rooms, port: actualPort, maxRooms, close, beginDrain, isDraining: () => draining, reporter };
 }

@@ -265,7 +265,7 @@ export function selectResumeDevice(canvas, touch, pointerType) {
 // code decides when input is live and what a lock change means for its menus.
 export function bindMatchInput({
   canvas, controls, look, onLockChange, onUntrusted, onBlur, onHidden, onVisible,
-  onResize, onMouseDown, onLeave, onDrag, dragging, onLockedDelta,
+  onResize, onMouseDown, onMouseCancel, onLeave, onDrag, dragging, onLockedDelta,
   rawEnabled, onRaw, rawUntil, canLook = () => true,
 }) {
   const remove = [];
@@ -311,7 +311,12 @@ export function bindMatchInput({
     if (!e.relatedTarget && !(e.clientX > 0 && e.clientX < innerWidth && e.clientY > 0 && e.clientY < innerHeight))
       onLeave();
   });
-  listen(window, 'pointercancel', e => { if (e.pointerType === 'mouse') onLeave(); });
+  listen(window, 'pointercancel', e => {
+    if (e.pointerType !== 'mouse') return;
+    if (!locked()) return onLeave();
+    controls.cancelMouseButtons();
+    onMouseCancel?.();
+  });
   const block = e => { if (locked() || dragging()) e.preventDefault(); };
   const blockAux = e => { if ([1, 3, 4].includes(e.button)) block(e); };
   for (const name of ['contextmenu', 'dragstart', 'selectstart']) listen(document, name, block);

@@ -1,4 +1,4 @@
-import { encodeDeltaSnapshot } from '../shared/snapshot-delta.js';
+import { encodeDeltaSnapshot, rememberSnapshot } from '../shared/snapshot-delta.js';
 
 // One window per connection. The caller supplies a visibility-filtered snapshot.
 // Events travel separately and are never part of a future baseline.
@@ -55,13 +55,7 @@ export class SnapshotSender {
       this.lastFull = now;
       packet = { ...state, sid };
     }
-    this.sent.set(sid, { state, sentAt: now, marker });
-    if (this.sent.size > 30) {
-      const it = this.sent.keys();
-      let oldest = it.next().value;
-      if (oldest === this.ack) oldest = it.next().value;
-      this.sent.delete(oldest);
-    }
+    rememberSnapshot(this.sent, sid, { state, sentAt: now, marker }, this.ack);
     return packet;
   }
 }

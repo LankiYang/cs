@@ -57,6 +57,7 @@ import { getCase } from '../shared/cases.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
 import { shopControls } from './engine/shop-controls.js';
 import { WeaponShop } from './shop.js';
+import './equipment.css';
 import {LoadoutMenu} from './loadout-menu.js';
 import { AgentMenu } from './agent-menu.js';
 import { loadAgent,loadAgentArms,loadedPlayerAsset,requestAgent } from './player-assets.js';
@@ -407,13 +408,14 @@ function recoverConnection(event,options){
 
 function arenaMatch(){
   let totalRounds=Number(new URLSearchParams(location.search).get('winTarget'));
-  let round,entry,room,weapon=arenaWeapon,seat,watchdog,inputTimer,lastFrame;
+  let round,room,weapon=arenaWeapon,seat,watchdog,inputTimer,lastFrame;
   function disconnect(){
     clearInterval(inputTimer);
     clearInterval(watchdog);
     closeMatchSocket();
     snapshots.reset();
     round?.dispose();
+    round=null;
   }
   function finish(intentional=false){
     if(intentional)leaveSession();
@@ -421,9 +423,9 @@ function arenaMatch(){
     disposePage();
   }
   async function start({code='',quickJoin=false,winTarget}={}){
-    if(entry||pageDisposed)return;
+    if(matchSession.active||pageDisposed)return;
     if(winTarget!==undefined&&winTarget!==null&&winTarget!=='')totalRounds=Number(winTarget);
-    entry=matchSession.begin();
+    const entry=matchSession.begin();
     room=code;
     pendingRoomPassword=quickJoin?'':consumeStagedRoomPassword(privateMap.mapId,room,!!room);
     if(quickJoin)autoSwitchSession=roomSearch(arenaMode);
@@ -451,7 +453,8 @@ function arenaMatch(){
     }
   }
   function connect(){
-    if(entry.aborted)return;
+    const entry=matchSession.signal;
+    if(!entry||entry.aborted)return;
     const resume=matchSession.ticket(room);
     const ws=socket=openTransport(activeSocketURL,activeWsFallbackUrls,!useRtc());
     lastFrame=performance.now();
@@ -479,8 +482,9 @@ function arenaMatch(){
         return connect();
       }
       if(msg.type==='matchEnded'){
+        const completed=round;
         finish(true);
-        round.showResult(msg.wins);
+        completed.showResult(msg.wins);
         return;
       }
       if(msg.type==='welcome'){
@@ -1727,7 +1731,7 @@ fallbackResumeButton.textContent='平台限制无法锁定鼠标？点此用自�
 fallbackResumeButton.hidden=true;
 $('resume-button')?.after(pauseEntryHint,fallbackResumeButton);
 
-mountPauseDevices($('resume-button'), {
+const unmountDevices = mountPauseDevices($('resume-button'), {
   toast: message => hud.toast(message),
   onSelect: () => setPauseEntryHint('',{showFallback:false}),
   onChange() {
@@ -2528,7 +2532,8 @@ const pageHooks={
     releaseMatchResources();
     unbindMatchInput();unbindResume();pointerGuard.disconnect();
     globalThis.visualViewport?.removeEventListener?.('resize',resizeViewport);
-    chat.dispose();controls.destroy();touchControls?.dispose();mobileAim.dispose();
+    unmountDevices();pauseTabs?.dispose();settingsUI.dispose();crosshair.dispose();
+    shop.dispose();chat.dispose();controls.destroy();touchControls?.dispose();mobileAim.dispose();
     effects.dispose();utilityEffects.dispose();droppedWeapons.dispose();
     mapResultCache?.atelier?.dispose?.();
   }

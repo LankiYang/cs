@@ -9,17 +9,20 @@ import { preparePlayerRig } from '../player-assets.js';
 
 // Reuse the standard rig preparation with the two files served by this map.
 export async function squadAssets(signal) {
-  const loader = gameGLTFLoader();
+  signal?.throwIfAborted();
+  const loader = gameGLTFLoader(undefined, { signal });
   const [agent, motions] = await Promise.allSettled(
     ['squad', 'stances'].map(async (key) => {
       const bytes = await readRoomModel(getStaticRuntime()
         ? 'assets/characters-cs2/' + (key === 'squad' ? 'ct-sas' : 'animations') + '.glb'
         : 'gear/' + key, signal);
+      signal?.throwIfAborted();
       return loader.parseAsync(bytes, new URL('gear/', location.href).href);
     })
   );
   const scene = agent.value?.scene;
   try {
+    signal?.throwIfAborted();
     if (agent.status === 'rejected') throw agent.reason;
     if (motions.status === 'rejected') throw motions.reason;
     if (!motions.value.animations.some((c) => c.name === 'rifle/idle') || !scene.getObjectByName('wpn'))
@@ -28,6 +31,9 @@ export async function squadAssets(signal) {
   } catch (error) {
     disposeModelSource(scene);
     throw error;
+  } finally {
+    // Only the animation tracks are retained by preparePlayerRig.
+    disposeModelSource(motions.value?.scene);
   }
 }
 

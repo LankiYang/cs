@@ -1,3 +1,4 @@
+import {waitForDownload} from './download-queue.js';
 import {getCacheStorage} from './cache-storage.js';
 import {getStaticRuntime,resolveStaticMapFile,maybeGunzipResponse} from '../shared/static-runtime.js';
 import {sha256Hex} from '../shared/sha256.js';
@@ -98,6 +99,14 @@ async function evictOldestMapEntries(cache,targetFreeBytes,protectKey){
 
 export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorage()}={}) {
  return async(value,options={})=>{
+  const {signal}=options;
+  signal?.throwIfAborted();
+  const request=async (url,init)=>{
+   signal?.throwIfAborted();
+   const response=await waitForDownload(fetcher(url,init),signal);
+   signal?.throwIfAborted();
+   return response;
+  };
   const original=new URL(value),remote=privateMapDownloadURL(original,config);
   const rt=getStaticRuntime();
   const versionSha=/^[a-f0-9]{64}$/i.test(original.searchParams.get('v')||'')?original.searchParams.get('v').toLowerCase():null;
@@ -107,17 +116,19 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
     options={...options,cache:'default'};
   }
   const cacheable=Boolean(config.flatOnly && versionSha);
-  const cache=cacheable?await openMapCache(cachesApi):null;
+  const cache=cacheable?await waitForDownload(openMapCache(cachesApi),signal):null;
   const cacheKey=cache?mapCacheKey(versionSha,globalThis.location?.href||original.origin):null;
   if(cache&&cacheKey){
    const pending=pendingMapWrites.get(cacheKey);
-   if(pending){try{await pending;}catch{}}
+   if(pending)await waitForDownload(pending,signal);
    try{
-    const hit=await cache.match(cacheKey);
-    if(hit){recentMapAccess.set(cacheKey,Date.now());options.signal?.throwIfAborted();return hit;}
-   }catch{}
+    const hit=await waitForDownload(cache.match(cacheKey),signal);
+    signal?.throwIfAborted();
+    if(hit){recentMapAccess.set(cacheKey,Date.now());return hit;}
+   }catch{signal?.throwIfAborted();}
   }
   const saveToCache=(response)=>{
+   signal?.throwIfAborted();
    if(!cache||!cacheKey||!(response instanceof Response)||!response.ok||response.type==='opaque')return response;
    const ctype=(response.headers.get('content-type')||'').toLowerCase();
    if(ctype.includes('text/html')&&!original.pathname.endsWith('.html'))return response;
@@ -125,11 +136,11 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
     const cloned=response.clone();
     const write=(async()=>{
      try{
-      const buf=await cloned.arrayBuffer();
+      const buf=await waitForDownload(cloned.arrayBuffer(),signal);
       if(!buf.byteLength)return;
       if(versionSha){
        const actualSha=await sha256Hex(buf);
-       if(actualSha!==versionSha)return;
+       if(signal?.aborted||actualSha!==versionSha)return;
       }
       const nowTs=Date.now();
       const headers=new Headers(response.headers);
@@ -141,13 +152,14 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
       headers.set('x-dust2-atime',String(nowTs));
       const putOnce=()=>cache.put(cacheKey,new Response(buf,{status:200,headers}));
       try{
-       await putOnce();
+       await waitForDownload(putOnce(),signal);
        recentMapAccess.set(cacheKey,nowTs);
        requestMapPersistentStorage();
       }catch{
+       if(signal?.aborted)return;
        const freed=await evictOldestMapEntries(cache,Math.max(buf.byteLength*2,16*1024*1024),cacheKey);
-       if(freed>0){
-        await putOnce();
+       if(freed>0&&!signal?.aborted){
+        await waitForDownload(putOnce(),signal);
         recentMapAccess.set(cacheKey,nowTs);
         requestMapPersistentStorage();
        }
@@ -159,7 +171,7 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
    }catch{}
    return response;
   };
-  if(remote.href===original.href)return saveToCache(await fetcher(original,options));
+  if(remote.href===original.href)return saveToCache(await request(original,options));
   options.signal?.throwIfAborted();
   const isLocalStatic=Boolean(rt&&globalThis.location&&remote.origin===globalThis.location.origin);
   if(isLocalStatic){
@@ -171,11 +183,11 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
     const diskRel=/^(?:map\.json|nav\.json|nav-audit\.json|physics\.f32|physics\.vidx|physics-mask\.u8|physics-groups\.json)$/.test(extracted.relative)?'compiled/'+extracted.relative:extracted.relative;
     const cdnFallback=new URL('./'+config.id+'/'+diskRel,fallbackMapBase);
     cdnFallback.search=original.search;
-    return saveToCache(await fetcher(cdnFallback,{...options,mode:'cors',credentials:'omit'}));
+    return saveToCache(await request(cdnFallback,{...options,mode:'cors',credentials:'omit'}));
    };
    let response;
    try{
-    response=await fetcher(remote,options);
+    response=await request(remote,options);
    }catch(err){
     options.signal?.throwIfAborted();
     if(err?.name==='AbortError')throw err;
@@ -185,13 +197,13 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
    }
    options.signal?.throwIfAborted();
    if(!response.ok&&[404,408,429,500,502,503,504].includes(response.status)){
-    await response.body?.cancel().catch(()=>{});
+    void response.body?.cancel().catch(()=>{});
     const fb=await tryCdnFallback();
     if(fb)return fb;
    }
    const isWrapped=(remote.pathname.endsWith('.gz')&&!original.pathname.endsWith('.gz'))||(remote.pathname.endsWith('.zst.glb')&&!original.pathname.endsWith('.zst.glb'));
    try{
-    const out=isWrapped?await maybeGunzipResponse(response):response;
+    const out=isWrapped?await waitForDownload(maybeGunzipResponse(response),signal):response;
     return saveToCache(out);
    }catch(err){
     options.signal?.throwIfAborted();
@@ -201,16 +213,16 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
    }
   }
   let response;
-  try{response=await fetcher(remote,{...options,mode:'cors',credentials:'omit'});}
+  try{response=await request(remote,{...options,mode:'cors',credentials:'omit'});}
   catch(error){
    options.signal?.throwIfAborted();
    if(!config.downloadFallbackToGameServer||error?.name==='AbortError'||!['TypeError','NetworkError'].includes(error?.name))throw error;
-   return saveToCache(await fetcher(original,options));
+   return saveToCache(await request(original,options));
   }
   if(config.downloadFallbackToGameServer&&[404,408,429,500,502,503,504].includes(response.status)){
-   await response.body?.cancel().catch(()=>{});
+   void response.body?.cancel().catch(()=>{});
    options.signal?.throwIfAborted();
-   return saveToCache(await fetcher(original,options));
+   return saveToCache(await request(original,options));
   }
   return saveToCache(response);
  };

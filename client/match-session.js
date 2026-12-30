@@ -93,9 +93,13 @@ export class MatchSession {
     if (!this.active) return;
     if (preserve) this.remember();
     else if (this.seat) saveStoredResume(this.mapId, this.seat.room, null, 0);
-    this.controller.abort();
+    // Abort reasons may carry a stack pointing back to every UI object in the
+    // failed round. Drop our reference before notifying pending callbacks.
+    const controller = this.controller;
+    this.controller = null;
     this.clearRetry();
     this.seat = null;
+    controller.abort();
   }
 }
 

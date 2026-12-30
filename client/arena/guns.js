@@ -2,6 +2,7 @@ import { getStaticRuntime } from '../../shared/static-runtime.js';
 import { mountSunBlade, mirrorGrip, wristPose, edgeWake } from '../infection/sun-blades.js';
 import { gameGLTFLoader } from '../gltf-loader.js';
 import { readRoomModel } from '../role-models.js';
+import { disposeModelSource } from '../resource-lifecycle.js';
 import { ViewWeapon, loadWeaponAnimations } from '../viewmodel.js';
 import { loadWeaponSkin, weaponSkinId, loadedSkin } from '../skin-assets.js';
 import { loadGlove } from '../glove-assets.js';
@@ -78,26 +79,33 @@ export class ArenaWeapons extends ViewWeapon {
     const { id: skinId, source } = model;
     const skin = getSkin(skinId) || UTILITY_ASSETS[skinId];
     const family = dual ? 'knife' : skin.animationFamily || gun;
-    let animations = source.animations;
-    if (dual || (!skin.animation && family === gun)) {
-      if (getStaticRuntime()) {
-        this.commonMotion ??= loadWeaponAnimations(signal)
+    let animations = source.animations, common;
+    const separateMotion = dual || (!skin.animation && family === gun);
+    if (separateMotion) {
+      if (this.motion.has(id)) {
+        animations = this.motion.get(id);
+      } else if (getStaticRuntime()) {
+        common = this.commonMotion ??= loadWeaponAnimations(signal)
           .then(clip => clip.animations)
           .catch(error => { this.commonMotion = null; throw error; });
-        const clips = await this.commonMotion;
+        animations = await common;
         if (signal.aborted) return;
-        this.motion.set(id, clips);
-      } else if (!this.motion.has(id)) {
+      } else {
         const bytes = await readRoomModel('gear/' + id + '-motion?v=2', signal, utility);
         if (signal.aborted) return;
         const clip = await this.loader.parseAsync(bytes, new URL('gear/', location.href).href);
+        disposeModelSource(clip.scene);
         if (signal.aborted) return;
-        this.motion.set(id, clip.animations);
+        animations = clip.animations;
       }
-      animations = this.motion.get(id);
     }
-    if (!animations.some((c) => c.name === family + '/idle')) throw Error('Missing idle clip');
-    if (utility && !animations.some((c) => c.name === family + '/throw')) throw Error('Missing throw clip');
+    // Do not pin a malformed motion response across the next retry.
+    for (const action of utility ? ['idle', 'throw'] : ['idle']) {
+      if (animations?.some(c => c.name === family + '/' + action)) continue;
+      if (common && this.commonMotion === common) this.commonMotion = null;
+      throw Error('Missing ' + action + ' clip');
+    }
+    if (separateMotion) this.motion.set(id, animations);
     this.ready.set(id, { skinId, ...appearance });
   }
   set(id, key) {
@@ -181,6 +189,7 @@ export class ArenaWeapons extends ViewWeapon {
     this.motion.clear();
     this.retryAt.clear();
     this.appearance = null;
+    this.commonMotion = null;
   }
   reset() {
     this.restoreGrip();

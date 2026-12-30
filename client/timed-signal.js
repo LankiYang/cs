@@ -1,4 +1,4 @@
-export function createTimedSignal(parentSignal, timeoutMs, streaming = false) {
+export function createTimedSignal(parentSignal, timeoutMs, streaming = false, deferred = false) {
   if (!(timeoutMs > 0))
     return { signal: parentSignal, reset: () => {}, cleanup: () => {}, isTimedOut: () => false };
   const controller = new AbortController();
@@ -19,8 +19,11 @@ export function createTimedSignal(parentSignal, timeoutMs, streaming = false) {
     controller.abort(makeTimeoutError());
   };
   const reset = () => {
+    if (controller.signal.aborted) return;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(onTimeout, timeoutMs);
+    // Queued transfers start both deadlines only when a slot becomes available.
+    if (!maxTimer) maxTimer = setTimeout(onTimeout, streaming ? 45000 : Math.max(Math.round(timeoutMs * 2.5), 18000));
   };
   const cleanup = () => {
     if (idleTimer) {
@@ -36,10 +39,7 @@ export function createTimedSignal(parentSignal, timeoutMs, streaming = false) {
   if (parentSignal?.aborted) onParentAbort();
   else {
     parentSignal?.addEventListener('abort', onParentAbort, { once: true });
-    reset();
-    // A visible in-match weapon already has a playable fallback. Allow a slow
-    // transfer to finish while bytes keep arriving, with the same idle limit.
-    maxTimer = setTimeout(onTimeout, streaming ? 45000 : Math.max(Math.round(timeoutMs * 2.5), 18000));
+    if (!deferred) reset();
   }
   return { signal: controller.signal, reset, cleanup, isTimedOut: () => timedOut };
 }

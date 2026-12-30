@@ -48,6 +48,8 @@ export class MobileAim{
   window.addEventListener('orientationchange',resetOrientation);
   const unsubscribe=storage.subscribe?.(key=>{if(key===MOTION_KEY)this.applySettings(normalizeMotion(storage.readJSON(MOTION_KEY)));});
   this.dispose=()=>{
+   clearInterval(this.settingsTimer);
+   this.settingsTimer=null;
    this.clear();
    nativeHost.listeners.delete(nativeSample);
    document.removeEventListener('pointerdown',pointer,{capture:true});
@@ -192,5 +194,6 @@ export function mountMobileAimSettings(settingsUI,aim){
  }
  calibrateButton.onclick=async()=>{await aim.authorize();aim.calibrate();sync();};
  sync();
- setInterval(()=>{if(!settingsUI.element.hidden&&!panel.hidden)sync();},500);
+ clearInterval(aim.settingsTimer);
+ aim.settingsTimer=setInterval(()=>{if(!settingsUI.element.hidden&&!panel.hidden)sync();},500);
 }

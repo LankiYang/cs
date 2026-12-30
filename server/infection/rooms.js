@@ -1,6 +1,7 @@
 import { arenaMode } from '../arena-modes.js';
 import { say } from '../team-social.js';
 import { afkLimits, initAfkState, resetAfkState, isActiveInputMessage, advanceAfk } from '../afk.js';
+import { closeAfterNotice } from '../engine/socket-heartbeat.js';
 import { RoomLifetime } from '../room-lifecycle.js';
 import { SnapshotChannel } from '../engine/snapshot-channel.js';
 import { randomUUID, randomInt } from 'node:crypto';
@@ -118,7 +119,7 @@ export class Room {
         peer.securityKicked = true;
         if (socket?.readyState === 1) {
           socket.send(JSON.stringify({ type: 'error', code: 'ANTICHEAT_KICK', message }));
-          setTimeout(() => socket.close(1008, 'Anti-cheat'), 40).unref?.();
+          closeAfterNotice(socket, 1008, 'Anti-cheat');
         }
       },
     });
@@ -135,7 +136,7 @@ export class Room {
         socket.send(JSON.stringify({ type: 'error', code, message })));
       if (!kicked) continue;
       this.disconnect(peer, socket, true);
-      setTimeout(() => socket.close(1000, 'AFK'), 40).unref?.();
+      closeAfterNotice(socket, 1000, 'AFK');
     }
   }
   finishSecurity(peer, reason = 'disconnect') {
@@ -307,6 +308,9 @@ export class Room {
     }
     if (this.match.state.phase === 'warmup') peer.waiting = false;
     peer.securityKicked = false;
+    // Attribute events between publications before this seat gains a new session.
+    if (this.lifetime.empty) this.securityCursor = this.match.serial;
+    else this.securityEvents(this.match.events);
     peer.socket = socket;
     initAfkState(peer, Date.now());
     peer.views = new Map();
@@ -350,15 +354,26 @@ export class Room {
       this.rules.release(this.match, peer.id, peer.afkKicked);
     }
   }
+  detach(peer, reason) {
+    this.finishSecurity(peer, reason);
+    peer.socket = null;
+    peer.stream = null;
+    peer.views.clear();
+  }
+  // A stopped or failed host will never advance reservations again. Do not
+  // invoke match logic here, since a simulation failure can trigger disposal.
+  dispose(reason) {
+    if (reason === 'shutdown') this.securityEvents(this.match.events);
+    for (const peer of this.peers.values()) this.detach(peer, reason);
+    this.peers.clear();
+    this.lifetime.held.clear();
+  }
   disconnect(peer, socket, left = false) {
     if (peer.socket !== socket || this.peers.get(peer.secret) !== peer) return;
     this.securityEvents(this.match.events);
     if (peer.securityKicked) left = true;
     const reason = peer.afkKicked ? 'afk_kick' : peer.securityKicked ? 'ac_kick' : left ? 'normal' : 'disconnect';
-    this.finishSecurity(peer, reason);
-    peer.socket = null;
-    peer.stream = null;
-    peer.views.clear();
+    this.detach(peer, reason);
     if (!peer.waiting) this.match.link(peer.id, false);
     if (left) this.release(peer);
     else this.lifetime.reserve(peer.secret, peer, arenaRules.grace * 1000);
@@ -448,6 +463,12 @@ export class Room {
     }
   }
   publish(now = Date.now()) {
+    // Keep the simulation running during the grace period, without building
+    // public snapshots or attributing offline events to a returning player.
+    if (this.lifetime.empty) {
+      this.securityCursor = this.match.serial;
+      return;
+    }
     this.published++;
     const current = { ...this.match.snapshot(), type: 'snapshot', room: this.key, tick: this.match.frames };
     for (const peer of this.peers.values()) {
@@ -467,7 +488,7 @@ export class Room {
       const socket = peer.socket;
       if (!socket || socket.readyState !== 1) continue;
       if (peer.round !== this.round) this.resetStream(peer);
-      if (socket.bufferedAmount > 128 * 1024) {
+      if (socket.bufferedAmount > 128 * 1024 || socket.gatewayBufferedBytes > 128 * 1024) {
         if (socket.bufferedAmount > 512 * 1024) socket.terminate();
         peer.full = true;
         continue;

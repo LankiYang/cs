@@ -51,5 +51,19 @@ export function leftMatch(code, reason) {
 export function retireVacantRoom(rooms, key, room, wallNow = Date.now()) {
   const { emptyUntil } = room.lifetime;
   if (emptyUntil === null || wallNow < emptyUntil || rooms.get(key) !== room) return false;
-  return rooms.delete(key);
+  // A saved loadout that did not keep the room alive, or a simulation
+  // lagging behind the wall deadline, can still own a reservation here.
+  rooms.delete(key);
+  room.lifetime.prune(Infinity);
+  return true;
+}
+
+// Stop accepting upgrades first. The HTTP server owns ordinary requests,
+// while upgraded connections have to be terminated by their own host.
+export function closeRoomServer(http, wss) {
+  const socketsClosed = new Promise(resolve => wss.close(resolve));
+  const httpClosed = new Promise(resolve => http.close(resolve));
+  for (const socket of wss.clients) socket.terminate();
+  http.closeAllConnections();
+  return Promise.all([socketsClosed, httpClosed]);
 }

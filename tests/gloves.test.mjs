@@ -290,8 +290,10 @@ test('build-toy-and-cdn skips gltfpack for glove models and guards against UV st
 });
 
 test('rebuilt Toy package glove GLBs preserve TEXCOORD_0 on every mesh primitive', (t) => {
-  const toyGloveDir = path.join(ROOT, 'artifacts/deploy/toy-package/assets/gloves/models');
+  const packageRoot = process.env.PERF_TOY_TEST_DIR || path.join(ROOT, 'artifacts/deploy/toy-package');
+  const toyGloveDir = path.join(packageRoot, 'assets/gloves/models');
   if (!fs.existsSync(toyGloveDir)) {
+    assert.ok(!process.env.PERF_TOY_TEST_DIR, 'Missing glove models in the specified Toy build');
     t.skip('toy-package not built on disk');
     return;
   }

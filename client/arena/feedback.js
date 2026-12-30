@@ -3,17 +3,20 @@ import { preferences } from '../persistence.js';
 
 // The match owns the audio context and sound banks across role changes.
 export function feedback(primary, audio, music) {
+  let disposed = false;
   let cue = '';
   const steps = new Map();
   let current = '',
     preparing;
   function unlock() {
+    if (disposed) return;
     audio.setVolume(preferences.getItem('dust2.volume') ?? 0.6);
     void audio.resume().catch(() => {});
     if (!preparing) {
       preparing = audio
         .prepareSamples()
         .then(() => {
+          if (disposed) return;
           for (const gun of new Set([primary, 'deagle', 'knife', current])) if (gun) audio.prepareWeapon(gun);
         })
         .catch(() => {
@@ -22,7 +25,7 @@ export function feedback(primary, audio, music) {
     }
   }
   function update(state, me, yaw, teamOf, waiting, listener) {
-    if (!audio.ready) return;
+    if (disposed || !audio.ready) return;
     if (!waiting) {
       const nextCue = state.winner
         ? state.winner === 'draw'
@@ -77,11 +80,22 @@ export function feedback(primary, audio, music) {
     }
   }
   function reset() {
+    if (disposed) return;
     steps.clear();
     cue = '';
     music.stop();
     current = '';
     audio.stopAll({ keepSession: true });
   }
-  return { audio, music, unlock, update, resetView: () => steps.clear(), reset, tone: (...args) => audio.beep(...args) };
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    steps.clear();
+    music.stop();
+    audio.stopAll();
+  }
+  return {
+    audio, music, unlock, update, resetView: () => steps.clear(), reset, dispose,
+    tone(...args) { if (!disposed) return audio.beep(...args); },
+  };
 }

@@ -93,6 +93,7 @@ export class TouchControls {
   this.media.removeEventListener?.('change',this.mediaChanged);
   this.fineMedia.removeEventListener?.('change',this.mediaChanged);
   this._unsubDevice?.();
+  this._unsubSettingsDevice?.();
   this._disposeLayout?.();
   this.element.remove();
  }
@@ -213,7 +214,8 @@ export function mountTouchSettings(settingsUI,touch){
   panel.querySelector('#touch-size-value').textContent=Math.round(touch.settings.size*100)+'%';
  };
  sync();
- subscribeDeviceType(()=>{sync();});
+ touch._unsubSettingsDevice?.();
+ touch._unsubSettingsDevice=subscribeDeviceType(sync);
  mountTouchLayout(panel,modal,touch);
  for(const [id,key] of [['touch-mode','mode'],['touch-sensitivity','sensitivity'],['touch-zoom-sensitivity','zoomSensitivity'],['touch-size','size']])panel.querySelector('#'+id).addEventListener('input',e=>{touch.configure({[key]:key==='mode'?e.target.value:Number(e.target.value)});sync();});
  for(const [id,key] of [['touch-mode','mode']])panel.querySelector('#'+id).addEventListener('change',e=>{touch.configure({[key]:e.target.value});sync();});

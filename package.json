@@ -19,6 +19,8 @@
     "test:maps": "node scripts/test-with-maps.mjs",
     "bench:ai": "node scripts/bench-arena-ai.mjs",
     "bench:groups": "node scripts/bench-arena-groups.mjs",
+    "bench:fps": "node --expose-gc scripts/bench-fps-soak.mjs",
+    "qa:teardown": "node scripts/qa-fps-teardown.mjs",
     "test:engine": "node --test --test-concurrency=2 tests/engine-*.mjs tests/snapshot-*.mjs",
     "assets:fetch": "node scripts/fetch-assets.mjs",
     "assets:check": "node scripts/fetch-assets.mjs --check",

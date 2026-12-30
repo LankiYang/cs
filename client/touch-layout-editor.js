@@ -473,6 +473,7 @@ export function mountTouchLayout(panel, modal, touch) {
   window.addEventListener('orientationchange', onRotate);
   touch._disposeLayout = () => {
     clearTimeout(timer);
+    editor.remove();
     window.removeEventListener('resize', onResize);
     window.removeEventListener('orientationchange', onRotate);
     globalThis.visualViewport?.removeEventListener('resize', onResize);

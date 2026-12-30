@@ -1,5 +1,5 @@
 import { workerTelemetry } from '../worker-telemetry.js';
-import { leftMatch, retireVacantRoom } from '../room-lifecycle.js';
+import { closeRoomServer, leftMatch, retireVacantRoom } from '../room-lifecycle.js';
 import { createRoomLoop } from '../room-loop.js';
 import { socketHeartbeat } from '../engine/socket-heartbeat.js';
 import { newRoomCode, roomPassword, roomAdmissionError } from '../room-access.js';
@@ -32,17 +32,14 @@ export async function launch(options) {
   running = true;
   try {
     const host = await createHost(options);
-    let closed = false;
+    let closing;
     return {
       ...host,
       close() {
-        if (closed) return;
-        closed = true;
-        try {
-          return host.close();
-        } finally {
-          running = false;
-        }
+        if (closing) return closing;
+        closing = host.close();
+        running = false;
+        return closing;
       },
     };
   } catch (error) {
@@ -269,6 +266,7 @@ async function createHost({
       retireVacantRoom(rooms, room.key, room);
     });
     socket.on('message', (bytes, binary) => {
+      if (socket.readyState !== 1) return;
       if (binary) return socket.close(4000, '仅接受 JSON');
       const now = performance.now();
       if (now - epoch >= 1000) {
@@ -340,7 +338,7 @@ async function createHost({
           rooms.set(room.key, room);
           clearTimeout(timeout);
         } else {
-          if (peer.socket !== socket) return;
+          if (peer.socket !== socket || peer.securityKicked) return;
           if (msg?.ackSid !== undefined) room.acknowledge(peer, msg.ackSid);
           if (msg?.type === 'ping' && Number.isFinite(msg.time)) {
             telemetry.recordClientPing(peer.securityId, { rtt: msg.rtt, fps: msg.fps });
@@ -350,8 +348,7 @@ async function createHost({
             // explicit so the shared protocol does not classify it as unknown.
           }
           else if (msg?.type === '_bp') {
-            // Gateway backpressure telemetry is transport metadata and does not
-            // belong to the infection rules layer.
+            if (gateway && Number.isFinite(msg.b)) socket.gatewayBufferedBytes = Math.max(0, msg.b);
           }
           else if (msg?.type === 'input') room.input(peer, msg);
           else if (msg?.type === 'chat') {
@@ -412,21 +409,23 @@ async function createHost({
       console.error('暂停异常房间', key, err);
       rooms.delete(key);
       for (const p of room.peers.values()) p.socket?.close(1011, '房间重置');
+      room.dispose('simulation_error');
     },
   }).start();
-  function close() {
+  async function close() {
     clearInterval(timer);
-    for (const ws of wss.clients) ws.terminate();
-    wss.close();
-    http.close();
-    http.closeAllConnections();
-    return closeTelemetry();
+    for (const room of rooms.values()) room.dispose('shutdown');
+    rooms.clear();
+    await Promise.all([closeRoomServer(http, wss), closeTelemetry()]);
   }
   await new Promise((ok, fail) => {
-    http.once('error', fail);
-    http.listen(port, '127.0.0.1', ok);
-  }).catch((e) => {
-    close();
+    wss.once('error', fail);
+    http.listen(port, '127.0.0.1', () => {
+      wss.off('error', fail);
+      ok();
+    });
+  }).catch(async (e) => {
+    await close();
     throw e;
   });
   return { port: http.address().port, rooms, close, map };

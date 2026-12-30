@@ -3,7 +3,6 @@ import { EQUIPMENT, equipmentPrice, UTILITY_IDS, MAX_GRENADES,teamUtilities } fr
 import { getSkin } from '../shared/skins.js';
 import { STARTER_SKINS } from '../shared/progression.js';
 import { uiIconUrl } from './ui-icons.js';
-import './equipment.css';
 import {skinPreviewURL} from './skin-preview.js';
 import {PurchaseQueue} from './purchase-queue.js';
 import {teamWeaponLoadout} from '../shared/weapon-loadout.js';
@@ -16,9 +15,28 @@ export class WeaponShop {
     this.container=container;this.buy=buy;this.request=request;this.donate=donate;this.pending=null;this.category=null;
     this.queue=new PurchaseQueue({send:item=>(item.type==='refund'?refund:buy)(item.weapon),onChange:()=>this.update(this.last),onTimeout:()=>this.message('购买确认超时，未发送的购买已取消。')});
     container.innerHTML=`<section class="armory-card equipment-card"><header><div class="shop-title"><span class="eyebrow" id="shop-team">LOADOUT</span><h2>购买菜单</h2></div><div class="buy-wallet"><small>可用资金</small><b id="shop-money">$ 0</b></div><button id="close-buy" type="button"><kbd>B</kbd> 返回游戏 ×</button></header><div class="shop-status"><span id="buy-note"></span><b id="shop-time"></b></div><div class="shop-team-help"><span>队伍补给</span><select aria-label="请求的武器" id="request-weapon"></select><button type="button" id="request-weapon-button">请求发枪</button><small>Ctrl + 点击枪械：购买并丢给队友</small></div><div class="shop-requests"></div><div class="equipment-columns"></div><div class="shop-refunds" aria-label="退还未使用的枪械"></div><div class="shop-bottom"><p id="shop-result" role="status">选择武器或装备</p><footer><kbd>1–5</kbd> 选择分类与装备　<kbd>Q</kbd> 上一件装备　<kbd>4</kbd> 切换投掷物</footer></div></section>`;
-    container.querySelector('#close-buy').onclick=close;container.querySelector('#request-weapon-button').onclick=()=>request(container.querySelector('#request-weapon').value);
-    container.addEventListener('click',e=>{const gift=e.target.closest('[data-donate-to]');if(gift&&!gift.disabled){donate(gift.dataset.donateTo,gift.dataset.weapon);return;}const sell=e.target.closest('[data-refund]');if(sell&&!sell.disabled){this.queue.enqueue({type:'refund',weapon:sell.dataset.refund});this.message('退还已加入队列');return;}const category=e.target.closest('[data-category]');if(category){this.category=category.dataset.category;this.highlight();return;}const button=e.target.closest('[data-buy]');if(button&&!button.disabled){if(e.ctrlKey&&[1,2].includes(getWeapon(button.dataset.buy).slot)){donate(null,button.dataset.buy);return;}const weapon=button.dataset.buy,price=Number(button.dataset.price)||0;if(this.queue.enqueue({type:'buy',weapon,price}))this.message('购买已加入队列 · 可继续选择其他装备');}});
-    container.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea')||e.repeat)return;if(e.code==='Backspace'){e.preventDefault();this.category=null;this.highlight();}if(!/^Digit[1-5]$/.test(e.code))return;e.preventDefault();const i=Number(e.code.at(-1))-1;if(!this.category){this.category=categories[i][0];this.highlight();}else{container.querySelectorAll(`[data-group="${this.category}"] [data-buy]`)[i]?.click();this.category=null;this.highlight();}});
+    const closeButton=container.querySelector('#close-buy');
+    const requestButton=container.querySelector('#request-weapon-button');
+    const ask=()=>request(container.querySelector('#request-weapon').value);
+    const click=e=>{const gift=e.target.closest('[data-donate-to]');if(gift&&!gift.disabled){donate(gift.dataset.donateTo,gift.dataset.weapon);return;}const sell=e.target.closest('[data-refund]');if(sell&&!sell.disabled){this.queue.enqueue({type:'refund',weapon:sell.dataset.refund});this.message('退还已加入队列');return;}const category=e.target.closest('[data-category]');if(category){this.category=category.dataset.category;this.highlight();return;}const button=e.target.closest('[data-buy]');if(button&&!button.disabled){if(e.ctrlKey&&[1,2].includes(getWeapon(button.dataset.buy).slot)){donate(null,button.dataset.buy);return;}const weapon=button.dataset.buy,price=Number(button.dataset.price)||0;if(this.queue.enqueue({type:'buy',weapon,price}))this.message('购买已加入队列 · 可继续选择其他装备');}};
+    const keydown=e=>{if(e.target.matches('input,select,textarea')||e.repeat)return;if(e.code==='Backspace'){e.preventDefault();this.category=null;this.highlight();}if(!/^Digit[1-5]$/.test(e.code))return;e.preventDefault();const i=Number(e.code.at(-1))-1;if(!this.category){this.category=categories[i][0];this.highlight();}else{container.querySelectorAll(`[data-group="${this.category}"] [data-buy]`)[i]?.click();this.category=null;this.highlight();}};
+    closeButton.addEventListener('click',close);
+    requestButton.addEventListener('click',ask);
+    container.addEventListener('click',click);
+    container.addEventListener('keydown',keydown);
+    this.unbind=()=>{
+      closeButton.removeEventListener('click',close);
+      requestButton.removeEventListener('click',ask);
+      container.removeEventListener('click',click);
+      container.removeEventListener('keydown',keydown);
+    };
+  }
+  dispose(){
+    if(!this.unbind)return;
+    this.unbind();
+    this.unbind=null;
+    this.last=null;
+    this.queue.clear();
   }
   highlight(){for(const column of this.container.querySelectorAll('[data-group]'))column.classList.toggle('active',column.dataset.group===this.category);}
   render(p){
@@ -28,11 +46,11 @@ export class WeaponShop {
     this.container.querySelector('.equipment-columns').innerHTML=categories.map(([category,label],index)=>{const items=groups[category]||[];return `<section data-group="${category}"${items.length?'':' hidden'}><button class="equipment-heading" data-category="${category}"><kbd>${index+1}</kbd> ${label}</button>${items.map((id,i)=>{const w=EQUIPMENT[id]||getWeapon(id),skin=getSkin(p.skins?.[id]||STARTER_SKINS[id]);return `<button class="equipment-item${skin?' weapon-item':' gear-item'}" data-buy="${id}"><kbd>${i+1}</kbd><img loading="lazy" src="${skin?.preview?skinPreviewURL(skin):uiIconUrl(id)}" alt="${w.name}"><b>${w.name}</b><span>${descriptions[id]||`${skin?.name||w.skin}${skin?.condition==='Factory New'?' · 崭新出厂':''}`}</span><div class="equipment-price"><strong></strong><small></small></div></button>`;}).join('')}</section>`;}).join('');
     this.highlight();
   }
-  message(text){this.container.querySelector('#shop-result').textContent=text;}
-  result(result){if(!result.ok)this.queue.clear();else this.queue.settle();this.message(result.ok?`已${result.refunded?'退还':'购买'} ${(EQUIPMENT[result.weapon]||getWeapon(result.weapon)).name} · 剩余 $${result.money}`:result.message||'购买未完成');this.update(this.last);}
+  message(text){if(this.unbind)this.container.querySelector('#shop-result').textContent=text;}
+  result(result){if(!this.unbind)return;if(!result.ok)this.queue.clear();else this.queue.settle();this.message(result.ok?`已${result.refunded?'退还':'购买'} ${(EQUIPMENT[result.weapon]||getWeapon(result.weapon)).name} · 剩余 $${result.money}`:result.message||'购买未完成');this.update(this.last);}
   cancel(){this.queue.clear();}
   update(state){
-    if(!state?.player)return;this.last=state;const {player:p,mode,round,time}=state;this.mode=mode;
+    if(!this.unbind||!state?.player)return;this.last=state;const {player:p,mode,round,time}=state;this.mode=mode;
     const skinKey=JSON.stringify([p.skins,p.weaponLoadout]);if(this.team!==p.team||this.skinKey!==skinKey){this.skinKey=skinKey;this.render(p);}
     const free=mode==='deathmatch',arena=matchModes.modes[mode]?.runtime==='arena',remaining=Math.max(0,Math.ceil(((round?.buyEndsAt||0)-time)/1000));
     this.container.querySelector('#shop-money').textContent=`$ ${p.money}`;

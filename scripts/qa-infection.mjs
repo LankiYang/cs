@@ -63,7 +63,8 @@ async function slowLink(page, probe) {
         const due = deadline;
         delivery = delivery.then(async () => {
           if (closed) return;
-          if (due > performance.now()) await pause(due - performance.now());
+          const remaining = due - performance.now();
+          if (remaining > 0) await pause(remaining);
           if (!closed) to.send(message);
         });
       });

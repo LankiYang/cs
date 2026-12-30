@@ -37,3 +37,22 @@ export function createDownloadQueue(limit = 3) {
     });
   };
 }
+
+// Cache Storage, shared transfers and some embedded fetch implementations
+// don't observe a caller's signal. Stop waiting without cancelling other readers.
+export function waitForDownload(work, signal, onAbort) {
+  if (!signal) return work;
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      onAbort?.();
+      reject(signal.reason || new DOMException('已取消', 'AbortError'));
+    };
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, {once:true});
+    const finish = settle => value => {
+      signal.removeEventListener('abort', abort);
+      settle(value);
+    };
+    Promise.resolve(work).then(finish(resolve), finish(reject));
+  });
+}

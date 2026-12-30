@@ -37,9 +37,9 @@ const BASE_VIEWMODEL_FOV = cs2FovToVertical(68);
 
 export class ViewWeapon extends WeaponView {
   constructor(camera, {animationsFor=null}={}) {
+    if (!animationSource && !animationsFor) throw new Error('The original CS2 viewmodel assets have not loaded.');
     super(camera, BASE_VIEWMODEL_FOV);
     this.animationsFor=animationsFor;
-    if (!animationSource && !animationsFor) throw new Error('The original CS2 viewmodel assets have not loaded.');
     this.defaultAgents=DEFAULT_AGENT_IDS;
     this.gloveId=DEFAULT_GLOVE_ID;
   }

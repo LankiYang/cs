@@ -13,6 +13,8 @@ import { packagedMusicAssets } from '../shared/packaged-music-assets.js';
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_ROOT = path.join(PROJECT_ROOT, 'public', 'assets');
 const DEFAULT_LOCK = path.join(PROJECT_ROOT, 'config', 'assets-lock.json');
+const TOY_REVISIONS = path.join(PROJECT_ROOT, 'config', 'assets-toy-revisions.json');
+const STARTUP_MANIFESTS = ['assets/asset-manifest.json', 'assets/asset-manifest-mobile.json'];
 
 // The original CDN release and the map gateway publish complementary inventories.
 // Operators may still supply one complete mirror with --base-url.
@@ -102,6 +104,51 @@ function downloadURL(baseURL, entry) {
   return url;
 }
 
+// The Toy release was built from a separate media bundle. Its startup manifests
+// are themselves pinned. Never use unverified local data as a source of hashes.
+export async function releaseProfile(baseLock, revisions, { root = DEFAULT_ROOT, profile = 'auto', check = false } = {}) {
+  if (!['auto', 'legacy', 'toy'].includes(profile)) throw Error('Expected asset profile auto, legacy or toy');
+  const locks = releaseAssetLocks(baseLock);
+  if (profile === 'legacy') return { name: 'legacy', locks };
+  validateLock(revisions);
+  if (revisions.baseVersion !== baseLock.version) throw Error('Toy revisions require the matching base asset lock');
+  const pins = new Map(revisions.files.map(entry => [entry.path, entry]));
+  const manifests = [];
+  for (const name of STARTUP_MANIFESTS) {
+    const pin = pins.get(name);
+    if (!pin) throw Error('Missing Toy manifest pin: ' + name);
+    const target = await assetDestination(root, name);
+    if ((await optionalStat(target))?.size !== pin.bytes) continue;
+    const bytes = await readFile(target);
+    if (createHash('sha256').update(bytes).digest('hex') === pin.sha256) manifests.push(JSON.parse(bytes));
+  }
+  if (profile === 'auto' && !manifests.length) {
+    // Even without either manifest, individual Toy files or local edits might
+    // still be present. Preflight before the first write, including missing files.
+    if (!check) for (const { files } of locks) for (const file of files) {
+      const target = await assetDestination(root, file.path);
+      if (await optionalStat(target) && !await matchesFile(target, file))
+        throw Error('Refusing to overwrite unrecognized media: ' + file.path + '. Use --profile legacy to explicitly restore the old release.');
+    }
+    return { name: 'legacy', locks };
+  }
+  if (!check) throw Error('Toy assets are check-only. Use assets:check or explicitly choose --profile legacy to restore the old release.');
+  if (manifests.length !== STARTUP_MANIFESTS.length) throw Error('Missing or modified Toy startup manifest');
+  for (const manifest of manifests) {
+    validateLock({ schemaVersion: 1, files: manifest.files });
+    for (const entry of manifest.files) {
+      const previous = pins.get(entry.path);
+      if (previous && (previous.bytes !== entry.bytes || previous.sha256 !== entry.sha256))
+        throw Error('Conflicting Toy entries: ' + entry.path);
+      pins.set(entry.path, entry);
+    }
+  }
+  const files = new Map(locks.flatMap(lock => lock.files).map(entry => [entry.path, entry]));
+  for (const [key, pin] of pins) files.set(key, pin);
+  const lock = validateLock({ schemaVersion: 1, version: revisions.version, files: [...files.values()] });
+  return { name: revisions.version, locks: [lock] };
+}
+
 export async function syncAsset(entry, { root = DEFAULT_ROOT, baseURL, check = false, fetchImpl = fetch, timeoutMs = 120_000 } = {}) {
   validateLock({ schemaVersion: 1, files: [entry] });
   let target = await assetDestination(root, entry.path);
@@ -168,13 +215,16 @@ async function main() {
   const options = {};
   for (let index = 0; index < args.length; index++) {
     if (args[index] === '--check') options.check = true;
+    else if (args[index] === '--profile' && args[index + 1]) options.profile = args[++index];
     else if (args[index] === '--base-url' && args[index + 1]) options.baseURL = args[++index];
     else if (args[index] === '--help' || args[index] === '-h') {
-      console.log('Usage: node scripts/fetch-assets.mjs [--check] [--base-url https://mirror.example/dust2/]\nRestores locked assets to public/assets with four parallel transfers.\n--check verifies local files without downloading or changing anything.');
+      console.log('Usage: node scripts/fetch-assets.mjs [--check] [--profile auto|legacy|toy] [--base-url https://mirror.example/dust2/]\nRestores legacy assets to public/assets. Toy is check-only.\n--check verifies local files without downloading or changing anything.');
       return;
     } else throw new Error(`Unknown or incomplete option: ${args[index]}`);
   }
-  const locks = releaseAssetLocks(JSON.parse(await readFile(DEFAULT_LOCK, 'utf8')));
+  const { name, locks } = await releaseProfile(JSON.parse(await readFile(DEFAULT_LOCK, 'utf8')),
+    JSON.parse(await readFile(TOY_REVISIONS, 'utf8')), options);
+  console.log('Asset profile: ' + name);
   for (const lock of locks) {
     const bytes = lock.files.reduce((sum, asset) => sum + asset.bytes, 0);
     console.log(`${options.check ? 'Checking' : 'Restoring'} ${lock.files.length} locked assets (${(bytes / 1048576).toFixed(1)} MiB).`);

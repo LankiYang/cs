@@ -5,7 +5,7 @@ import {cutoutImagePaths,flatMatchManifest} from './flat-map-materials.js';
 import {assetManifestName} from './device-profile.js';
 import { DefaultLoadingManager } from 'three';
 import {clientAssetManifest} from './private-game-config.js';
-import {createDownloadQueue} from './download-queue.js';
+import {createDownloadQueue,waitForDownload} from './download-queue.js';
 import {assetDownloadURL,fetchAssetDownload,getDownloadOrigin,initDownloadOrigin} from './download-origin.js';
 import {publicPoolAssetCacheBase,toyAppRootPathname} from '../shared/public-map-paths.js';
 import {getStaticRuntime,getBundledAssetMeta,getCdnGunMeta,maybeGunzipResponse} from '../shared/static-runtime.js';
@@ -19,11 +19,13 @@ const MAX_CONCURRENT_NET_DOWNLOADS=3;
 const CACHE_READ_WORKERS=8;
 const acquireNetSlot=createDownloadQueue(MAX_CONCURRENT_NET_DOWNLOADS);
 let background=new AbortController();
+export const downloadSessionSignal=()=>background.signal;
 const cdn={waiting:0,active:0,completed:0,failed:0,timedOut:0,canceled:0,maxWaitMs:0};
 export const downloadMetrics=()=>({...cdn});
 export function cancelBackgroundDownloads(){
-  background.abort();
+  const previous=background;
   background=new AbortController();
+  previous.abort();
 }
 function requestPersistentStorage(){
   if(persistRequested)return;
@@ -70,17 +72,19 @@ async function pruneOrphanedToyCaches(){
     if(stale.length)await Promise.all(stale.map(name=>caches.delete(name).catch(()=>false)));
   }catch{}
 }
-async function evictLruEntries(targetFreeBytes,protectKeys=new Set(),{includeBase=false}={}){
+async function evictLruEntries(targetFreeBytes,protectKeys=new Set(),{includeBase=false,signal}={}){
   if(!caches)return 0;
   let freed=0;
   const active=cacheNames();
   const candidates=[];
   const collect=async(storeName,tierBias)=>{
+    if(signal?.aborted)return;
     try{
       const store=await caches.open(storeName);
       if(!store?.keys||!store?.delete)return;
       const keys=await store.keys();
       for(const req of keys){
+        if(signal?.aborted)return;
         const url=typeof req==='string'?req:req.url;
         if(protectKeys.has(url))continue;
         const res=await store.match(req).catch(()=>null);
@@ -100,7 +104,7 @@ async function evictLruEntries(targetFreeBytes,protectKeys=new Set(),{includeBas
   await collect(MAPS_CACHE_NAME,'map');
   candidates.sort((a,b)=>(a.priority-b.priority)||(a.atime-b.atime)||(b.bytes-a.bytes));
   for(const item of candidates){
-    if(freed>=targetFreeBytes)break;
+    if(signal?.aborted||freed>=targetFreeBytes)break;
     try{
       const deleted=await item.store.delete(item.req);
       if(deleted){
@@ -217,15 +221,32 @@ export async function savedCatalogAssets(resources, signal){
 /** SHA-keyed immutable assets. Without a supplied hash, the computed SHA is
  * indexed by URL; use sha256 or a versioned URL when optional content changes.
  * onProgress receives {loaded,total,fromCache,cached}, in decoded bytes. */
-function pendingResult(promise,signal){
-  if(!signal)return promise;
-  return new Promise((resolve,reject)=>{const abort=()=>reject(signal.reason||new DOMException('已取消','AbortError'));signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();promise.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));});
+export async function fetchCachedAsset(value,options={}){
+  check(options.signal);
+  // Capture this match before the first asynchronous manifest/cache lookup.
+  // A caller may leave independently, but leaving the match detaches everyone.
+  if(options.tier==='base')return fetchAssetVariant(value,options);
+  const session=background.signal,caller=options.signal;
+  let signal=session,cleanup;
+  if(caller){
+    if(typeof AbortSignal.any==='function')signal=AbortSignal.any([caller,session]);
+    else{
+      const controller=new AbortController();
+      const abort=event=>controller.abort(event.target.reason);
+      caller.addEventListener('abort',abort,{once:true});
+      session.addEventListener('abort',abort,{once:true});
+      cleanup=()=>{caller.removeEventListener('abort',abort);session.removeEventListener('abort',abort);};
+      signal=controller.signal;
+    }
+  }
+  try{return await waitForDownload(fetchAssetVariant(value,{...options,signal}),signal);}
+  finally{cleanup?.();}
 }
 // Old mirrors may have only the original model. Avoid re-probing the same
 // missing object during a match. Never double the load on timeout or 429.
 const missingVariants=new Set();
 class UnusableAsset extends Error {}
-export async function fetchCachedAsset(value,options={}){
+async function fetchAssetVariant(value,options){
   check(options.signal);
   const url=absolute(value),prefix=new URL('assets/',base());
   if(url.origin===prefix.origin&&url.pathname.startsWith(prefix.pathname)){
@@ -254,15 +275,39 @@ export async function fetchCachedAsset(value,options={}){
   }
   return fetchStoredAsset(value,options);
 }
+// Lazy readers can arrive together before the initial manifest is known.
+// Share that probe, retaining each caller's own cancellation and timeout.
+const manifestProbes=new Map();
+async function probeManifest({signal,timeoutMs}){
+  const key=manifestURL();
+  let probe=manifestProbes.get(key);
+  if(!probe){
+    probe={controller:new AbortController(),readers:0};
+    probe.promise=loadManifest({signal:probe.controller.signal})
+      .finally(()=>{if(manifestProbes.get(key)===probe)manifestProbes.delete(key);});
+    manifestProbes.set(key,probe);
+  }
+  const timed=createTimedSignal(signal,timeoutMs||8000);
+  probe.readers++;
+  const detach=()=>{
+    if(--probe.readers===0){
+      if(manifestProbes.get(key)===probe)manifestProbes.delete(key);
+      probe.controller.abort(timed.signal.reason);
+    }
+  };
+  try{return await waitForDownload(probe.promise,timed.signal,detach);}
+  catch{check(timed.signal);return null;}
+  finally{timed.cleanup();}
+}
 async function fetchStoredAsset(value,options){
-  check(options.signal);const installed=await bundledEntry(value);
+  check(options.signal);const installed=await bundledEntry(value);check(options.signal);
   if(installed&&(!options.sha256||options.sha256===installed.sha256)&&(!options.bytes||options.bytes===installed.bytes)){
     const response=await fetch(absolute(value),{signal:options.signal});if(!response.ok)throw Error('本地资源损坏，请重新安装客户端。');
     options.onProgress?.({loaded:installed.bytes,total:installed.bytes,fromCache:true,cached:true});return response;
   }
   const settings={...options};
   if(!settings.sha256){
-    const manifest=manifestChecked?manifestMemory:await loadManifest({signal:settings.signal}).catch(error=>{check(settings.signal);return null;});
+    const manifest=manifestChecked?manifestMemory:await probeManifest(settings);
     const file=manifest?.files.find(f=>canonical(f.path)===canonical(value))||rawManifestIndex.get(normalizedAssetURL(value).pathname);
     if(file){settings.sha256=file.sha256;settings.bytes??=file.bytes;}
   }
@@ -273,17 +318,64 @@ async function fetchStoredAsset(value,options){
       if(optMeta){settings.bytes=optMeta.bytes;settings.sha256=optMeta.sha256;}
     }
   }
-  const key=canonical(value),existing=inflight.get(key);
-  if(existing){
-    const waitTimed=createTimedSignal(settings.signal,settings.timeoutMs);
-    try{const response=await pendingResult(existing,waitTimed.signal);check(settings.signal);
-      if((!settings.sha256||response.headers.get('x-dust2-sha256')===settings.sha256.toLowerCase())&&(!Number.isFinite(settings.bytes)||Number(response.headers.get('x-dust2-bytes'))===settings.bytes)){
-        const n=Number(response.headers.get('x-dust2-bytes'));settings.onProgress?.({loaded:n,total:n,fromCache:true,cached:true});return response.clone();}}
-    catch(error){check(settings.signal);if(waitTimed.isTimedOut())throw error;}
-    finally{waitTimed.cleanup();}
+  check(settings.signal);
+  const url=absolute(value);
+  url.hash='';
+  const sha=settings.sha256?.toLowerCase();
+  if(sha&&!/^[a-f\d]{64}$/.test(sha))throw new Error('无效的资源 SHA-256');
+  if(sha)url.searchParams.set('v',sha.slice(0,12));
+  // Preserve version/signature parameters. The short HTTP version alone
+  // cannot distinguish two different full manifest digests.
+  const key=url.href+'#'+(sha||'');
+  return joinAssetDownload(key,url,{...settings,sha256:sha});
+}
+
+async function joinAssetDownload(key,url,settings,allowRetry=true){
+  const {signal,bytes}=settings;
+  let entry=inflight.get(key);
+  const owner=!entry;
+  if(owner){
+    entry={controller:new AbortController(),readers:new Set(),local:false};
+    const progress=event=>{
+      for(const reader of entry.readers)reader.onProgress?.(event);
+    };
+    entry.promise=readCachedAsset(url,{...settings,signal:entry.controller.signal,onProgress:progress},entry)
+      .finally(()=>{if(inflight.get(key)===entry)inflight.delete(key);});
+    inflight.set(key,entry);
   }
-  const promise=readCachedAsset(value,settings);inflight.set(key,promise);
-  try{return(await promise).clone();}finally{if(inflight.get(key)===promise)inflight.delete(key);}
+  // All readers (including the first) own their idle and absolute deadlines.
+  // Waiting for the optional CDN slot is never counted as network inactivity.
+  const timer=createTimedSignal(signal,settings.timeoutMs||8000,settings.streaming,true);
+  const waiting=timer.signal;
+  const reader={onProgress:settings.onProgress,reset:()=>{
+    if(entry.external||settings.timeoutMs)timer.reset();
+  }};
+  entry.readers.add(reader);
+  if(entry.started)reader.reset();
+  const detach=()=>{
+    entry.readers.delete(reader);
+    // Local reads historically restart once if their owner exits mid-read.
+    // CDN downloads belong to all readers and stop only with the last one.
+    if(!entry.readers.size||(owner&&entry.local&&!timer.isTimedOut())){
+      if(inflight.get(key)===entry)inflight.delete(key);
+      entry.controller.abort(waiting.reason);
+    }
+  };
+  try{
+    const response=await waitForDownload(entry.promise,waiting,detach);
+    check(waiting);
+    const length=Number(response.headers.get('x-dust2-bytes'));
+    if(Number.isFinite(bytes)&&length!==bytes)throw new UnusableAsset('资源不完整：'+url.pathname.split('/').pop()+'，请重试');
+    return response.clone();
+  }catch(error){
+    check(waiting);
+    if(allowRetry&&!owner&&entry.local&&entry.controller.signal.aborted)
+      return joinAssetDownload(key,url,settings,false);
+    throw error;
+  }finally{
+    timer.cleanup();
+    entry.readers.delete(reader);
+  }
 }
 async function cachedByHash(cache,hash,{bytes,signal,onProgress}){
   if(!cache||!hash)return null;
@@ -295,18 +387,16 @@ async function cachedByHash(cache,hash,{bytes,signal,onProgress}){
   onProgress?.({loaded:length,total:length,fromCache:true,cached:true});
   return hit;
 }
-async function readCachedAsset(value,{sha256,bytes,signal,onProgress,timeoutMs,tier='optional',priority=false,streaming=false}={}){
-  const sessionSignal=background.signal;
-  check(signal);const url=absolute(value);url.hash='';
-  if(sha256&&!/^[a-f\d]{64}$/i.test(sha256))throw new Error('无效的资源 SHA-256');
-  sha256=sha256?.toLowerCase();if(sha256)url.searchParams.set('v',sha256.slice(0,12));
+async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optional',priority=false},entry){
+  check(signal);
   const cache=await stores();let expected=sha256;
   if(!expected&&cache){const hit=await cache.meta.match(indexKey(url));if(hit)expected=(await hit.json()).sha256;}
   const cached=await cachedByHash(cache,expected,{bytes,signal,onProgress});
   if(cached)return cached;
   await ensureDownloadOrigin(signal);
-  const external=tier==='optional' && assetDownloadURL(url).origin!==url.origin;
-  if(external&&!signal)signal=sessionSignal;
+  check(signal);
+  entry.local=assetDownloadURL(url).origin===url.origin;
+  const external=tier==='optional'&&!entry.local;
   const queuedAt=performance.now();
   if(external)cdn.waiting++;
   let release;
@@ -317,20 +407,42 @@ async function readCachedAsset(value,{sha256,bytes,signal,onProgress,timeoutMs,t
     cdn.active++;
     cdn.maxWaitMs=Math.max(cdn.maxWaitMs,Math.round(performance.now()-queuedAt));
   }
-  const timed=createTimedSignal(signal,timeoutMs || (external?8000:0),external&&streaming);
-  const activeSignal=timed.signal;
+  entry.external=external;
+  entry.started=true;
+  const resetIdle=()=>{for(const reader of entry.readers)reader.reset();};
+  const activeSignal=signal;
   try{
+    resetIdle();
     const response=await fetchAssetDownload(url,{pageURL:document.baseURI,signal:activeSignal,cache:sha256?'force-cache':'default',fetcher:(target,request)=>fetch(remoteAsset(target),request)});
-    timed.reset();
+    resetIdle();
     if(!response.ok||response.type==='opaque'){
+      void response.body?.cancel().catch(()=>{});
       const Failure=response.status===404||response.status===410?UnusableAsset:Error;
       throw new Failure(`资源下载失败 (${response.status})：${url.pathname.split('/').pop()}`);
     }
-    if(response.headers.get('content-type')?.includes('text/html')&&!url.pathname.endsWith('.html'))throw new UnusableAsset(`资源地址返回了网页：${url.pathname.split('/').pop()}`);
+    if(response.headers.get('content-type')?.includes('text/html')&&!url.pathname.endsWith('.html')){
+      void response.body?.cancel().catch(()=>{});
+      throw new UnusableAsset(`资源地址返回了网页：${url.pathname.split('/').pop()}`);
+    }
     const chunks=[];let received=0;const reader=response.body?.getReader();
-    try{if(reader){while(true){check(activeSignal);const {done,value}=await reader.read();if(done)break;timed.reset();chunks.push(value);received+=value.byteLength;onProgress?.({loaded:received,total:bytes||received,fromCache:false,cached:false});}}
-      else{const value=new Uint8Array(await response.arrayBuffer());timed.reset();chunks.push(value);received=value.byteLength;}}
-    catch(error){await reader?.cancel(error).catch(()=>{});throw error;}
+    const stopReader=()=>{void reader?.cancel(activeSignal.reason).catch(()=>{});};
+    activeSignal.addEventListener('abort',stopReader,{once:true});
+    try{
+      if(reader){
+        while(true){
+          check(activeSignal);
+          const {done,value}=await reader.read();
+          if(done)break;
+          check(activeSignal);
+          resetIdle();chunks.push(value);received+=value.byteLength;
+          onProgress?.({loaded:received,total:bytes||received,fromCache:false,cached:false});
+        }
+      }else{
+        const value=new Uint8Array(await waitForDownload(response.arrayBuffer(),activeSignal));
+        resetIdle();chunks.push(value);received=value.byteLength;
+      }
+    }catch(error){void reader?.cancel(error).catch(()=>{});throw error;}
+    finally{activeSignal.removeEventListener('abort',stopReader);reader?.releaseLock();}
     check(activeSignal);if(Number.isFinite(bytes)&&received!==bytes)throw new UnusableAsset(`资源不完整：${url.pathname.split('/').pop()}，请重试`);
     const rawBlob=new Blob(chunks);
     const rawBuf=await rawBlob.arrayBuffer();
@@ -347,17 +459,21 @@ async function readCachedAsset(value,{sha256,bytes,signal,onProgress,timeoutMs,t
     if(cache){
       const assetKey=hashKey(actual),metaKey=indexKey(url);
       const writePair=async()=>{
-        await cache.assets.put(assetKey,result.clone());
-        await cache.meta.put(metaKey,new Response(JSON.stringify({sha256:actual,bytes:received}),{headers:{'content-type':'application/json'}}));
+        await waitForDownload(cache.assets.put(assetKey,result.clone()),activeSignal);
+        await waitForDownload(cache.meta.put(metaKey,new Response(JSON.stringify({sha256:actual,bytes:received}),{headers:{'content-type':'application/json'}})),activeSignal);
       };
       try{
         await writePair();
         cached=true;
       }catch(error){
+        check(activeSignal);
         try{
-          const freed=await evictLruEntries(Math.max(received*2,16*1024*1024),new Set([assetKey]),{includeBase:tier==='base'});
+          const eviction=evictLruEntries(Math.max(received*2,16*1024*1024),new Set([assetKey]),{includeBase:tier==='base',signal});
+          const freed=await waitForDownload(eviction,signal);
+          check(activeSignal);
           if(freed>0){await writePair();cached=true;}
         }catch{}
+        check(activeSignal);
         if(!cached)console.warn('资源已加载，但浏览器未保存持久缓存：',error.name||error.message);
       }
       if(cached){
@@ -372,19 +488,13 @@ async function readCachedAsset(value,{sha256,bytes,signal,onProgress,timeoutMs,t
     return result;
   }catch(error){
     if(external){
-      if(signal?.aborted)cdn.canceled++;
-      else if(timed.isTimedOut())cdn.timedOut++;
+      if(signal.reason?.code==='ASSET_TIMEOUT')cdn.timedOut++;
+      else if(signal.aborted)cdn.canceled++;
       else cdn.failed++;
     }
     check(signal);
-    if(timed.isTimedOut()){
-      const err=new Error(`资源下载超时：${url.pathname.split('/').pop()}`);
-      err.name='TimeoutError';
-      err.code='ASSET_TIMEOUT';
-      throw err;
-    }
     throw error;
-  }finally{if(external)cdn.active--;timed.cleanup();release();}
+  }finally{if(external)cdn.active--;release();}
 }
 
 function indexRawManifest(manifest){
@@ -403,7 +513,8 @@ async function loadManifest({signal,refresh=true}={}){
   try{if(!bundled)await ensureDownloadOrigin(signal);
     const manifestCacheMode=getStaticRuntime()?'force-cache':'no-cache';
     const response=bundled?await fetch(manifestURL(),{cache:'no-cache',signal}):await fetchAssetDownload(manifestURL(),{pageURL:document.baseURI,cache:manifestCacheMode,signal});if(!response.ok)throw new Error(`资源清单加载失败 (${response.status})`);
-    const manifest=await response.clone().json();
+    const manifest=await waitForDownload(response.clone().json(),signal);
+    check(signal);
     if(!Array.isArray(manifest.files)||!manifest.files.every(f=>typeof f.path==='string'&&Number.isSafeInteger(f.bytes)&&f.bytes>=0&&/^[a-f\d]{64}$/i.test(f.sha256)))throw new Error('资源清单格式错误');
     indexRawManifest(manifest);
     manifestMemory=clientAssetManifest(manifest,!!globalThis.__DUST2_PRIVATE_MAP__);manifestChecked=true;try{await cache?.meta.put(mKey,response.clone());}catch{}return manifestMemory;

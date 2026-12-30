@@ -184,6 +184,22 @@ export function applyDeltaSnapshot(packet, prevSnapshot) {
   return full;
 }
 
+// Keep the same bounded window at both ends. Until a newer ACK reaches the
+// sender, even the oldest frame can still be the base for the next delta.
+export function rememberSnapshot(history, sid, entry, baseSid) {
+  history.set(sid, entry);
+  if (history.size > 30) {
+    const ids = history.keys();
+    const oldest = ids.next().value;
+    history.delete(oldest === baseSid ? ids.next().value : oldest);
+  }
+}
+
+function roundNumber(state) {
+  const round = state?.round;
+  return typeof round === 'object' ? round?.number : round;
+}
+
 /** Handles both ordered legacy snapshots and deltas against a named, acknowledged base. */
 export class SnapshotReceiver {
   constructor(sendAck) {
@@ -194,7 +210,7 @@ export class SnapshotReceiver {
   reset() {
     this.history.clear();
     this.current = null;
-    this.sid = this.lastSent = 0;
+    this.sid = this.baseSid = this.lastSent = 0;
     this.lastAckAt = this.lastRequest = -Infinity;
     this.recovering = false;
   }
@@ -209,10 +225,14 @@ export class SnapshotReceiver {
   accept(packet, now = performance.now()) {
     if (!packet || (packet.type !== 'snapshot' && packet.type !== 'snapshotDelta')) return null;
     const numbered = Number.isSafeInteger(packet.sid);
+    // A connection negotiates one format. A missing sequence on an ACK
+    // stream must not turn a delayed packet into an ordered legacy frame.
+    if (!numbered && (this.sid || packet.sid !== undefined || packet.baseSid !== undefined)) return null;
     if (numbered && packet.sid <= this.sid) return null;
     let state = packet;
     if (packet.type === 'snapshotDelta') {
-      const base = Number.isSafeInteger(packet.baseSid) ? this.history.get(packet.baseSid) : this.current;
+      // Only ordered legacy deltas can implicitly refer to the latest state.
+      const base = numbered ? this.history.get(packet.baseSid) : this.current;
       state = !this.recovering && base && applyDeltaSnapshot(packet, base);
       if (!state) {
         if (numbered && now - this.lastRequest >= 350) {
@@ -223,14 +243,20 @@ export class SnapshotReceiver {
         return null;
       }
     }
-    // A full view transition retires every previous base, but never rewinds
-    // the sequence counter. A delayed packet cannot resurrect a removed actor.
-    if (packet.type === 'snapshot' && packet.viewEpoch !== this.current?.viewEpoch) this.history.clear();
+    // A periodic full can still be followed by deltas on the previous base.
+    // Retire the window only at a transition, without rewinding the sequence.
+    if (packet.type === 'snapshot' && (packet.room !== this.current?.room ||
+        packet.viewEpoch !== this.current?.viewEpoch || roundNumber(packet) !== roundNumber(this.current))) {
+      this.history.clear();
+      this.baseSid = 0;
+    }
     if (numbered) {
-      if (state !== packet) state.sid = packet.sid;
+      if (state !== packet) {
+        state.sid = packet.sid;
+        this.baseSid = packet.baseSid;
+      }
       this.sid = packet.sid;
-      this.history.set(this.sid, state);
-      if (this.history.size > 30) this.history.delete(this.history.keys().next().value);
+      rememberSnapshot(this.history, this.sid, state, this.baseSid);
       this.recovering = false;
       if (this.sid > this.lastSent && (packet.type === 'snapshot' || now - this.lastAckAt > 150)) {
         this.lastSent = this.sid;

@@ -10,9 +10,10 @@
  *     --game-origin=https://ws.your-domain.com \
  *     --cdn-base=https://cdn.your-domain.com \
  *     [--toy-limit-mb=148] \
- *     [--max-skins | --balanced | --growth] [--toy-maps=auto|none]
+ *     [--max-skins | --balanced | --growth [--infection]] [--toy-maps=auto|none]
  */
 import { buildDelivery, gunVariant } from './cdn/delivery.mjs';
+import { toyArenaCatalog, toyArenaPlan } from './toy-arena.mjs';
 import { earlySkinIds, growthOrder } from './toy-growth.mjs';
 import balancedSkins from './toy-balanced-skins.json' with {type:'json'};
 import { compressModelTextures } from './toy-texture-pack.mjs';
@@ -62,8 +63,7 @@ const MODE_UI = path.join(ROOT, 'scripts', 'maps', 'mode-ui');
 const MODE_PREVIEWS = path.join(ROOT, 'scripts', 'maps', 'mode-previews');
 
 const growth = process.argv.includes('--growth');
-const infection = process.argv.includes('--infection');
-if (infection && !growth) throw Error('--infection requires --growth');
+const arenaPlan = toyArenaPlan(process.argv);
 const balanced = growth || process.argv.includes('--balanced');
 const gunModels = new Set(SKINS.filter(s => s.weapon !== 'knife').map(s => s.model));
 const maxSkins = balanced || process.argv.includes('--max-skins');
@@ -167,6 +167,7 @@ for (const name of licenseFiles.slice(1)) {
   }
 }
 
+const catalogBytes = toyArenaCatalog(fs.readFileSync(path.join(MAPS_SRC, 'catalog.json')), arenaPlan);
 fs.rmSync(TOY_OUT, { recursive: true, force: true });
 fs.rmSync(CDN_OUT, { recursive: true, force: true });
 fs.mkdirSync(TOY_OUT, { recursive: true });
@@ -484,25 +485,18 @@ for (const e of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true 
 }
 
 // 1b. Hash mutable catalog JSON (offline-maps.json is emitted after Layer 6 once bundledPerf8Maps is finalized)
-let infectionConfigPath;
-let catalogBytes = fs.readFileSync(path.join(MAPS_SRC, 'catalog.json'));
-if (infection) {
-  const { packPyramid } = await import('./toy-infection.mjs');
-  const root = path.resolve(process.env.INFECTION_ROOT || path.join(ROOT, 'resources/infection'));
-  const config = await packPyramid(root, (name, data) => {
+const arenaRuntime = {};
+for (const { pack, configPath, configField } of arenaPlan.packs) {
+  const config = await pack(ROOT, (name, data) => {
     const hashed = hashedRelPath(name, data);
     writeToyBuffer(hashed + '.zst.glb', compressContainer(data));
     bundledZstAssets.push(hashed);
     return hashed;
   });
-  infectionConfigPath = writeHashedToyBuffer('assets/infection/config.json', Buffer.from(JSON.stringify(config)));
-  const catalog = JSON.parse(catalogBytes);
-  const { pyramidMap } = await import('../server/local-mode-maps.js');
-  for (const file of [pyramidMap.preview, pyramidMap.cover])
-    copyToyFile(path.join(ROOT,'scripts/maps/local-previews',file),'mode-previews/'+file);
-  catalog.maps.push({...pyramidMap, modes:['infection']});
-  catalogBytes=Buffer.from(JSON.stringify(catalog));
+  arenaRuntime[configField] = writeHashedToyBuffer(configPath, Buffer.from(JSON.stringify(config)));
 }
+for (const file of arenaPlan.previews)
+  copyToyFile(path.join(ROOT, 'scripts/maps/local-previews', file), 'mode-previews/' + file);
 const hashedCatalog = writeHashedToyBuffer('catalog.json', catalogBytes);
 hashedShellMap['catalog.json'] = hashedCatalog;
 
@@ -751,23 +745,9 @@ for (const t of gloveAssets.textures) await addPublicAssetToToy(t, { allowGz: fa
 for (const cIcon of listCaseIconAssets()) await addPublicAssetToToy(cIcon, { allowGz: false });
 breakdown.glovesAndPreviewsMB = +((toyBytes - layerStart) / 1e6).toFixed(2);
 
-// Layer 4: Pack the 7 hottest full-precision maps (Zstd .zst.glb) first (>98% of live matches);
-// defer cold overflow maps (de_cache, de_train) until after high-ROI hot agents/music/weapons!
+// Layer 4: Reserve the hottest full-precision maps before optional content.
 layerStart = toyBytes;
-const HOT_MAPS = [
-  'de_dust2',
-  'de_mirage',
-  'de_nuke',
-  'de_vertigo',
-  'de_anubis',
-  'de_ancient',
-  ...(infection ? [] : ['de_inferno']),
-];
-const OVERFLOW_MAPS = [
-  ...(infection ? ['de_inferno'] : []),
-  'de_cache',
-  'de_train',
-];
+const { hotMaps: HOT_MAPS, overflowMaps: OVERFLOW_MAPS } = arenaPlan;
 const MAP_PRIORITY = [...HOT_MAPS, ...OVERFLOW_MAPS];
 const MAP_FILES = [
   'render/map.mgp',
@@ -959,7 +939,7 @@ const runtimeConfig = {
   bundledMapsBinExt: useZstd ? '' : '.glb',
   staticPlayPath: './play.html',
   staticLobbyPath: './index.html',
-  infectionConfigPath,
+  ...arenaRuntime,
   offlineMapsPath: './' + hashedOfflineMaps,
   catalogPath: './' + hashedCatalog,
   assetManifestName: path.posix.basename(hashedAssetManifest),

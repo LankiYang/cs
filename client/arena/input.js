@@ -164,7 +164,12 @@ export function controls({
         } else $('scoreboard').hidden = !pressed;
         return;
       }
-      if (!live() || source === 'clear') return;
+      if (source === 'clear') {
+        // A transient blur or frame exit releases a held scope without a mouseup.
+        if (action === 'altFire' && settings.holdToZoom) scope = 0;
+        return;
+      }
+      if (!live()) return;
       if (observing && spectatorAction(action, pressed, cycle)) return;
       const zoom = action === 'altFire' && scopeGesture(gun, scope, settings.holdToZoom, source, pressed);
       if (zoom) {
@@ -198,7 +203,14 @@ export function controls({
     controls: keys,
     storage: preferences,
     getFov: fov,
+    onCancel() {
+      // TouchInput cancels the entire gesture without emitting release events.
+      if (!active || resetting) return;
+      reset({ keepPointer: true });
+      send();
+    },
     onMode(enabled) {
+      if (active) reset();
       if (enabled) {
         fallback = false;
         unlocked.reset();
@@ -280,11 +292,12 @@ export function controls({
     $('vol-value').textContent = Math.round(Number($('volume').value) * 100) + '%';
   }
   volumeLabel();
-  $('volume').oninput = () => {
+  const adjustVolume = () => {
     preferences.setItem('dust2.volume', $('volume').value);
     volumeLabel();
     unlock();
   };
+  $('volume').oninput = adjustVolume;
   mountMatchSettings(ui, touch, motion, music, audio, {
     getVolume: () => Number($('volume').value),
     setVolume(value) {
@@ -297,7 +310,7 @@ export function controls({
     pause(false);
   });
   $('leave-button').onclick = leave;
-  mountPauseDevices($('resume-button'), { toast });
+  const unmountDevices = mountPauseDevices($('resume-button'), { toast });
   const tabs = mountPauseTabs({ pauseMenu: $('pause-menu'), settingsUI: ui, quickOnly: true });
   $('pause-shortcut-note').textContent = '开战后加入的玩家将在下回合入场';
   const dismiss = document.createElement('button');
@@ -499,7 +512,7 @@ export function controls({
       touch._refreshLayout?.();
       if (touch.enabled && active) loseFocus();
     },
-    onMouseDown, onLeave: outside, onDrag,
+    onMouseDown, onMouseCancel: send, onLeave: outside, onDrag,
     dragging: () => fallback && live() && !touch.enabled,
     canLook: () => live() && !touch.enabled,
     onLockedDelta: lockedMove,
@@ -654,8 +667,15 @@ export function controls({
       touch.dispose();
       motion.dispose();
       $('pause-menu').hidden = true;
-      recovery.button.hidden = true;
-      ui.close();
+      recovery.button.remove();
+      recovery.outside.remove();
+      dismiss.remove();
+      if ($('leave-button').onclick === leave) $('leave-button').onclick = null;
+      if ($('game-settings').onclick === setup) $('game-settings').onclick = null;
+      if ($('volume').oninput === adjustVolume) $('volume').oninput = null;
+      unmountDevices();
+      tabs.dispose();
+      ui.dispose();
       if (locked()) exitDocumentPointerLock();
     },
   };
