@@ -5,7 +5,7 @@ export { navigation } from '../engine/arena-navigation.js';
 const terrain = { clearLine };
 
 // No assignment, temporary danger or random state is shared between rooms.
-export function defenses(nav, seed, world) {
+export function defenses(nav, seed, world, factions) {
   if (!nav?.posts.length) return null;
   const blocked = new Map();
   // A breach known to one defender may be hidden from another.
@@ -17,9 +17,11 @@ export function defenses(nav, seed, world) {
   function choose(a, all, now, avoid) {
     if (world && world.hasMasks !== false) all = all.filter(t => t === a || world.canIdentify(a, t));
     const start = nav.nearest(a.body);
-    const used = new Set(all.map((t) => t.order?.slot));
+    const allies = factions ? all.filter(t => factions.between(a, t) === 'ally') : all;
+    const used = new Set(allies.map((t) => t.order?.slot));
     // Prefer an escape that does not run straight through the attacker.
-    const danger = avoid ? all.filter((t) => t.spec.claw && distance(t.body, a.body) < 7) : [];
+    const danger = avoid ? all.filter(t => t.spec.claw && (!factions || factions.between(a, t) === 'hostile') &&
+      distance(t.body, a.body) < 7) : [];
     let best,
       score = Infinity;
     for (const post of nav.posts) {
@@ -49,7 +51,8 @@ export function defenses(nav, seed, world) {
     const masked = world && world.hasMasks !== false;
     for (const t of alive) {
       if (!t.spec.claw) continue;
-      const observers = masked && guards.filter(a => world.canIdentify(a, t));
+      const observers = (masked || factions) && guards.filter(a =>
+        (!masked || world.canIdentify(a, t)) && (!factions || factions.between(a, t) === 'hostile'));
       if (observers && !observers.length) continue;
       for (const post of nav.posts) {
         if (post.slots.some(s =>
@@ -57,7 +60,7 @@ export function defenses(nav, seed, world) {
           distance(s, t.body) < 3.6 &&
           sight.clearLine(eye(t.body), { ...s, y: s.y + 1.2 })
         )) {
-          if (!masked) {
+          if (!observers) {
             blocked.set(post, now + 9);
             continue;
           }
@@ -103,27 +106,26 @@ function hold(a, nav, seen) {
   }
 }
 
-export function think(a, targets, nav, phase, drops, world) {
+export function think(a, targets, nav, phase, drops, world, customFactions = false) {
   const b = a.body,
     now = a.now;
-  // Held fire and moving route goals must not survive a change of audience.
+  // Held fire and moving route goals must not survive a change of audience or allegiance.
   const masked = world && world.hasMasks !== false;
   const changed = world && a.botItems !== world.items;
   const id = a.botTarget ?? a.focus;
-  const last = masked && id != null && targets.find(t => t.id === id);
-  const lost = masked && id != null && (!last || !world.canIdentify(a, last));
+  const check = (masked || customFactions) && id != null;
+  const last = check && targets.find(t => t.id === id);
+  const lost = check && (!last || (masked && !world.canIdentify(a, last)));
   if (!lost && !changed && now < a.thinkAt) return;
   if (changed) {
     a.botItems = world.items;
     a.route = null;
   }
-  if (masked) {
-    targets = targets.filter(t => world.canIdentify(a, t));
-    if (lost || (a.focus != null && !targets.some(t => t.id === a.focus))) {
-      a.focus = null;
-      a.focusUntil = 0;
-      a.route = null;
-    }
+  if (masked) targets = targets.filter(t => world.canIdentify(a, t));
+  if (lost || (check && a.focus != null && !targets.some(t => t.id === a.focus))) {
+    a.focus = null;
+    a.focusUntil = 0;
+    a.route = null;
   }
   const sight = world ?? terrain;
   a.thinkAt = now + 0.125;

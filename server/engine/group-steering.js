@@ -1,4 +1,5 @@
 import { floorHeight, isHullClear } from '../../shared/physics.js';
+import { defaultFactions } from './factions.js';
 import { steer } from './arena-navigation.js';
 
 const queueGap = 0.66;
@@ -21,7 +22,8 @@ function yieldAtGate(a, other, gate, offset, world) {
 // neighbour's live body would give later actors a one-tick advantage.
 export class GroupSteering {
   #poses = [];
-  constructor(canHold) {
+  constructor(canHold, factions = defaultFactions) {
+    this.factions = factions;
     this.canHold = canHold;
   }
 
@@ -51,7 +53,7 @@ export class GroupSteering {
       let throttle = 1;
       for (const other of this.#poses) {
         if (other.actor === a || !world.canIdentify(a, other.actor) ||
-            other.actor.spec.team !== a.spec.team || Math.abs(other.y - b.y) > 0.4) continue;
+            this.factions.between(a, other.actor) !== 'ally' || Math.abs(other.y - b.y) > 0.4) continue;
         const dx = other.x - b.x, dz = other.z - b.z;
         const gap = Math.hypot(dx, dz);
         if (canYield && gap < 0.8 && yieldAtGate(a, other, gate, offset, world)) return;
@@ -75,7 +77,7 @@ export class GroupSteering {
     let turn = 0, narrow;
     for (const other of this.#poses) {
       if (other.actor === a || !world.canIdentify(a, other.actor) ||
-          other.actor.spec.team !== a.spec.team || Math.abs(other.y - b.y) > 0.4) continue;
+          this.factions.between(a, other.actor) !== 'ally' || Math.abs(other.y - b.y) > 0.4) continue;
       const dx = other.x - b.x, dz = other.z - b.z;
       const forward = -dx * s - dz * c, side = dx * c - dz * s;
       if (Math.abs(forward) > 1.5 || Math.abs(side) > 1.15) continue;

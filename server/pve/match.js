@@ -1,6 +1,7 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
-import { distance } from '../engine/arena-world.js';
-import { damageHealth, push, startLife } from '../engine/actor-effects.js';
+import { resolveCombat } from '../engine/combat-events.js';
+import { push, startLife } from '../engine/actor-effects.js';
+import { DamageableObjective } from '../engine/objectives.js';
 import { GroupSteering } from '../engine/group-steering.js';
 import { assault } from './bots.js';
 import { createPlayerState } from '../../shared/physics.js';
@@ -42,12 +43,14 @@ export class PveMatch extends ArenaMatch {
       state: { players, time: 0, phase: 'warmup', winner: null, deadline: pyramid.warmupSeconds, morale: 0 },
     });
     this.playerIds = seats;
+    this.onCombat = options.onCombat;
     this.members = new Set();
     this.behavior = Object.freeze({ ...pyramid.behavior, ...options.behavior });
-    this.objective = { ...pyramid.objective, hp: pyramid.objective.maxHp };
+    this.objective = new DamageableObjective(pyramid.objective, objectiveAttack);
+    // The objective keeps its original owner even when a defender switches sides.
+    this.objectiveFaction = options.objectiveFaction ?? this.factions.ofActor(this.actors.get(seats[0])) ?? catalog.scout.team;
     if (this.behavior.coordinate) {
-      this.group = new GroupSteering(body =>
-        distance(body, this.objective) < objectiveAttack.range - 0.2 && this.clearStrike(body));
+      this.group = new GroupSteering(body => this.objective.inReach(this.world, body, 0.2), this.factions);
     }
     this.wave = 1;
     this.waves = waves.length;
@@ -68,8 +71,11 @@ export class PveMatch extends ArenaMatch {
   }
   get remaining() {
     let count = this.pending;
-    for (const a of this.actors.values()) if (a.bot && live(a)) count++;
+    for (const a of this.actors.values()) if (a.waveActor && live(a) && this.attacksObjective(a)) count++;
     return count;
+  }
+  attacksObjective(a) {
+    return this.factions.relation(this.factions.ofActor(a), this.objectiveFaction) === 'hostile';
   }
   acceptsInput(a, msg) {
     return super.acceptsInput(a, msg) && live(a) && a.state.disconnectedAt === null && !this.state.winner;
@@ -118,7 +124,7 @@ export class PveMatch extends ArenaMatch {
     const { x, y, z } = lanes[(this.nextId - capacity - 1) % lanes.length];
     const id = String(this.nextId++);
     const a = {
-      id, bot: true, state: actorState(id, 'carrier', hp),
+      id, bot: true, waveActor: true, state: actorState(id, 'carrier', hp),
       body: createPlayerState({ x, y, z, yaw: Math.atan2(x - this.objective.x, z - this.objective.z) }),
     };
     this.reset(a);
@@ -127,16 +133,18 @@ export class PveMatch extends ArenaMatch {
     this.pending--;
     this.nextSpawn = now + spawnSeconds;
   }
-  // The objective is attacked at its base. A waist-high obstacle can block a
-  // strike even when the target is visible from the attacker's eye height.
   clearStrike(body) {
-    const atBase = p => ({ x: p.x, y: p.y + objectiveAttack.height, z: p.z });
-    return this.world.clearLine(atBase(body), atBase(this.objective));
+    return this.objective.clearStrike(this.world, body);
   }
   prepareBots(alive) {
     this.group?.capture(alive);
   }
   botInput(a, targets, { nav, world } = this) {
+    if (!a.waveActor || !this.attacksObjective(a)) {
+      a.input = {};
+      a.botTarget = a.pending = a.route = null;
+      return;
+    }
     assault(this, a, targets, nav, world);
   }
   resolve(now, commands) {
@@ -146,23 +154,27 @@ export class PveMatch extends ArenaMatch {
     const attackers = new Set([...this.actors.values()].filter(live));
     for (const c of commands) {
       const a = this.actors.get(c.id), t = this.actors.get(c.target);
-      if (!attackers.has(a) || !t || !live(t) || a.bot === t.bot || c.round !== this.round ||
-          a.state.life !== c.life || t.state.life !== c.targetLife) continue;
+      if (!attackers.has(a) || !t || c.round !== this.round || this.factions.between(a, t) !== 'hostile') continue;
       let damage;
-      if (a.bot && c.type === 'claw') damage = 12;
-      else if (!a.bot && c.type === 'blade') damage = c.heavy ? 130 : 75;
-      else if (!a.bot && c.type === 'shot' && Number.isSafeInteger(c.damage) && c.damage > 0)
+      if (a.spec.claw && c.type === 'claw') damage = 12;
+      else if (a.spec.blade && c.type === 'blade') damage = c.heavy ? 130 : 75;
+      else if (a.spec.gun && c.type === 'shot' && Number.isSafeInteger(c.damage) && c.damage > 0)
         damage = c.damage;
       else continue;
-      const hit = { by: a.id, head: !!c.head, weapon: c.weapon || 'knife', damage: damageHealth(t.state, damage) };
-      t.lastCombat = now;
-      this.signal('hit', t.id, hit);
-      if (t.state.hp === 0) {
-        t.state.status = 'out';
-        t.pending = null;
-        a.state.score++;
-        this.signal('eliminate', t.id, hit);
-      } else if (c.impulse) push(t, c.from ?? a.body, c.impulse, c.head, now);
+      // PvE repeats the hit fields on elimination without applying damage twice.
+      let hit;
+      const result = resolveCombat(a.state, t.state, c, {
+        damage, points: 1, head: !!c.head, weapon: c.weapon || 'knife',
+      }, event => {
+        const { kind, id, by, head, weapon, damage } = event;
+        if (kind === 'hit') {
+          t.lastCombat = now;
+          hit = { by, head, weapon, damage };
+        } else t.pending = null;
+        this.signal(kind, id, hit);
+        this.onCombat?.(event);
+      });
+      if (result === 'hit' && c.impulse) push(t, c.from ?? a.body, c.impulse, c.head, now);
     }
   }
   finish(reason) {
@@ -190,18 +202,15 @@ export class PveMatch extends ArenaMatch {
     this.simulate(now);
     if (this.state.phase !== 'active') return;
     for (const a of this.actors.values()) {
-      if (!a.bot) continue;
-      if (!live(a)) {
+      if (!a.waveActor) continue;
+      // A wave actor that joins the defenders or becomes neutral leaves the
+      // assault without awarding a kill or blocking the next wave.
+      if (!live(a) || !this.attacksObjective(a)) {
         this.entityViews.clear(a);
         this.actors.delete(a.id);
-      }
-      else if (!a.botTarget && !a.input.breach && distance(a.body, this.objective) <= objectiveAttack.range &&
-          now >= (a.nextStrike ?? 0) && this.clearStrike(a.body)) {
-        this.objective.hp = Math.max(0, this.objective.hp - objectiveAttack.damage);
-        a.nextStrike = now + objectiveAttack.intervalSeconds;
-      }
+      } else if (!a.botTarget && !a.input.breach) this.objective.strike(this.world, a, now);
     }
-    if (!this.objective.hp) return this.finish('objective');
+    if (this.objective.destroyed) return this.finish('objective');
     if (![...this.members].some(id => live(this.actors.get(id)))) return this.finish('wipe');
     if (this.remaining) {
       if (now >= this.state.deadline) this.finish('timeout');
@@ -217,9 +226,9 @@ export class PveMatch extends ArenaMatch {
   }
   snapshot() {
     const view = super.snapshot();
-    view.players = view.players.filter(p => p.bot || this.members.has(p.id));
+    view.players = view.players.filter(p => this.members.has(p.id) || this.actors.get(p.id)?.waveActor);
     view.pve = {
-      wave: this.wave, waves: this.waves, reason: this.reason, objective: { ...this.objective },
+      wave: this.wave, waves: this.waves, reason: this.reason, objective: this.objective.snapshot(),
       remaining: this.remaining,
     };
     return view;

@@ -1,4 +1,5 @@
 import { fitsAmongActors, separateActors } from './actor-physics.js';
+import { defaultFactions } from './factions.js';
 import { ArenaWorld, spawnFor } from './arena-world.js';
 import { botWorlds } from './bot-worlds.js';
 import { EntityViews } from './entity-views.js';
@@ -29,6 +30,7 @@ export class ArenaMatch {
     seed = 1,
     round = 1,
     catalog,
+    factions = defaultFactions,
     startingMoney,
     supplyStart,
     nav,
@@ -36,6 +38,10 @@ export class ArenaMatch {
   }) {
     this.map = map;
     this.catalog = catalog;
+    this.factions = factions;
+    // Standard modes keep their existing bot reaction interval. A custom
+    // membership rule can change during a life, even with no visibility masks.
+    this.customFactions = factions !== defaultFactions;
     this.startingMoney = startingMoney;
     // Seed only the spread sampler. Bot choices and role selection keep their own streams.
     let spreadSeed = (seed ^ 0x531cb7a9) >>> 0;
@@ -50,7 +56,7 @@ export class ArenaMatch {
     this.round = round;
     this.events = [];
     this.serial = 0;
-    this.utility = arenaUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal, this.sceneProps);
+    this.utility = arenaUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal, this.sceneProps, factions);
     this.grenades = this.utility.simulation.projectiles;
     this.drops = new Drops(supplyStart, map.spawns, seed);
     this.state = state;
@@ -124,10 +130,24 @@ export class ArenaMatch {
       lastSeq: -1,
     });
   }
+  // A temporary change of allegiance can start and end between snapshots.
+  // Track each simulated step as well as explicit pose captures.
+  trackFaction(a) {
+    const team = this.factions.ofActor(a);
+    if (!Object.hasOwn(a, 'lastFaction')) a.factionRevision = 0;
+    else if (a.lastFaction !== team) {
+      a.factionRevision++;
+      a.factionSince = tickTime(this.frames, tickRate);
+    }
+    a.lastFaction = team;
+  }
   recordPoses() {
     const time = tickTime(this.frames, tickRate);
     // Round position exactly as in the public frame. Keep live actor state full precision.
-    const poses = Array.from(this.actors.values(), shotPose);
+    const poses = Array.from(this.actors.values(), a => {
+      if (this.customFactions) this.trackFaction(a);
+      return shotPose(a, this.factions);
+    });
     for (const p of poses) {
       p.x = fixed(p.x);
       p.y = fixed(p.y);
@@ -214,8 +234,8 @@ export class ArenaMatch {
   relocate(a) {
     const peers = [...this.actors.values()]
       .filter((q) => q !== a && live(q))
-      .map((q) => ({ ...q.body, team: q.spec.team }));
-    a.body = createPlayerState(spawnFor(this.map.spawns, peers, a.spec.team));
+      .map((q) => ({ ...q.body, team: this.factions.ofActor(q) }));
+    a.body = createPlayerState(spawnFor(this.map.spawns, peers, this.factions.ofActor(a), this.factions));
     if (a.form) this.entityViews.clear(a);
   }
   simulate(now) {
@@ -224,6 +244,7 @@ export class ArenaMatch {
     const fighting = phase !== 'warmup';
     if (fighting) this.drops.step(now, this.signal);
     const alive = [...this.actors.values()].filter(live);
+    if (this.customFactions) for (const a of alive) this.trackFaction(a);
     // All movers start from the same tick. Only the simulation knows which
     // colliders are actors. Ignore the controlled body's own box.
     const scenery = this.sceneProps.items;
@@ -245,13 +266,14 @@ export class ArenaMatch {
         targetLife: t?.state.life,
         ...extra,
       });
-    const foes = (a) => alive.filter((t) => a.spec.team !== t.spec.team);
     for (const a of alive) {
       a.now = now;
       if (a.bot) {
-        // A wind-up cannot keep tracking an identity that just disappeared.
-        if (a.pending && a.botTarget && !this.entityViews.canIdentify(a, a.botTarget)) a.pending = null;
-        this.botInput(a, foes(a), this.botWorlds.forViewer(a, this.frames));
+        const foes = alive.filter(t => this.factions.between(a, t) === 'hostile');
+        // A wind-up cannot follow a hidden target or a former enemy.
+        if (a.pending && a.botTarget && (!this.entityViews.canIdentify(a, a.botTarget) ||
+            (this.customFactions && !foes.some(t => t.id === a.botTarget)))) a.pending = null;
+        this.botInput(a, foes, this.botWorlds.forViewer(a, this.frames));
       } else if (this.frames - a.lastInput > 12 || a.state.disconnectedAt !== null) a.input = {};
       if (!a.bot) {
         a.held = a.input;
@@ -286,7 +308,7 @@ export class ArenaMatch {
     for (const a of alive) {
       if (a.state.disconnectedAt !== null) continue;
       this.drops.pickup(a, this.signal, this.sceneProps.items);
-      combat(a, foes(a), queue, this.signal, this.utility.simulation, this.poseHistory, this.sceneProps);
+      combat(a, alive, queue, this.signal, this.utility.simulation, this.poseHistory, this.sceneProps, this.factions);
       this.afterCombat?.(a, now, queue);
     }
     release();

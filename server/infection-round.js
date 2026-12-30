@@ -1,5 +1,7 @@
 import { infectionRoles, infectionRules } from '../shared/infection.js';
-import { activateShield, damageHealth, healHealth, immune, shielded, startLife } from './engine/actor-effects.js';
+import { activateShield, healHealth, immune, shielded, startLife } from './engine/actor-effects.js';
+import { resolveCombat } from './engine/combat-events.js';
+import { defaultFactions } from './engine/factions.js';
 // Isolated simulation. Only the authoritative game loop may enqueue resolved hits.
 // Commands are in server order, in seconds since the round was created.
 export { infectionRoles, infectionRules };
@@ -31,9 +33,12 @@ export function createInfectionRound({
   catalog = infectionRoles,
   roster = {},
   protection = 0,
+  factions = defaultFactions,
+  onCombat,
 }) {
   const types = resolveRoster(catalog, roster);
   const select = (base, index) => types[base][((seed >>> 0) + index) % types[base].length];
+  const faction = p => factions.factionOf(p, catalog[p.role]);
   const isHuman = (p) => catalog[p.role].team === 'human';
   if (
     !Array.isArray(ids) ||
@@ -129,6 +134,18 @@ export function createInfectionRound({
     }
     if (phase === 'warmup' && time >= R.warmup) start();
   }
+  // Claws have no damage or weapon fields in the original round protocol.
+  function publishCombat(event, hit) {
+    const { kind, id, by, attack, damage, head, weapon } = event;
+    if (attack === 'claw') emit(kind, id, by);
+    else emit(kind, id, by, kind === 'hit' ? { damage, head, weapon } : { head, weapon });
+    onCombat?.(event, hit);
+  }
+  function infect(attacker, target) {
+    change(target, 'carrier');
+    attacker.infections++;
+    morale = Math.min(morale + 1, R.moraleLimit);
+  }
   function apply(a) {
     if (a?.round !== round) return;
     const p = seats.get(a.id);
@@ -160,16 +177,11 @@ export function createInfectionRound({
       return;
     }
     const t = seats.get(a.target);
-    if (!t || !active(t) || immune(t, time) || a.targetLife !== t.life || isHuman(t) === isHuman(p))
-      return;
+    if (!t || immune(t, time) || factions.relation(faction(p), faction(t)) !== 'hostile') return;
     if (!isHuman(p)) {
       if (a.type !== 'claw') return;
       if (catalog[t.role].gun) {
-        change(t, 'carrier');
-        p.score += 2;
-        p.infections++;
-        morale = Math.min(morale + 1, R.moraleLimit);
-        emit('infect', t.id, p.id);
+        if (!resolveCombat(p, t, a, { infect, points: 2, weapon: 'knife' }, publishCombat)) return;
         const upgrade = catalog[p.role].evolution?.[p.level - 1];
         if (upgrade && p.infections >= upgrade[0]) {
           p.level++;
@@ -178,13 +190,9 @@ export function createInfectionRound({
           emit('evolve', p.id);
         }
       } else {
-        damageHealth(t, catalog[p.role].claw[a.heavy ? 1 : 0]);
-        emit('hit', t.id, p.id);
-        if (!t.hp) {
-          expire(t);
-          p.score += 2;
-          emit('eliminate', t.id, p.id);
-        }
+        resolveCombat(p, t, a, {
+          damage: catalog[p.role].claw[a.heavy ? 1 : 0], points: 2, weapon: 'knife',
+        }, publishCombat);
       }
       return;
     }
@@ -201,18 +209,10 @@ export function createInfectionRound({
     const damage = melee
       ? catalog[p.role].blade[a.heavy ? 1 : 0]
       : Math.round(a.damage * (1 + morale * R.moraleStep) * (shielded(t, time) ? 0.3 : 1));
-    const actual = damageHealth(t, damage);
-    const credit = { head: !melee && !!a.head, weapon: melee ? 'knife' : a.weapon };
-    emit('hit', t.id, p.id, { damage: actual, ...credit });
-    if (t.hp) return;
-    t.shieldUntil = 0;
-    p.score += melee ? 3 : 1;
-    if (melee) expire(t);
-    else {
-      t.status = 'down';
-      t.respawnAt = time + R.respawn;
-    }
-    emit(melee ? 'eliminate' : 'down', t.id, p.id, credit);
+    resolveCombat(p, t, a, {
+      damage, points: melee ? 3 : 1, respawnAt: melee ? null : time + R.respawn,
+      head: !melee && !!a.head, weapon: melee ? 'knife' : a.weapon,
+    }, publishCombat);
   }
   function snapshot() {
     return {

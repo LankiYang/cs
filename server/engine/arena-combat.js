@@ -11,6 +11,7 @@ import { raycastWorldContact, raycastGrenadeWorld } from '../../shared/physics.j
 import { clearLine, distance, eye } from './arena-world.js';
 import { entityForm } from '../../shared/entity-forms.js';
 import { propContact, propPoint, tracePropBullet } from './prop-contact.js';
+import { defaultFactions } from './factions.js';
 import { formContact, traceActorBullet } from './hit-shapes.js';
 
 export const direction = (b) =>
@@ -29,16 +30,17 @@ export function loadout(key, pistol = 'deagle') {
 }
 // The same spread cone, player hit volumes and penetration solver as GameRoom.
 // Each mode resolves the resulting damage commands against its own rules.
-export function shotPose(t) {
+export function shotPose(t, factions = defaultFactions) {
   const form = entityForm(t.form);
   // Both interpolation and rewind compare lifeId. A form change starts a new
   // geometry history, even when the same form is restored within a single life.
   const revision = t.formRevision ?? 0;
+  const geometry = form || revision ? `${t.state.life}:${revision}:${form?.id ?? ''}` : t.state.life;
   return {
     id: t.id,
-    lifeId: form || revision ? `${t.state.life}:${revision}:${form?.id ?? ''}` : t.state.life,
+    lifeId: t.factionRevision ? `${geometry}@${t.factionRevision}` : geometry,
     ...(form && { form: form.id }),
-    team: t.spec.team,
+    team: factions.ofActor(t),
     alive: t.state.status === 'alive',
     protectionUntil: t.state.immuneUntil,
     x: t.body.x,
@@ -48,16 +50,17 @@ export function shotPose(t) {
   };
 }
 
-function fireGun(a, targets, gun, signal, queue, history, sceneProps) {
+function fireGun(a, targets, gun, signal, queue, history, sceneProps, factions) {
   const zoomLevel =
     gun.zoomFovs.length > 1 && a.input.alt ? Math.min(a.input.zoomLevel || 1, gun.zoomFovs.length - 1) : 0;
   const { players, rewindMs } = rewindShotTargets(
     history,
-    targets.map(shotPose),
-    a.bot ? null : a.input.viewTime,
+    targets.map(t => shotPose(t, factions)),
+    // A newly hostile shooter cannot use sightlines from a previous side.
+    a.bot || a.input.viewTime < a.factionSince ? null : a.input.viewTime,
     a.now * 1000
   );
-  const shooter = { id: a.id, team: a.spec.team };
+  const shooter = { id: a.id, team: factions.ofActor(a) };
   const results = new Map();
   const items = sceneProps?.items;
   const propDamage = items?.length ? new Map() : null;
@@ -162,7 +165,7 @@ export function selectWeapon(a) {
   }
 }
 
-export function combat(a, targets, queue, signal, utility, history, sceneProps = null) {
+export function combat(a, targets, queue, signal, utility, history, sceneProps = null, factions = defaultFactions) {
   const { input: i, kit, now } = a;
   const spec = a.spec;
   if (kit) advanceReload(kit, now);
@@ -178,11 +181,13 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
   if (a.pending && now >= a.pending.at) {
     const { profile, heavy, breach, meleeTarget } = a.pending;
     a.pending = null;
-    let victims = targets;
+    let victims;
     if (breach) {
       const item = sceneProps?.isBreakable(breach) && sceneProps.items.find(p => p.id === breach);
       victims = item ? [{ item, body: item, form: item.form }] : [];
-    } else if (meleeTarget) victims = targets.filter(t => t.id === meleeTarget);
+    } else {
+      victims = targets.filter(t => (!meleeTarget || t.id === meleeTarget) && factions.between(a, t) === 'hostile');
+    }
     for (const t of withinArc(a, victims, profile, sceneProps?.items, !!(breach || meleeTarget))) {
       if (t.item) sceneProps.damage(t.item.id, (spec.claw ?? spec.blade)[+heavy]);
       else queue(a, t, spec.claw ? 'claw' : 'blade', { heavy, impulse: 1.3 });
@@ -192,7 +197,7 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
   if (kit && i.throw && kit.grenades > 0) {
     if (
       utility.throwGrenade(
-        { ...a.body, form: a.form, id: a.id, lifeId: a.state.life, team: a.spec.team },
+        { ...a.body, form: a.form, id: a.id, lifeId: a.state.life, team: factions.ofActor(a) },
         'hegrenade',
         a.body
       )
@@ -228,7 +233,9 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
     a.shots++;
     a.lastCombat = now;
     a.ready = start + weaponFireInterval(gun, 'primary');
-    fireGun(a, targets, gun, signal, queue, history, sceneProps);
+    // Filter before tracing so allies cannot consume a penetration or block a pellet.
+    const foes = targets.filter(t => factions.between(a, t) === 'hostile');
+    fireGun(a, foes, gun, signal, queue, history, sceneProps, factions);
     return;
   }
   if (!i.fire && !i.alt) return;
@@ -246,7 +253,7 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
 }
 // The shared simulation owns flight, contact normals, bounces and the fuse.
 // Only the damage policy and the compact event representation are mode-specific.
-export function arenaUtility(clock, signal, sceneProps = null) {
+export function arenaUtility(clock, signal, sceneProps = null, factions = defaultFactions) {
   const blasts = [];
   function contact(origin, dir, length) {
     const wall = raycastWorldContact(origin, dir, length);
@@ -279,7 +286,7 @@ export function arenaUtility(clock, signal, sceneProps = null) {
         return d < 7 && clearLine(pos, aim, items, ignore) ? Math.ceil((7 - d) * 128) : 0;
       }
       for (const t of actors.values()) {
-        if (t.spec.team === a.spec.team || t.state.status !== 'alive') continue;
+        if (t.state.status !== 'alive' || factions.between(a, t) !== 'hostile') continue;
         const damage = blastDamage(formContact(t, pos) ?? eye(t.body));
         if (damage) queue(a, t, 'shot', { weapon: 'hegrenade', damage, impulse: 2, from: pos });
       }

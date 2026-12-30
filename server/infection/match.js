@@ -8,15 +8,25 @@ import { defenses, think } from './bots.js';
 const dt = 1 / tickRate;
 
 export class InfectionMatch extends ArenaMatch {
-  constructor({ count = 16, seed = 1, round = 1, catalog = infectionRoles, roster = {}, ...options }) {
+  constructor({ count = 16, seed = 1, round = 1, catalog = infectionRoles, roster = {}, onCombat, ...options }) {
     const ids = Array.from({ length: count }, (_, i) => String(i + 1));
-    const game = createInfectionRound({ ids, seed, round, catalog, roster, protection: 1.6 });
+    // Pair each hit with the accepted command in event order. An older life
+    // may have sent a rejected command for the same pair during this step.
+    const hits = [];
+    const game = createInfectionRound({
+      ids, seed, round, catalog, roster, protection: 1.6, factions: options.factions,
+      onCombat(event, hit) {
+        if (hit) hits.push(hit);
+        onCombat?.(event);
+      },
+    });
     super({
       ...options, seed, round, catalog, state: game.snapshot(),
       startingMoney: rules.startingMoney, supplyStart: rules.warmup,
     });
     this.game = game;
-    this.defenses = defenses(this.nav, seed, this.world);
+    this.hits = hits;
+    this.defenses = defenses(this.nav, seed, this.world, this.customFactions ? this.factions : null);
     this.links = [];
   }
   reset(a) {
@@ -42,7 +52,7 @@ export class InfectionMatch extends ArenaMatch {
       queue(a, null, 'heal', { amount: Math.hypot(a.body.vx, a.body.vz) > 0.3 ? 10 : 30 });
   }
   botInput(a, targets, { nav, world } = this) {
-    think(a, targets, nav, this.state.phase, this.drops.boxes, world);
+    think(a, targets, nav, this.state.phase, this.drops.boxes, world, this.customFactions);
   }
   link(id, connected, weapon) {
     const a = this.actors.get(id);
@@ -77,6 +87,7 @@ export class InfectionMatch extends ArenaMatch {
         a.input = {};
       }
     }
+    let hitIndex = 0;
     for (const e of changes) {
       // Nearby defenders need a moment to react when a teammate turns.
       // Keep movement and shield available. No delay on human inputs or later infections.
@@ -89,12 +100,12 @@ export class InfectionMatch extends ArenaMatch {
       if (e.kind === 'hit') {
         const victim = this.actors.get(e.id);
         victim.lastCombat = now;
-        const hit = commands.find((c) => c.target === e.id && c.id === e.by && !c.applied);
-        if (hit) hit.applied = true;
-        if (hit?.impulse && live(victim))
+        const hit = this.hits[hitIndex++];
+        if (hit.impulse && hit.targetLife === victim.state.life && live(victim))
           push(victim, hit.from ?? this.actors.get(e.by).body, hit.impulse, hit.head, now);
       }
     }
+    this.hits.length = 0;
   }
   step() {
     if (this.state.phase === 'ended') return;

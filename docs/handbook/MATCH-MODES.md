@@ -22,6 +22,29 @@
 
 跨模式改动先运行 `npm run test:engine` 和 `npm run test:maps`。对照[初始席位、倒计时、补给与回血测试](../../tests/engine-arena-match.mjs)及[群体 AI 验收](ARENA-AI.md)。
 
+### 阵营、战斗结算与据点
+
+可以在服务端为每场比赛提供[阵营关系](../../server/engine/factions.js)。默认按当前角色的 `team` 选敌。同阵营为友军，不同阵营默认敌对，无有效标识时中立。以下示例让救援队与守方结盟，并将未声明的其他关系设为中立。
+
+```js
+const factions = createFactions({
+  factionOf: (state, spec) => assignments.get(state.id) ?? spec.team,
+  fallback: 'neutral',
+  relations: [
+    ['human', 'rescue', 'ally'],
+    ['human', 'infected', 'hostile'],
+    ['rescue', 'infected', 'hostile'],
+  ],
+});
+const match = new PveMatch({ map, factions, objectiveFaction: 'human' });
+```
+
+`assignments` 是本房间持有的 Map。关系双向生效，回调须从服务端状态读取阵营。机器人选敌、协防、出生点风险、子弹、近战、手雷和伤害结算均按当前关系判断。自定义阵营按模拟步记录变化，射手和目标换边前的姿态不能用于换边后的射击。生化的胜负仍由人类与感染者的角色身份决定。现有客户端只展示原玩法两方。
+
+向比赛传入同步的 `onCombat(event)` 可读取[权威结算](../../server/engine/combat-events.js)。按 `round`、`by`、`byLife`、`id`、`life` 区分双方及生命代次。只有 `hit` 含实际扣除的 `damage`，只在 `down`、`eliminate`、`infect` 计算得分。感染记转换前的生命。客户端事件保持原格式，尤其 PvE 的淘汰消息仍带最后一击数值，统计伤害时不要再次累加。默认没有开启新奖励或助攻规则。
+
+[据点](../../server/engine/objectives.js)按房间保存耐久，进攻者各自计时。三维距离和底部视线同时决定是否可攻击，AI 停靠时留出余量。守点默认以开局第一个守卫的阵营为据点归属，定制玩法可显式指定 `objectiveFaction`。波次敌人转为友方或中立时退出攻势，不给击杀分。席位托管不会把守卫变成波次敌人。波次、团灭、超时和胜负优先级仍由守点模式处理。
+
 ## 注册和验证
 
 1. 在 shared/match-modes.js 增加标识、中文名称和简介。默认单独匹配，只有允许相互补位的模式才共用 pool。standard 表示原有常规地图进程已支持该模式。只有实际实现本地人机流程才启用 offline。

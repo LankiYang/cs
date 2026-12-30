@@ -4,7 +4,6 @@ import { intercept } from '../engine/bot-targeting.js';
 import { follow, steer } from '../engine/arena-navigation.js';
 import { meleeProfiles } from '../../shared/arena.js';
 import { floorHeight, isHullClear, PLAYER_RADIUS } from '../../shared/physics.js';
-import { pyramid } from './pyramid.js';
 
 // A body outside the bot's audience can still stop it physically. React
 // only to our own lost progress, never to the hidden position or identity.
@@ -67,8 +66,7 @@ export function assault(match, a, targets, nav, world) {
   const { objective, behavior } = match;
   const b = a.body;
   const input = a.input = { yaw: b.yaw, pitch: 0 };
-  const range = distance(b, objective);
-  const atGoal = range <= pyramid.objectiveAttack.range && match.clearStrike(b);
+  const atGoal = objective.inReach(match.world, b);
   const contact = !atGoal && intercept(a, targets, world, objective, behavior);
   if (contact) {
     a.progress = a.route = null;
@@ -85,7 +83,7 @@ export function assault(match, a, targets, nav, world) {
     match.group.steer(a, world, objective);
     return;
   }
-  if (atGoal && range < 1.2) return;
+  if (atGoal && distance(b, objective) < 1.2) return;
   if (atGoal && a.route?.breach && !world.blocked(b, objective)) {
     steer(b, input, objective);
     match.group?.steer(a, world, objective);
@@ -97,7 +95,7 @@ export function assault(match, a, targets, nav, world) {
       !world.clearLine(eye(b), { ...objective, y: 1 }))) {
     a.progress = null;
     if (!follow(a, nav, objective) && a.route?.points.length === 0 && behavior.breach)
-      breach(a, nav, world, match.sceneProps, objective, pyramid.objectiveAttack, meleeProfiles.claw[0].reach);
+      breach(a, nav, world, match.sceneProps, objective, objective.attack, meleeProfiles.claw[0].reach);
   } else {
     a.route = null;
     input.yaw = Math.atan2(b.x - objective.x, b.z - objective.z);

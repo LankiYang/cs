@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { PLAYER_RADIUS, STAND_HEIGHT, raycastWorld } from '../../shared/physics.js';
 import { propBounds } from '../../shared/prop-collision.js';
+import { defaultFactions } from './factions.js';
 import { propBlocked } from './prop-contact.js';
 
 export const eye = b => new Vector3(b.x, b.y + b.height - 0.17, b.z);
@@ -16,7 +17,7 @@ export function clearLine(from, to, items, ignore) {
 }
 
 // Rank respawns by free space and enemy sightlines against static terrain.
-export function spawnFor(spawns, others, team) {
+export function spawnFor(spawns, others, team, factions = defaultFactions) {
   let best,
     rank = -Infinity;
   for (const point of spawns) {
@@ -29,7 +30,8 @@ export function spawnFor(spawns, others, team) {
         break;
       }
       near = Math.min(near, d);
-      if (q.team !== team && d < 23 && clearLine({ ...q, y: q.y + 1.45 }, { ...point, y: point.y + 1.45 }))
+      if (d < 23 && factions.relation(q.team, team) === 'hostile' &&
+          clearLine({ ...q, y: q.y + 1.45 }, { ...point, y: point.y + 1.45 }))
         visible++;
     }
     const score = near - visible * 7;
