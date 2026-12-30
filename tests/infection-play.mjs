@@ -7,7 +7,8 @@ import { once } from 'node:events';
 import { setTimeout as pause } from 'node:timers/promises';
 import { createPlayerState, stepPlayer, raycastWorld } from '../shared/physics.js';
 import { RemotePlayers } from '../client/remote-players.js';
-import { protocol, roleCatalog, arsenals, tickRate, snapshotTicks } from '../shared/infection.js';
+import { arsenals } from '../shared/arena-weapons.js';
+import { protocol, roleCatalog, tickRate, snapshotTicks } from '../shared/infection.js';
 import { applyDeltaSnapshot } from '../shared/snapshot-delta.js';
 import { loadMap, maps, clearLine } from '../server/infection/maps.js';
 import { InfectionMatch } from '../server/infection/match.js';
@@ -892,7 +893,7 @@ test('lethal head hit carries its own weapon and head flag through the down even
 
 test('private movement acknowledgments replay delayed role inputs without changing jump height', async () => {
   const { MovementPrediction } = await import('../client/movement-prediction.js');
-  const { stepRole } = await import('../shared/infection-physics.js');
+  const { stepRole } = await import('../shared/arena-physics.js');
   const { unpackMovementState } = await import('../shared/movement-commands.js');
   const map = await loadMap('depot', root);
   const m = new InfectionMatch({ map });

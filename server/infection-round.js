@@ -1,7 +1,8 @@
 import { infectionRoles, infectionRules } from '../shared/infection.js';
+import { activateShield, damageHealth, healHealth, immune, shielded, startLife } from './engine/actor-effects.js';
 // Isolated simulation. Only the authoritative game loop may enqueue resolved hits.
 // Commands are in server order, in seconds since the round was created.
-export { infectionRules };
+export { infectionRoles, infectionRules };
 const R = infectionRules;
 
 const active = (p) => p.status === 'alive';
@@ -84,7 +85,8 @@ export function createInfectionRound({
   function change(p, base) {
     const role = select(base, players.indexOf(p)),
       hp = catalog[role].hp;
-    Object.assign(p, { role, life: p.life + 1, hp, maxHp: hp, shieldUntil: 0, immuneUntil: 0 });
+    p.role = role;
+    startLife(p, hp);
   }
   function start() {
     phase = 'active';
@@ -119,13 +121,9 @@ export function createInfectionRound({
         expire(p);
         emit('left', p.id);
       } else if (p.respawnAt !== null && time >= p.respawnAt) {
-        Object.assign(p, {
-          hp: p.maxHp,
-          life: p.life + 1,
-          respawnAt: null,
-          status: 'alive',
-          immuneUntil: time + protection,
-        });
+        startLife(p, p.maxHp, time + protection);
+        p.respawnAt = null;
+        p.status = 'alive';
         emit('respawn', p.id);
       }
     }
@@ -149,22 +147,20 @@ export function createInfectionRound({
       emit('transform', p.id);
       return;
     }
-    if (a.type === 'shield' && catalog[p.role].skill === 'shield' && time >= p.readyAt) {
-      p.shieldUntil = time + R.shieldDuration;
-      p.readyAt = time + R.shieldCooldown;
-      emit('shield', p.id);
+    if (a.type === 'shield' && catalog[p.role].skill === 'shield') {
+      if (activateShield(p, time, R.shieldDuration, R.shieldCooldown)) emit('shield', p.id);
       return;
     }
     if (a.type === 'attack') {
       p.immuneUntil = 0;
       return;
     }
-    if (a.type === 'heal' && !isHuman(p) && Number.isFinite(a.amount) && a.amount > 0) {
-      p.hp = Math.min(p.maxHp, p.hp + a.amount);
+    if (a.type === 'heal' && !isHuman(p)) {
+      healHealth(p, a.amount);
       return;
     }
     const t = seats.get(a.target);
-    if (!t || !active(t) || t.immuneUntil > time || a.targetLife !== t.life || isHuman(t) === isHuman(p))
+    if (!t || !active(t) || immune(t, time) || a.targetLife !== t.life || isHuman(t) === isHuman(p))
       return;
     if (!isHuman(p)) {
       if (a.type !== 'claw') return;
@@ -182,7 +178,7 @@ export function createInfectionRound({
           emit('evolve', p.id);
         }
       } else {
-        t.hp = Math.max(0, t.hp - catalog[p.role].claw[a.heavy ? 1 : 0]);
+        damageHealth(t, catalog[p.role].claw[a.heavy ? 1 : 0]);
         emit('hit', t.id, p.id);
         if (!t.hp) {
           expire(t);
@@ -204,9 +200,8 @@ export function createInfectionRound({
       return;
     const damage = melee
       ? catalog[p.role].blade[a.heavy ? 1 : 0]
-      : Math.round(a.damage * (1 + morale * R.moraleStep) * (t.shieldUntil > time ? 0.3 : 1));
-    const actual = Math.min(t.hp, damage);
-    t.hp = Math.max(0, t.hp - damage);
+      : Math.round(a.damage * (1 + morale * R.moraleStep) * (shielded(t, time) ? 0.3 : 1));
+    const actual = damageHealth(t, damage);
     const credit = { head: !melee && !!a.head, weapon: melee ? 'knife' : a.weapon };
     emit('hit', t.id, p.id, { damage: actual, ...credit });
     if (t.hp) return;

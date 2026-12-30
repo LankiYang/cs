@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { infectionRoles, meleeProfiles } from '../shared/infection.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { propContact, tracePropBullet } from '../server/engine/prop-contact.js';
-import { combat, infectionUtility, loadout } from '../server/infection/combat.js';
+import { combat, arenaUtility, loadout } from '../server/engine/arena-combat.js';
 
 const forward = { x: 0, y: 0, z: -1 };
 const origin = { x: 0, y: 0.4, z: 0 };
@@ -111,7 +111,7 @@ test('claw and multi-target blade strikes cannot break cover and hit behind it i
 test('grenade sweep contacts cover and HE calculates occlusion before applying destruction', () => {
   const props = scene(box(-1), box(-3, 'rear'));
   let now = 0;
-  const utility = infectionUtility(() => now, () => {}, props);
+  const utility = arenaUtility(() => now, () => {}, props);
   const sim = utility.simulation;
   const a = actor(1, 0, 'scout'), t = actor(2, -2);
   a.kit = loadout('ak47');

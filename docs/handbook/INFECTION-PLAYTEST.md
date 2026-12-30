@@ -100,7 +100,7 @@ PORT=39759 npm run play:infection
 
 ## 角色扩展
 
-`shared/infection.js` 管理基础属性、武器、补给和通用数值。`server/infection-round.js` 只处理回合、身份、生命、冷却、胜负与分数。`server/infection/combat.js` 接受服务端模拟后的姿态，负责射线、近战扇形、手雷、补给。机器人与玩家共用同一套判定。
+`shared/infection.js` 定义生化角色和玩法参数。`shared/arena.js` 和 `shared/arena-weapons.js` 管理共用的近战、补给和枪械参数。`server/infection-round.js` 决定回合、身份、技能、胜负与分数，调用 `server/engine/actor-effects.js` 更新角色生命和时限。`server/engine/arena-combat.js` 接受服务端模拟后的姿态，负责射线、近战扇形、手雷和补给。机器人与玩家共用同一套判定。
 
 在项目根目录执行下面的示例即可让普通幽灵和速度更快的追击者同局出现。只传一个角色 ID 则替换该类型全部席位。角色由服务端按回合种子与席位分配，复活不会重抽。
 

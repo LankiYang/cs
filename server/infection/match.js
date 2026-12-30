@@ -1,7 +1,8 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
 import { createInfectionRound, infectionRules as rules } from '../infection-round.js';
 import { infectionRoles, tickRate } from '../../shared/infection.js';
-import { loadout, push } from './combat.js';
+import { loadout } from '../engine/arena-combat.js';
+import { push } from '../engine/actor-effects.js';
 import { defenses, think } from './bots.js';
 
 const dt = 1 / tickRate;

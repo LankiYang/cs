@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { PveMatch } from '../server/pve/match.js';
 import { navigation } from '../server/infection/bots.js';
 import { loadMap } from '../server/infection/maps.js';
-import { combat } from '../server/infection/combat.js';
+import { combat } from '../server/engine/arena-combat.js';
 import { createPlayerState } from '../shared/physics.js';
 import { tickRate } from '../shared/infection.js';
 import { pyramid } from '../server/pve/pyramid.js';

@@ -5,7 +5,7 @@ import { infectionRoles, meleeProfiles } from '../shared/infection.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { rewindShotTargets } from '../server/shot-targets.js';
 import { rayHitPlayer } from '../server/player-hit.js';
-import { combat, infectionUtility, loadout, shotPose, withinArc } from '../server/infection/combat.js';
+import { combat, arenaUtility, loadout, shotPose, withinArc } from '../server/engine/arena-combat.js';
 import { rayHitActor, traceActorBullet } from '../server/engine/hit-shapes.js';
 
 function target(form = 'crate') {
@@ -132,7 +132,7 @@ test('melee measures range and swing angle to the box surface without adding a h
 test('HE range uses distance to the nearest box surface and keeps the humanoid eye rule', () => {
   for (const form of ['crate', null]) {
     let now = 0;
-    const utility = infectionUtility(() => now, () => {});
+    const utility = arenaUtility(() => now, () => {});
     const t = target(form), a = target(null);
     Object.assign(a, { id: 'owner', spec: infectionRoles.scout, kit: loadout('ak47') });
     assert.ok(utility.simulation.throwGrenade({ ...a.body, id: a.id, team: 'human', lifeId: 1 }, 'hegrenade', a.body));

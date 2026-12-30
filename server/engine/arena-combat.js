@@ -4,19 +4,19 @@ import { EQUIP_SECONDS, reloadCommitSeconds, loadAmmo } from '../firearm.js';
 import { weaponFireInterval } from '../../shared/revolver.js';
 import { Vector3 } from 'three';
 import { WEAPONS } from '../../shared/weapons.js';
-import { infectionPrimary, arsenals, infectionRules, meleeProfiles, supplies, tickRate } from '../../shared/infection.js';
+import { arenaPrimary, arsenals } from '../../shared/arena-weapons.js';
+import { arenaRules, meleeProfiles, supplies, tickRate } from '../../shared/arena.js';
 import { GrenadeSimulation } from '../grenades.js';
 import { raycastWorldContact, raycastGrenadeWorld } from '../../shared/physics.js';
-import { clearLine, distance, eye } from '../engine/arena-world.js';
+import { clearLine, distance, eye } from './arena-world.js';
 import { entityForm } from '../../shared/entity-forms.js';
-import { propContact, propPoint, tracePropBullet } from '../engine/prop-contact.js';
-import { formContact, traceActorBullet } from '../engine/hit-shapes.js';
+import { propContact, propPoint, tracePropBullet } from './prop-contact.js';
+import { formContact, traceActorBullet } from './hit-shapes.js';
 
-export { distance, eye };
 export const direction = (b) =>
   new Vector3(-Math.sin(b.yaw) * Math.cos(b.pitch), Math.sin(b.pitch), -Math.cos(b.yaw) * Math.cos(b.pitch));
 export function loadout(key, pistol = 'deagle') {
-  key = infectionPrimary(key);
+  key = arenaPrimary(key);
   if (!Object.hasOwn(arsenals, pistol) || WEAPONS[pistol].slot !== 2) pistol = 'deagle';
   const gun = (id) => ({ id, ammo: WEAPONS[id].magazine, reserve: arsenals[id][0] });
   return {
@@ -28,7 +28,7 @@ export function loadout(key, pistol = 'deagle') {
   };
 }
 // The same spread cone, player hit volumes and penetration solver as GameRoom.
-// Only infection's damage multipliers, morale and impulse belong to this mode.
+// Each mode resolves the resulting damage commands against its own rules.
 export function shotPose(t) {
   const form = entityForm(t.form);
   // Both interpolation and rewind compare lifeId. A form change starts a new
@@ -149,21 +149,6 @@ export function withinArc(a, targets, profile, items, directed = false) {
     .slice(0, profile.targets);
 }
 
-export function push(victim, source, force, head, now) {
-  const t = victim.body;
-  const shield = victim.state.shieldUntil > now;
-  const strength = shield ? 0.2 : 1 - victim.spec.resist;
-  const unit = new Vector3(t.x - source.x, 0, t.z - source.z).normalize();
-  const power = force * strength * (t.grounded ? 4.1 : 1.7);
-  t.vx += unit.x * power;
-  t.vz += unit.z * power;
-  const scale = Math.max(1, Math.hypot(t.vx, t.vz) / 9);
-  t.vx /= scale;
-  t.vz /= scale;
-  victim.slowUntil = Math.max(victim.slowUntil, now + (head ? 0.28 : 0.17) * strength);
-  victim.slow = 1 - (head ? 0.56 : 0.37) * strength;
-}
-
 // Equipping is also legal during preparation, without advancing any attack.
 export function selectWeapon(a) {
   const { input: i, kit, now } = a;
@@ -213,7 +198,7 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
       )
     ) {
       kit.grenades--;
-      a.ready = a.throwUntil = now + infectionRules.throwRecovery;
+      a.ready = a.throwUntil = now + arenaRules.throwRecovery;
     }
     return;
   }
@@ -261,7 +246,7 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
 }
 // The shared simulation owns flight, contact normals, bounces and the fuse.
 // Only the damage policy and the compact event representation are mode-specific.
-export function infectionUtility(clock, signal, sceneProps = null) {
+export function arenaUtility(clock, signal, sceneProps = null) {
   const blasts = [];
   function contact(origin, dir, length) {
     const wall = raycastWorldContact(origin, dir, length);

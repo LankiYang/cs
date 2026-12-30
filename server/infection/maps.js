@@ -1,14 +1,8 @@
-import { clearLine } from '../engine/arena-world.js';
-export { clearLine };
+import { createMapLoader } from '../engine/arena-maps.js';
 import { pyramidDefense } from './pyramid-defense.js';
 import { pyramidWalls } from './pyramid-walls.js';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { arenaPositions, initArenaPhysics } from '../../shared/infection-physics.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { isHullClear, floorHeight, raycastWorld } from '../../shared/physics.js';
+export { clearLine, spawnFor } from '../engine/arena-world.js';
 
-// One worker owns one physics world. Rooms on that worker share the immutable map.
 export const maps = {
   pyramid: {
     name: '日轮石室',
@@ -53,111 +47,4 @@ export const maps = {
   },
 };
 
-async function loadGeometry(buffer, exclude, walls) {
-  const view = new DataView(buffer);
-  const len = view.getUint32(12, true);
-  const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, len)));
-  // Only embedded, static triangles. Do not decode images or fetch external URIs in the server.
-  if (doc.buffers.length !== 1 || doc.buffers[0].uri || doc.skins?.length)
-    throw Error('Expected self-contained static GLB');
-  delete doc.images;
-  delete doc.textures;
-  delete doc.materials;
-  for (const mesh of doc.meshes) for (const p of mesh.primitives) delete p.material;
-  const bytes = new Uint8Array(buffer);
-  bytes.fill(32, 20, 20 + len);
-  bytes.set(new TextEncoder().encode(JSON.stringify(doc)), 20);
-  const { scene } = await new GLTFLoader().parseAsync(buffer, '');
-  return arenaPositions(scene, exclude, walls);
-}
-
-export async function loadMap(key, root, registry = maps) {
-  if (!Object.hasOwn(registry, key)) throw Error('Unknown map ' + key);
-  const {
-    name,
-    center,
-    boxes,
-    file,
-    points,
-    ao,
-    exclude = [],
-    ladders = [],
-    walls = [],
-    lighting,
-  } = registry[key];
-  if (
-    !Array.isArray(center) ||
-    center.length !== 2 ||
-    !center.every(Number.isFinite) ||
-    !points ||
-    !!boxes === !!file
-  )
-    throw Error('Invalid map definition ' + key);
-  const asset = file && (await readFile(resolve(root, file)));
-  const triangles = asset && await loadGeometry(
-    asset.buffer.slice(asset.byteOffset, asset.byteOffset + asset.byteLength), exclude, walls
-  );
-  const triangleCount = initArenaPhysics({ key, ladders, boxes, walls }, triangles);
-  const raw = typeof points === 'string' ? JSON.parse(await readFile(resolve(root, points), 'utf8')) : points;
-  const spawns = [];
-  for (const [x, h, z] of raw) {
-    if (![x, h, z].every(Number.isFinite)) throw Error('Invalid spawn point');
-    const floor = floorHeight(x, z, h + 0.6, 1.6);
-    if (floor === null) continue;
-    const p = { x, y: floor + 0.015, z, yaw: Math.atan2(x - center[0], z - center[1]) };
-    const view = p.yaw;
-    let best = -Infinity;
-    for (let i = 0; i < 16; i++) {
-      const yaw = view + (i * Math.PI) / 8;
-      const clearance =
-        raycastWorld({ ...p, y: p.y + 1.54 }, { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) }, 15) ?? 15;
-      const score = clearance + Math.cos(view - yaw) * 4;
-      if (score > best) {
-        best = score;
-        p.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-      }
-    }
-    if (isHullClear(p) && !spawns.some((q) => Math.hypot(x - q.x, z - q.z) < 0.85)) spawns.push(p);
-  }
-  if (spawns.length < 16) throw Error('Need 16 safe spawns, found ' + spawns.length);
-  const shading = ao ? await readFile(resolve(root, ao), 'utf8').catch(() => null) : null;
-  return {
-    key,
-    name,
-    boxes,
-    center,
-    ladders,
-    walls,
-    defense: registry[key].defense,
-    exclude,
-    lighting,
-    spawns,
-    asset,
-    shading,
-    triangles: triangleCount,
-  };
-}
-export function spawnFor(spawns, others, team) {
-  let best,
-    rank = -Infinity;
-  for (const point of spawns) {
-    let near = 30,
-      visible = 0;
-    for (const q of others) {
-      const d = Math.hypot(q.x - point.x, q.z - point.z, q.y - point.y);
-      if (d < 1.4) {
-        near = -100;
-        break;
-      }
-      near = Math.min(near, d);
-      if (q.team !== team && d < 23 && clearLine({ ...q, y: q.y + 1.45 }, { ...point, y: point.y + 1.45 }))
-        visible++;
-    }
-    const score = near - visible * 7;
-    if (score > rank) {
-      best = point;
-      rank = score;
-    }
-  }
-  return best;
-}
+export const loadMap = createMapLoader(maps, 16);

@@ -1,9 +1,9 @@
 import { BoxGeometry, Vector3 } from 'three';
 import { initPhysics, stepPlayer, JUMP_SPEED } from './physics.js';
-import { wallPositions } from './infection-walls.js';
+import { wallPositions } from './arena-walls.js';
 import { entityForm } from './entity-forms.js';
 import { propCollision } from './prop-collision.js';
-import { tickRate } from './infection.js';
+import { tickRate } from './arena.js';
 
 // Read the source mesh before the client batches geometry or adds decorative ladders.
 export function arenaPositions(scene, exclude = [], walls = []) {

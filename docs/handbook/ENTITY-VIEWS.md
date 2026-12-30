@@ -60,8 +60,8 @@ if (id) {
 | 阶段 | 责任与入口 |
 |---|---|
 | 形态与身份 | [共享尺寸](../../shared/entity-forms.js)以脚底中心为原点，世界单位为米。[实体视图](../../server/engine/entity-views.js)在每场仿真中单独保存映射。真人席位、仿真角色、匿名物体和举报标识分别管理。 |
-| 移动与命中 | [移动碰撞](../../shared/physics.js)和[双方预测](../../shared/infection-physics.js)使用相同尺寸与输入。[形态变更和分离](../../server/engine/actor-physics.js)先检查空间。[受击形状](../../server/engine/hit-shapes.js)支持子弹、近战、爆炸，箱体没有爆头判定。 |
-| 历史回溯 | [战斗代码](../../server/infection/combat.js)给服务器的历史姿态附加形态版本。换形前的身体不能与换形后的箱体插值。角色生命序号、比分和连接保持独立。 |
+| 移动与命中 | [移动碰撞](../../shared/physics.js)和[双方预测](../../shared/arena-physics.js)使用相同尺寸与输入。[形态变更和分离](../../server/engine/actor-physics.js)先检查空间。[受击形状](../../server/engine/hit-shapes.js)支持子弹、近战、爆炸，箱体没有爆头判定。 |
+| 历史回溯 | [战斗代码](../../server/engine/arena-combat.js)给服务器的历史姿态附加形态版本。换形前的身体不能与换形后的箱体插值。角色生命序号、比分和连接保持独立。 |
 | 可见性 | [房间](../../server/infection/rooms.js)每次广播采集一次权威快照，先供安全与遥测使用。[玩法适配器](../../server/infection/projection.js)按观察者筛选玩家、投掷物和事件，再交给[差量批次](../../server/engine/snapshot-batch.js)。 |
 | 客户端 | [快照接收器](../../shared/snapshot-delta.js)丢弃旧视图基线。[画面更新](../../client/infection/round.js)清空旧插值、观战和声音状态。[匿名物体渲染](../../client/entity-views.js)按物体 ID 维护网格，独立于角色、雷达与辅助瞄准名单。 |
 

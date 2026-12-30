@@ -75,7 +75,10 @@ test('PvE gateway keeps four human seats separate from the wave and restores res
   assert.ok(!create.joinUrl.includes('winTarget'));
   assert.equal((await quick('unregistered')).unavailable, true);
   assert.equal((await quick('infection')).mapId, 'de_pyramid');
-  assert.equal((await json('play/de_pvepyramid/config')).mode, 'pve');
+  const config = await json('play/de_pvepyramid/config');
+  assert.equal(config.mode, 'pve');
+  assert.deepEqual(Object.keys(config.catalog).sort(), ['carrier', 'scout']);
+  assert.deepEqual(Object.keys(config.models), ['carrier']);
   const enter = fields => connect(t, base, '/perf/play/de_pvepyramid/ws', {
     mode: 'pve', version: protocol, snapshotDelta: 1, ...fields,
   });

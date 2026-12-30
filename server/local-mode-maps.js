@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { matchModes, arenaMaps } from '../shared/match-modes.js';
-import { infectionPrimaries } from '../shared/infection.js';
+import { arenaPrimaries } from '../shared/arena-weapons.js';
 
 // Only trusted server code can register a process. Never serialize paths or worker env to the lobby.
-export const pyramidMap = { ...arenaMaps.de_pyramid, primaryWeapons: infectionPrimaries };
+export const pyramidMap = { ...arenaMaps.de_pyramid, primaryWeapons: arenaPrimaries };
 const pyramidAssets = {
   entry: 'server/infection/host.js',
   root: env => env.INFECTION_ROOT || 'resources/infection',
@@ -12,7 +12,7 @@ const pyramidAssets = {
 };
 const bindings = [
   { flag: 'PERF_INFECTION', map: pyramidMap },
-  { flag: 'PERF_PVE', map: { ...arenaMaps.de_pvepyramid, primaryWeapons: infectionPrimaries } },
+  { flag: 'PERF_PVE', map: { ...arenaMaps.de_pvepyramid, primaryWeapons: arenaPrimaries } },
 ].map(({ flag, map }) => ({
   ...pyramidAssets,
   flag,

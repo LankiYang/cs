@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { readModelGlb, writeModelGlb, sharedMaterialRig } from '../server/model-glb.js';
 import { loadMap } from '../server/infection/maps.js';
-import { navigation } from '../server/infection/bots.js';
+import { publicMapConfig } from '../server/engine/arena-maps.js';
+import { navigation } from '../server/engine/arena-navigation.js';
 import { infectionRoles } from '../shared/infection.js';
 import { infectionModelPath } from '../shared/infection-models.js';
 
@@ -83,18 +84,6 @@ export async function packPyramid(root, write) {
   return {
     catalog: infectionRoles,
     models,
-    map: {
-      arenaPath,
-      key: map.key,
-      name: map.name,
-      center: map.center,
-      radar: navigation(map).radar,
-      boxes: map.boxes,
-      ladders: map.ladders,
-      walls: map.walls,
-      exclude: map.exclude,
-      lighting: map.lighting,
-      ao: map.shading,
-    },
+    map: { arenaPath, ...publicMapConfig(map, navigation(map).radar) },
   };
 }

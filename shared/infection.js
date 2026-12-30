@@ -1,5 +1,6 @@
 // Data only. Role variants share a base class, not a chain of runtime subclasses.
-import { TEAM_LOADOUTS, WEAPONS } from './weapons.js';
+import { arenaRules } from './arena.js';
+export { meleeProfiles, supplies, tickRate, snapshotTicks } from './arena.js';
 const roles = {
   scout: {
     name: '队员',
@@ -107,65 +108,14 @@ export function roleCatalog(variants = {}) {
   return Object.freeze(result);
 }
 export const infectionRoles = roleCatalog();
-export const meleeProfiles = {
-  claw: [
-    { reach: 1.75, delay: 0.16, period: 0.55, arc: 0.69, targets: 1 },
-    { reach: 2.1, delay: 0.37, period: 1.15, arc: 0.61, targets: 1 },
-  ],
-  blade: [
-    { reach: 1.9, delay: 0.13, period: 0.55, arc: 0.72, targets: 1 },
-    { reach: 2.4, delay: 0.35, period: 1.15, arc: 0.53, targets: 3 },
-  ],
-};
-const tunedArsenals = {
-  ak47: [180, 1],
-  m4a4: [180, 1],
-  p90: [250, 0.85],
-  bizon: [320, 0.85],
-  m249: [300, 1.15],
-  negev: [450, 1.15],
-  awp: [35, 2.5],
-  nova: [48, 1.8],
-  deagle: [56, 0.65],
-};
-// The infection shop follows the same team weapon catalogue as the normal
-// room. Keep the mode's tuned reserve and impulse values where they exist, and
-// fill the remaining team weapons from their authored magazine/reserve data.
-for (const id of new Set(Object.values(TEAM_LOADOUTS).flatMap((groups) => Object.values(groups).flat()))) {
-  if (!tunedArsenals[id] && WEAPONS[id])
-    tunedArsenals[id] = [WEAPONS[id].reserve ?? WEAPONS[id].magazine * 3, 1];
-}
-export const arsenals = Object.freeze(tunedArsenals);
-export const infectionPrimaries = Object.freeze(Object.keys(arsenals).filter(id => WEAPONS[id].slot === 1));
-export const infectionPrimary = id => infectionPrimaries.includes(id) ? id : 'ak47';
-
-export function infectionShopWeapons(team) {
-  const groups = TEAM_LOADOUTS[team] || TEAM_LOADOUTS.T;
-  return {
-    pistols: [...groups.pistols],
-    mid: [...groups.mid],
-    rifles: [...groups.rifles],
-  };
-}
-export const tickRate = 30,
-  snapshotTicks = 2,
-  protocol = 'infection-v1';
-export const supplies = {
-  first: 30,
-  interval: 30,
-  ttl: 25,
-  range: 1.8,
-  hold: 0.5,
-  types: ['ammo', 'power', 'm249', 'grenade', 'bizon', 'negev'],
-};
-
+export const protocol = 'infection-v1';
 export const infectionRules = Object.freeze({
   warmup: 15,
-  startingMoney: 8000,
+  startingMoney: arenaRules.startingMoney,
   duration: 180,
   respawn: 5,
   grace: 12,
-  throwRecovery: 0.7,
+  throwRecovery: arenaRules.throwRecovery,
   carrierHp: infectionRoles.carrier.hp,
   alphaHp: infectionRoles.alpha.hp,
   guardianHp: infectionRoles.guardian.hp,

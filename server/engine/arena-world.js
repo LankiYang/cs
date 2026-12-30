@@ -15,6 +15,32 @@ export function clearLine(from, to, items, ignore) {
     && !propBlocked(items, from, to, ignore);
 }
 
+// Rank respawns by free space and enemy sightlines against static terrain.
+export function spawnFor(spawns, others, team) {
+  let best,
+    rank = -Infinity;
+  for (const point of spawns) {
+    let near = 30,
+      visible = 0;
+    for (const q of others) {
+      const d = Math.hypot(q.x - point.x, q.z - point.z, q.y - point.y);
+      if (d < 1.4) {
+        near = -100;
+        break;
+      }
+      near = Math.min(near, d);
+      if (q.team !== team && d < 23 && clearLine({ ...q, y: q.y + 1.45 }, { ...point, y: point.y + 1.45 }))
+        visible++;
+    }
+    const score = near - visible * 7;
+    if (score > rank) {
+      best = point;
+      rank = score;
+    }
+  }
+  return best;
+}
+
 // Sweep the standing hull along a graph edge, in foot coordinates.
 // A ray at eye height alone misses low cover. A swept bounding rectangle
 // alone would reject diagonal paths that clear the corner. Allow face contact.

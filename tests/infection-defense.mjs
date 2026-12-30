@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { createPlayerState } from '../shared/physics.js';
 import { loadMap, maps } from '../server/infection/maps.js';
 import { navigation, think } from '../server/infection/bots.js';
-import { distance } from '../server/infection/combat.js';
+import { distance } from '../server/engine/arena-world.js';
 import { InfectionMatch } from '../server/infection/match.js';
 
 const root = fileURLToPath(new URL('../resources/infection/', import.meta.url));

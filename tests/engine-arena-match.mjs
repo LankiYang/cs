@@ -4,10 +4,21 @@ import { fileURLToPath } from 'node:url';
 import { arenaMode } from '../server/arena-modes.js';
 import { ArenaMatch } from '../server/engine/arena-match.js';
 import { loadMap } from '../server/infection/maps.js';
-import { tickRate } from '../shared/infection.js';
+import { tickRate } from '../shared/arena.js';
+import { infectionRoles } from '../shared/infection.js';
 
 const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
 const create = id => new (arenaMode(id).Match)({ map, seed: 1 });
+
+test('PvE uses only the wave roles and does not trim the infection roster', () => {
+  const pve = arenaMode('pve'), infection = arenaMode('infection');
+  const minimal = pve.roleCatalog(infectionRoles);
+  assert.deepEqual(Object.keys(minimal), ['scout', 'carrier']);
+  assert.deepEqual(pve.roleCatalog(minimal), minimal);
+  assert.throws(() => pve.roleCatalog({ ...minimal, carrier: infectionRoles.alpha }), /attacker role/);
+  assert.throws(() => infection.roleCatalog(minimal, {}), /Role mismatch/);
+  assert.equal(infection.roleCatalog(infectionRoles, {}).alpha.model, 'alpha');
+});
 
 test('Arena modes share the simulation but keep distinct clocks, refund rules and roster sizes', () => {
   const infection = create('infection'), pve = create('pve');

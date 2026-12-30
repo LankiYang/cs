@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { entityForm } from '../shared/entity-forms.js';
 import { createPlayerState, STAND_HEIGHT, CROUCH_HEIGHT } from '../shared/physics.js';
-import { initArenaPhysics, stepRole } from '../shared/infection-physics.js';
+import { initArenaPhysics, stepRole } from '../shared/arena-physics.js';
 import { overlapsProp } from '../shared/prop-collision.js';
 import { MovementPrediction } from '../client/movement-prediction.js';
 import { separateActors } from '../server/engine/actor-physics.js';

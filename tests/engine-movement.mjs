@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { entityForm } from '../shared/entity-forms.js';
 import { createPlayerState, isHullClear, stepPlayer, STAND_HEIGHT, CROUCH_HEIGHT } from '../shared/physics.js';
-import { initArenaPhysics, stepRole } from '../shared/infection-physics.js';
+import { initArenaPhysics, stepRole } from '../shared/arena-physics.js';
 import { packMovementState, unpackMovementState } from '../shared/movement-commands.js';
 import { tickRate } from '../shared/infection.js';
 

@@ -1,21 +1,22 @@
 import { fitsAmongActors, separateActors } from './actor-physics.js';
-import { ArenaWorld } from './arena-world.js';
+import { ArenaWorld, spawnFor } from './arena-world.js';
 import { botWorlds } from './bot-worlds.js';
 import { EntityViews } from './entity-views.js';
 import { SceneProps, roundToHundredth as fixed } from './scene-props.js';
 import { entityForm } from '../../shared/entity-forms.js';
-import { stepRole } from '../../shared/infection-physics.js';
+import { stepRole } from '../../shared/arena-physics.js';
 import { packMovementState } from '../../shared/movement-commands.js';
 import { tickTime } from '../../shared/snapshot-view.js';
 import { PlayerTimeline } from '../../shared/player-timeline.js';
-import { arsenals, tickRate } from '../../shared/infection.js';
+import { arsenals } from '../../shared/arena-weapons.js';
+import { tickRate } from '../../shared/arena.js';
 import { canTeamUseWeapon, normalizeWeapon, WEAPONS } from '../../shared/weapons.js';
 import { createPlayerState, isHullClear } from '../../shared/physics.js';
-import { shotPose, loadout, selectWeapon, combat, Drops, infectionUtility } from '../infection/combat.js';
-import { spawnFor } from '../infection/maps.js';
+import { shotPose, loadout, selectWeapon, combat, Drops, arenaUtility } from './arena-combat.js';
+import { cooldownSeconds, immune, shielded, speedScale } from './actor-effects.js';
 
 const dt = 1 / tickRate;
-const speedScale = (a, now) => a.spec.speed * (now < a.slowUntil ? a.slow : 1) * (1 + 0.025 * (a.state.level - 1));
+
 export const live = (a) => a.state.status === 'alive';
 const clamp = (n, limit) => (Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : 0);
 
@@ -49,7 +50,7 @@ export class ArenaMatch {
     this.round = round;
     this.events = [];
     this.serial = 0;
-    this.utility = infectionUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal, this.sceneProps);
+    this.utility = arenaUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal, this.sceneProps);
     this.grenades = this.utility.simulation.projectiles;
     this.drops = new Drops(supplyStart, map.spawns, seed);
     this.state = state;
@@ -320,8 +321,8 @@ export class ArenaMatch {
           score: s.score,
           level: s.level,
           down: s.respawnAt ? Math.ceil(s.respawnAt - time) : 0,
-          shield: s.shieldUntil > time,
-          immune: s.immuneUntil > time,
+          shield: shielded(s, time),
+          immune: immune(s, time),
           x: fixed(b.x),
           y: fixed(b.y),
           z: fixed(b.z),
@@ -351,7 +352,7 @@ export class ArenaMatch {
       buyReason: buy.buyReason,
       refundable: [],
       readyAt: a.ready,
-      cooldown: Math.max(0, Math.ceil(a.state.readyAt - this.state.time)),
+      cooldown: cooldownSeconds(a.state, this.state.time),
       pickup: a.picking?.at,
       seq: a.lastSeq,
       move: packMovementState(a.body),

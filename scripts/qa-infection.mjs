@@ -529,7 +529,7 @@ try {
   console.log('fresh human kit, hidden inspect and warmup weapon switch ok');
   while (again.state.phase === 'warmup') again.step();
   await mb.waitForFunction(() => document.querySelector('#phase').textContent.includes('士气'));
-  const { loadout } = await import('../server/infection/combat.js');
+  const { loadout } = await import('../server/engine/arena-combat.js');
   const shooter = again.actors.get(t.id);
   for (const [weapon, mode] of [['ssg08', 'scope'], ['sg553', 'optic']]) {
     shooter.kit = loadout(weapon);

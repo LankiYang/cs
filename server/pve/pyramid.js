@@ -8,6 +8,7 @@ export const pyramid = {
     { x: 12, y: 0.02, z: -10 },
   ],
   warmupSeconds: 12,
+  supplyStart: 15,
   intermissionSeconds: 7,
   waveSeconds: 75,
   // Server-only tuning. Distances in metres, durations in simulation seconds.

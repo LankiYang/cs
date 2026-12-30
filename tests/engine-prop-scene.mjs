@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initArenaPhysics } from '../shared/infection-physics.js';
+import { initArenaPhysics } from '../shared/arena-physics.js';
 import { createPlayerState } from '../shared/physics.js';
 import { protocol } from '../shared/infection.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';

@@ -1,6 +1,6 @@
 import { unpackMovementState } from '../../shared/movement-commands.js';
 import { MovementPrediction } from '../movement-prediction.js';
-import { stepRole } from '../../shared/infection-physics.js';
+import { stepRole } from '../../shared/arena-physics.js';
 import { raycastWorld } from '../../shared/physics.js';
 import { replaceRoomUrl } from '../room-history.js';
 import WeaponWorker from '../remote-weapon-worker.js?worker&inline';
@@ -29,7 +29,9 @@ import { Crosshair } from '../crosshair.js';
 import { WeaponShop } from '../shop.js';
 import { readLocalEquipment } from '../toy-cloud-progress.js';
 import * as T from 'three';
-import { tickRate, infectionRules, supplies, infectionShopWeapons } from '../../shared/infection.js';
+import { arenaShopWeapons } from '../../shared/arena-weapons.js';
+import { tickRate, supplies } from '../../shared/arena.js';
+import { infectionRules } from '../../shared/infection.js';
 import { actors, arena, prepareAssets } from './visuals.js';
 import { controls } from './input.js';
 import './interface.css';
@@ -178,7 +180,7 @@ export function createInfectionRound({
       defuseKit: false,
       refundable: [],
       skins: localEquipment.skins,
-      shopWeapons: infectionShopWeapons(team),
+      shopWeapons: arenaShopWeapons(team),
     };
   };
   const shop = new WeaponShop($('buy-menu'), {

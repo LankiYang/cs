@@ -2,16 +2,16 @@ import { createSunBlade } from './sun-blades.js';
 import { createShield } from './shield.js';
 import { getStaticRuntime } from '../../shared/static-runtime.js';
 import { fetchAssetDownload } from '../download-origin.js';
-import { arenaPositions, initArenaPhysics } from '../../shared/infection-physics.js';
+import { arenaPositions, initArenaPhysics } from '../../shared/arena-physics.js';
 import { squadAssets, squadMember } from './squad.js';
-import { wallPositions } from '../../shared/infection-walls.js';
+import { wallPositions } from '../../shared/arena-walls.js';
 import { InfectionWeapons } from './guns.js';
 import { EntityViews } from '../entity-views.js';
 import { Effects } from '../shot-effects.js';
 import { allowOptionalPrefetch } from '../device-profile.js';
 import { ProjectileEffects } from '../projectile-effects.js';
 import { getWeapon } from '../../shared/weapons.js';
-import { infectionRules } from '../../shared/infection.js';
+import { arenaRules } from '../../shared/arena.js';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -697,7 +697,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       // The stock throw lowers the arm out of frame at ~0.31 s. Begin
       // drawing the next gun there, leaving the server's fire lock unchanged.
       const held =
-        throwRemaining > infectionRules.throwRecovery - 0.31 && guns.ready.has('hegrenade')
+        throwRemaining > arenaRules.throwRecovery - 0.31 && guns.ready.has('hegrenade')
           ? 'hegrenade'
           : me.weapon;
       showWeapon(catalog[me.role], held);

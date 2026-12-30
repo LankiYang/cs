@@ -12,11 +12,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 
 import { loadMap } from './maps.js';
-import { navigation } from './bots.js';
-import { resolveRoster } from '../infection-round.js';
+import { publicMapConfig } from '../engine/arena-maps.js';
+import { navigation } from '../engine/arena-navigation.js';
 import { Room } from './rooms.js';
 import { arenaMode } from '../arena-modes.js';
-import { tickRate, snapshotTicks, protocol, infectionRoles, arsenals } from '../../shared/infection.js';
+import { arsenals } from '../../shared/arena-weapons.js';
+import { tickRate, snapshotTicks, protocol, infectionRoles } from '../../shared/infection.js';
 import { infectionModelPath } from '../../shared/infection-models.js';
 import { registerRoleModels } from '../role-models.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION, compatibilityError } from '../../shared/online-build.js';
@@ -53,14 +54,14 @@ async function createHost({
   root = resolve(process.env.INFECTION_ROOT || resolve(base, 'resources/infection')),
   key = 'pyramid',
   maxRooms = 4,
-  catalog = infectionRoles,
+  catalog: availableRoles = infectionRoles,
   roster = {},
   registry,
   sceneProps,
 } = {}) {
   const rules = arenaMode(mode);
   if (rules.mapKey && rules.mapKey !== key) throw Error('Unsupported arena map');
-  resolveRoster(catalog, roster);
+  const catalog = rules.roleCatalog(availableRoles, roster);
   const rooms = new Map(),
     files = new Map();
   let map;
@@ -88,18 +89,7 @@ async function createHost({
         mode,
         catalog,
         models,
-        map: {
-          key: map.key,
-          name: map.name,
-          center: map.center,
-          radar: nav.radar,
-          boxes: map.boxes,
-          ladders: map.ladders,
-          walls: map.walls,
-          exclude: map.exclude,
-          lighting: map.lighting,
-          ao: map.shading,
-        },
+        map: publicMapConfig(map, nav.radar),
       }),
     ]);
     for (const [key, value] of [

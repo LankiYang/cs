@@ -2,7 +2,7 @@ import { distance, eye } from '../engine/arena-world.js';
 import { breach } from '../engine/bot-breach.js';
 import { intercept } from '../engine/bot-targeting.js';
 import { follow, steer } from '../engine/arena-navigation.js';
-import { meleeProfiles } from '../../shared/infection.js';
+import { meleeProfiles } from '../../shared/arena.js';
 import { floorHeight, isHullClear, PLAYER_RADIUS } from '../../shared/physics.js';
 import { pyramid } from './pyramid.js';
 

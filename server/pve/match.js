@@ -1,15 +1,27 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
-import { distance, push } from '../infection/combat.js';
+import { distance } from '../engine/arena-world.js';
+import { damageHealth, push, startLife } from '../engine/actor-effects.js';
 import { GroupSteering } from '../engine/group-steering.js';
 import { assault } from './bots.js';
 import { createPlayerState } from '../../shared/physics.js';
-import { infectionRoles, infectionRules, tickRate } from '../../shared/infection.js';
+import { infectionRoles } from '../../shared/infection.js';
+import { arenaRules, tickRate } from '../../shared/arena.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { pyramid } from './pyramid.js';
 
 const capacity = matchModes.modes.pve.capacity;
 const seats = Object.freeze(Array.from({ length: capacity }, (_, index) => String(index + 1)));
 const { lanes, waves, objectiveAttack } = pyramid;
+
+// The current wave list only spawns carriers. Do not register or prefetch
+// the other mode's boss rig for clients joining this arena.
+export function defenderCatalog({ scout, carrier }) {
+  if (scout?.base !== 'scout' || carrier?.base !== 'carrier') throw Error('Missing defender or attacker role');
+  return Object.freeze({ scout, carrier });
+}
+
+const defaultRoles = defenderCatalog(infectionRoles);
+
 function defenderSpawn(id) {
   const { x, y, z, yaw, spacing } = pyramid.defenderLine;
   return { x: x + (Number(id) - (capacity + 1) / 2) * spacing, y, z, yaw };
@@ -20,13 +32,13 @@ const actorState = (id, role, hp) => ({
 });
 
 export class PveMatch extends ArenaMatch {
-  constructor({ catalog = infectionRoles, ...options }) {
+  constructor({ catalog = defaultRoles, ...options }) {
     const players = seats.map(id => ({ ...actorState(id, 'scout', 100), hp: 0, status: 'out', life: 0 }));
     super({
-      ...options, catalog, startingMoney: infectionRules.startingMoney,
+      ...options, catalog, startingMoney: arenaRules.startingMoney,
       // Both modes use the same supply schedule, independent of the shorter
       // initial countdown and intermissions in this mode.
-      supplyStart: infectionRules.warmup,
+      supplyStart: pyramid.supplyStart,
       state: { players, time: 0, phase: 'warmup', winner: null, deadline: pyramid.warmupSeconds, morale: 0 },
     });
     this.playerIds = seats;
@@ -70,8 +82,10 @@ export class PveMatch extends ArenaMatch {
   }
   preparePlayer(a) {
     a.body = createPlayerState(defenderSpawn(a.id));
-    if (this.state.phase === 'warmup')
-      Object.assign(a.state, { hp: a.state.maxHp, status: 'alive', life: a.state.life + 1 });
+    if (this.state.phase === 'warmup') {
+      startLife(a.state, a.state.maxHp);
+      a.state.status = 'alive';
+    }
     this.reset(a);
   }
   link(id, connected, weapon) {
@@ -140,8 +154,7 @@ export class PveMatch extends ArenaMatch {
       else if (!a.bot && c.type === 'shot' && Number.isSafeInteger(c.damage) && c.damage > 0)
         damage = c.damage;
       else continue;
-      const hit = { by: a.id, head: !!c.head, weapon: c.weapon || 'knife', damage: Math.min(t.state.hp, damage) };
-      t.state.hp -= hit.damage;
+      const hit = { by: a.id, head: !!c.head, weapon: c.weapon || 'knife', damage: damageHealth(t.state, damage) };
       t.lastCombat = now;
       this.signal('hit', t.id, hit);
       if (t.state.hp === 0) {

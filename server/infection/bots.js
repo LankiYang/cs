@@ -1,5 +1,4 @@
-import { distance, eye } from './combat.js';
-import { clearLine } from './maps.js';
+import { clearLine, distance, eye } from '../engine/arena-world.js';
 import { follow, steer } from '../engine/arena-navigation.js';
 export { navigation } from '../engine/arena-navigation.js';
 

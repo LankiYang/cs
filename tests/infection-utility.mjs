@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
-import { infectionUtility } from '../server/infection/combat.js';
+import { arenaUtility } from '../server/engine/arena-combat.js';
 import { GrenadeSimulation } from '../server/grenades.js';
 import { loadMap } from '../server/infection/maps.js';
 import { createPlayerState, raycastWorldContact, raycastGrenadeWorld } from '../shared/physics.js';
@@ -29,7 +29,7 @@ test('a quick HE throw matches the team projectile through contact and bounces',
   await loadMap('depot', '.');
   let clock = 0;
   const events = [];
-  const utility = infectionUtility(
+  const utility = arenaUtility(
     () => clock,
     (kind, id, data) => events.push({ kind, id, ...data })
   );
@@ -58,7 +58,7 @@ test('a released HE cannot transfer its damage to a new life or to a converted o
     let clock = 0;
     const events = [],
       hits = [];
-    const utility = infectionUtility(
+    const utility = arenaUtility(
       () => clock,
       (kind) => events.push(kind)
     );

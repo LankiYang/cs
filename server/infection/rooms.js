@@ -7,7 +7,8 @@ import { SnapshotSender } from '../snapshot-stream.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import { arenaBatch } from './projection.js';
 import { sentViewTime, tickTime } from '../../shared/snapshot-view.js';
-import { tickRate, snapshotTicks, protocol, infectionPrimary, infectionRules } from '../../shared/infection.js';
+import { arenaPrimary } from '../../shared/arena-weapons.js';
+import { tickRate, snapshotTicks, protocol, infectionRules } from '../../shared/infection.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION } from '../../shared/online-build.js';
 
 // The transport authenticates a seat with a random resume key. The game never receives a client-selected ID.
@@ -274,7 +275,7 @@ export class Room {
   connect(socket, join, context = {}) {
     if (join.mode !== undefined && join.mode !== this.mode) throw Error('房间玩法不匹配');
     if (join.version !== protocol) throw Error('客户端版本不匹配');
-    const weapon = infectionPrimary(join.weapon);
+    const weapon = arenaPrimary(join.weapon);
     this.lifetime.prune();
     let peer = this.peers.get(join.resumeToken);
     const resumed = Boolean(peer);
