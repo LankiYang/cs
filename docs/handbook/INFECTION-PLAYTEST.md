@@ -2,7 +2,7 @@
 
 ## 从联机大厅进入
 
-在项目根目录安装开发依赖，准备好原大厅构建和本机地图资源。金字塔使用同级仓库的 `../地图评估/LostCities/Pyramid2/preview/Pyramid.glb`、`points.json` 和 `InfectionActors` 角色资源。模型和碰撞文件保留在本机。执行以下命令启动大厅。
+在项目根目录安装开发依赖，准备好原大厅构建和本机地图资源。金字塔使用仓库内的 `resources/infection/LostCities/Pyramid2/preview/Pyramid.glb`、`points.json` 和 `InfectionActors` 角色资源。默认使用仓库内的资源，可用 `INFECTION_ROOT` 指定外部资源目录。执行以下命令启动大厅。
 
 ```sh
 npm run build

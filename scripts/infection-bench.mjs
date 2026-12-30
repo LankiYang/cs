@@ -8,7 +8,7 @@ import { tickRate } from '../shared/infection.js';
 
 const map = await loadMap(
   process.argv[2] || 'depot',
-  fileURLToPath(new URL('../../地图评估', import.meta.url))
+  process.env.INFECTION_ROOT || fileURLToPath(new URL('../resources/infection', import.meta.url))
 );
 const nav = navigation(map);
 for (const count of [10, 16]) {

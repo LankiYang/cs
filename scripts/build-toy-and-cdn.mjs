@@ -488,7 +488,7 @@ let infectionConfigPath;
 let catalogBytes = fs.readFileSync(path.join(MAPS_SRC, 'catalog.json'));
 if (infection) {
   const { packPyramid } = await import('./toy-infection.mjs');
-  const root = path.resolve(process.env.INFECTION_ROOT || path.join(ROOT, '../地图评估'));
+  const root = path.resolve(process.env.INFECTION_ROOT || path.join(ROOT, 'resources/infection'));
   const config = await packPyramid(root, (name, data) => {
     const hashed = hashedRelPath(name, data);
     writeToyBuffer(hashed + '.zst.glb', compressContainer(data));

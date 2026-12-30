@@ -48,7 +48,7 @@ export async function launch(options) {
 }
 async function createHost({
   port = 39731,
-  root = resolve(process.env.INFECTION_ROOT || resolve(base, '../地图评估')),
+  root = resolve(process.env.INFECTION_ROOT || resolve(base, 'resources/infection')),
   key = 'pyramid',
   maxRooms = 4,
   catalog = infectionRoles,

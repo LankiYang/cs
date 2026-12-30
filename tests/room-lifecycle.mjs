@@ -53,7 +53,7 @@ const client = () => ({
 });
 const makeRoom = async () =>
   new Room('ABCDEF', {
-    map: await loadMap('depot', fileURLToPath(new URL('../../地图评估/', import.meta.url))),
+    map: await loadMap('depot', fileURLToPath(new URL('../resources/infection/', import.meta.url))),
   });
 
 test('an expired warmup seat returns its living bot before the infection draw', async () => {

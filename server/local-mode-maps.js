@@ -14,7 +14,7 @@ const bindings = [
     flag: 'PERF_INFECTION',
     entry: 'server/infection/host.js',
     env: { INFECTION_MAP: 'pyramid' },
-    root: (env) => env.INFECTION_ROOT || '../地图评估',
+    root: (env) => env.INFECTION_ROOT || 'resources/infection',
     assets: ['LostCities/Pyramid2/preview/Pyramid.glb', 'LostCities/Pyramid2/preview/points.json'],
     map: pyramidMap,
   },

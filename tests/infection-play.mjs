@@ -18,7 +18,7 @@ import { launch } from '../server/infection/host.js';
 import { createAntiCheat } from '../server/anti-cheat.js';
 import { createPlayerTelemetry } from '../server/player-telemetry.js';
 
-const root = fileURLToPath(new URL('../../地图评估/', import.meta.url));
+const root = fileURLToPath(new URL('../resources/infection/', import.meta.url));
 const step = (m, n) => {
   for (let i = 0; i < n; i++) m.step();
 };

@@ -29,8 +29,8 @@ test('mode selection preserves tactical fallback and isolates infection', () => 
 });
 
 const installed =
-  existsSync('../地图评估/LostCities/Pyramid2/preview/Pyramid.glb') &&
-  existsSync('../地图评估/LostCities/Pyramid2/preview/points.json') &&
+  existsSync('resources/infection/LostCities/Pyramid2/preview/Pyramid.glb') &&
+  existsSync('resources/infection/LostCities/Pyramid2/preview/points.json') &&
   existsSync('artifacts/performance-maps/maps-v1/catalog.json');
 test(
   'lobby starts a lazy map worker, creates, finds, locks and quick joins real infection rooms',
