@@ -33,11 +33,13 @@ try {
     const ended = Object.getOwnPropertyDescriptor(scheduled, 'onended');
     const voices = new Map();
     let serial = 0;
+    window.voiceRevision = 0;
     const ids = new WeakMap();
     Object.defineProperty(scheduled, 'onended', {
       ...ended,
       set(value) {
         ended.set.call(this, value);
+        window.voiceRevision++;
         if (!ids.has(this)) ids.set(this, ++serial);
         if (ended.get.call(this)) voices.set(ids.get(this), new WeakRef(this));
         else voices.delete(ids.get(this));
@@ -70,14 +72,26 @@ try {
       };
     }
   });
+  // CDP and page.evaluate are separate renderer tasks. A voice can finish
+  // between them. Repeat the whole GC sample only on a change to audio.
+  async function captureListeners() {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const before = await page.evaluate(() => [window.voiceRevision, window.countVoices()]);
+      await cdp.send('HeapProfiler.collectGarbage');
+      const heap = await cdp.send('Runtime.getHeapUsage');
+      const counters = await cdp.send('Memory.getDOMCounters');
+      const gl = await page.evaluate(() => ({
+        ...window.resources, voices: window.countVoices(), voiceRevision: window.voiceRevision,
+      }));
+      if (before[0] === gl.voiceRevision && before[1] === gl.voices) return { ...counters, gl, heap };
+    }
+    assert.fail('No stable audio interval for DOM listener sampling');
+  }
   const sample = async (stage) => {
     await page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
     );
-    await cdp.send('HeapProfiler.collectGarbage');
-    const heap = await cdp.send('Runtime.getHeapUsage');
-    const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters');
-    const gl = await page.evaluate(() => ({ ...window.resources, voices: window.countVoices() }));
+    const { nodes, jsEventListeners, gl, heap } = await captureListeners();
     console.log(
       JSON.stringify({
         stage,
@@ -104,10 +118,31 @@ try {
   const socket = peer.socket;
   const phase = (n, text) =>
     page.waitForFunction(
-      ([n, text]) => document.querySelector('#phase').textContent.includes('第 ' + n + '/13 局　' + text),
+      ([n, text]) => {
+        const phase = document.querySelector('#phase');
+        if (!phase) {
+          const error = document.querySelector('#loading-error-text')?.textContent;
+          throw Error('Missing #phase while waiting for round ' + n + ' ' + text + ' at ' + location.pathname +
+            (error ? ' (' + error + ')' : ''));
+        }
+        return phase.textContent.includes('第 ' + n + '/13 局　' + text);
+      },
       [n, text],
       { timeout: 10000 }
     );
+  // Simulation and the WebSocket host share this event loop. Keep draining
+  // 30 Hz client input during fast-forward to avoid an artificial packet burst.
+  const limit = (infectionRules.warmup + infectionRules.duration + 1) * tickRate;
+  async function advanceWhile(match, active) {
+    let start = performance.now();
+    while (active() && match.frames < limit) {
+      match.step();
+      if (performance.now() - start >= 80) {
+        await pause(0);
+        start = performance.now();
+      }
+    }
+  }
   let listenerBaseline;
   for (let n = 1; n <= 13; n++) {
     await phase(n, '准备阶段');
@@ -123,13 +158,12 @@ try {
       await page.tap('#touch-controls [data-action=buy]', { timeout: 4000 });
       await page.waitForSelector('#buy-menu:not([hidden])', { timeout: 3000 });
     }
-    const limit = (infectionRules.warmup + infectionRules.duration + 1) * tickRate;
-    while (m.state.phase === 'warmup' && m.frames < limit) m.step();
+    await advanceWhile(m, () => m.state.phase === 'warmup');
     await phase(n, '士气');
     assert.equal(await page.locator('#buy-menu').isVisible(), false);
     assert.ok(await page.locator('#touch-controls [data-action=menu]').isVisible());
     assert.ok([...m.actors.values()].some((a) => a.spec.claw));
-    while (!m.state.winner && m.frames < limit) m.step();
+    await advanceWhile(m, () => !m.state.winner);
     assert.ok(m.state.winner);
     await page.waitForFunction(expected =>
       document.querySelector('#center-message').textContent.includes(expected), n === 13 ? '即将返回大厅' : '即将换局'

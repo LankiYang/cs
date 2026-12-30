@@ -407,7 +407,8 @@ const warmShardTargets=(()=>{
 let draining=false;
 const allWorkers=()=>{const list=[];for(const arr of workers.values())for(const w of arr)list.push(w);return list;};
 const mapWorkers=id=>workers.get(id)||[];
-const isLiveWorker=w=>!!(w&&!w.retiring&&!w.child.killed&&w.child.exitCode===null&&w.child.signalCode===null);
+// ChildProcess.killed also becomes true when a non-terminal SIGUSR2 was delivered.
+const isLiveWorker=w=>!!(w&&!w.retiring&&(!w.child.killed||draining)&&w.child.exitCode===null&&w.child.signalCode===null);
 const isReadyWorker=w=>!!(w?.port&&isLiveWorker(w));
 const totalWorkerCount=()=>allWorkers().length;
 const localActiveConnections=()=>{let total=0;for(const w of allWorkers())total+=w.connections||0;return total;};
@@ -800,6 +801,8 @@ async function spawnWorker(id){
     child.once('error',failed);child.once('exit',failed);
     child.stdout.on('data',part=>{log=(log+part).slice(-8192);
       for(const line of log.split('\n')){try{const r=JSON.parse(line);if(r.service==='dust2-private-game'&&r.mapId===id&&r.port>0&&r.port<65536){
+        // A worker still loading its map has no signal handler yet.
+        if(draining&&!w.port&&!w.retiring)child.kill('SIGUSR2');
         clearTimeout(timer);child.removeListener('exit',failed);w.port=r.port;
         if(banStore.meta().totalActive>0){
           void fetch('http://127.0.0.1:'+w.port+'/internal/ac-bans-sync',{
@@ -2190,6 +2193,12 @@ function routeShardedWebSocket(mapId,query,req,clientWs){
       if(state==='unbound')sendWsJson(clientWs,{type:'rooms',mapId,rooms});
       return;
     }
+    // A socket upgraded before drain may still be waiting to choose a room.
+    if(draining){
+      sendWsJson(clientWs,{type:'error',code:'SERVER_DRAINING',message:'服务器正在下线维护，请从大厅进入其他可用节点。'});
+      cleanup(1013,'Server draining');
+      return;
+    }
     state='connecting';
     clearTimeout(idleTimer);
     pending.push({data,isBinary});
@@ -2461,7 +2470,12 @@ server.listen(port,host,()=>{
     for(let i=0;i<count;i++)spawnWorker(id).catch(()=>{});
   }
 });
-process.on('SIGUSR2',()=>{draining=true;invalidateRoomsCache();for(const w of allWorkers())if(!w.retiring)w.child.kill('SIGUSR2');});
+process.on('SIGUSR2',()=>{
+  if(draining)return;
+  draining=true;
+  invalidateRoomsCache();
+  for(const w of allWorkers())if(isReadyWorker(w))w.child.kill('SIGUSR2');
+});
 function shutdown(){clearInterval(reap);clearInterval(shardHeartbeat);clearInterval(netLogTimer);if(banBroadcastTimer)clearTimeout(banBroadcastTimer);if(clusterPollTimer)clearInterval(clusterPollTimer);if(clusterConfigTimer)clearInterval(clusterConfigTimer);mailStore.close();banStore.close();reportStore.close();toyIdentityVerifier.close();void telemetryStore.close();for(const w of allWorkers())w.child.kill();server.close();const forceExit=setTimeout(()=>process.exit(0),1500);forceExit.unref?.();rtcGateway?.close({cleanupNative:true});}
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,shutdown);
 if(process.send)process.once('disconnect',shutdown);

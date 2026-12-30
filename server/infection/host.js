@@ -113,6 +113,8 @@ async function createHost({
   }
   const mapId = process.env.DUSTII_PRIVATE_MAP_ID || (map.key.startsWith('de_') ? map.key : 'de_' + map.key);
   const { telemetry, antiCheat, hashIp, emitTelemetryEvent, syncBans, closeTelemetry } = workerTelemetry(mapId);
+  let draining = false;
+  const beginDrain = () => { draining = true; };
   const sendAsset = assetSender();
   const http = createServer(async (req, res) => {
     const path = req.url.split('?')[0];
@@ -207,6 +209,7 @@ async function createHost({
     }
     if (path === '/room-directory.json' || path === '/internal-rooms.json') {
       const rows = [...rooms.values()].map((room) => room.directoryEntry());
+      if (draining) for (const row of rows) row.joinable = false;
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end(
         JSON.stringify(
@@ -225,8 +228,14 @@ async function createHost({
     }
     if (path === '/internal/ac-bans-sync') return syncBans(req, res);
     const file = files.get(path);
-    if (path === '/health')
-      return res.end(JSON.stringify({ protocol, map: map.key, rooms: rooms.size, antiCheat: antiCheat.summary() }));
+    if (path === '/ready' || path === '/health') {
+      const status = { ok: true, ready: !draining, draining, rooms: rooms.size };
+      res.writeHead(path === '/ready' && draining ? 503 : 200, {
+        'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+      });
+      return res.end(JSON.stringify(path === '/ready' ? status :
+        { ...status, protocol, map: map.key, antiCheat: antiCheat.summary() }));
+    }
     if (!file) {
       res.writeHead(404);
       return res.end();
@@ -279,6 +288,11 @@ async function createHost({
         if (!peer) {
           if (msg?.type !== 'join' || msg.version !== protocol || msg.mode !== mode)
             throw Error('无效模式或版本');
+          if (draining) {
+            return socket.send(JSON.stringify({
+              type: 'error', code: 'SERVER_DRAINING', message: '服务器正在下线维护，请从大厅进入其他可用节点。',
+            }));
+          }
           const incompatible = compatibilityError(msg);
           if (incompatible) {
             socket.send(JSON.stringify({ type: 'error', code: 'INCOMPATIBLE_CLIENT', message: incompatible }));
@@ -428,7 +442,7 @@ async function createHost({
     await close();
     throw e;
   });
-  return { port: http.address().port, rooms, close, map };
+  return { port: http.address().port, rooms, close, map, beginDrain };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const host = await launch({
@@ -437,6 +451,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     key: process.env.INFECTION_MAP || 'pyramid',
     mode: process.env.ARENA_MODE || 'infection',
   });
+  // Install before announcing readiness. A second drain must leave existing matches running.
+  process.on('SIGUSR2', host.beginDrain);
   if (process.env.DUSTII_PRIVATE_MAP_ID)
     console.log(
       JSON.stringify({

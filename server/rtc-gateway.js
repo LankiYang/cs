@@ -249,6 +249,10 @@ export async function createRtcGateway({
   // a peer was connected inherits the UDP socket FD (libjuice omits SOCK_CLOEXEC), causing
   // re-bind failure ("Failed to gather local ICE candidates") after activePeers hits 0.
   let muxAnchorPc = null;
+  // node-datachannel 0.33 removes a DataChannel from its native registry in
+  // the onClosed callback, not in the JS wrapper's destructor. Keep the anchor
+  // channel alive until close so native cleanup cannot revisit a collected wrapper.
+  let muxAnchorDc = null;
   try {
     muxAnchorPc = new ndc.PeerConnection('cs2-mux-anchor', {
       iceServers: [],
@@ -256,8 +260,11 @@ export async function createRtcGateway({
       portRangeBegin: udpPort,
       portRangeEnd: udpPort,
     });
-    muxAnchorPc.createDataChannel('anchor');
+    muxAnchorDc = muxAnchorPc.createDataChannel('anchor');
+    muxAnchorDc.onClosed(() => { muxAnchorDc = null; });
   } catch {
+    try { muxAnchorDc?.close(); } catch {}
+    try { muxAnchorPc?.close(); } catch {}
     muxAnchorPc = null;
   }
 
@@ -447,12 +454,32 @@ export async function createRtcGateway({
       }
       activePeers.clear();
       pendingPeers.clear();
+      if (cleanupNative) {
+        // Allow the native close callback to finish before releasing global RTC state.
+        let fallback;
+        const cleanup = () => {
+          if (!fallback) return;
+          clearTimeout(fallback);
+          fallback = null;
+          try { ndc.cleanup?.(); } catch {}
+          muxAnchorDc = null;
+        };
+        fallback = setTimeout(cleanup, 750);
+        if (!muxAnchorPc) cleanup();
+        else {
+          // A partially closed native wrapper can reject registration. Still
+          // close it below and let the deadline handle a missing callback.
+          try {
+            muxAnchorPc.onStateChange(state => {
+              if (state === 'closed') setImmediate(cleanup);
+            });
+          } catch {}
+        }
+      }
+      try { muxAnchorDc?.close(); } catch {}
       if (muxAnchorPc) {
         try { muxAnchorPc.close(); } catch {}
         muxAnchorPc = null;
-      }
-      if (cleanupNative) {
-        try { ndc.cleanup?.(); } catch {}
       }
     },
   };
