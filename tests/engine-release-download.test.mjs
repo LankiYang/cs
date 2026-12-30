@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {setImmediate as nextTurn} from 'node:timers/promises';
 import {privateMapFetcher} from '../client/private-map-download.js';
 import {fetchAssetDownload} from '../client/download-origin.js';
+import {getCacheStorage} from '../client/cache-storage.js';
 
 const sha=body=>createHash('sha256').update(body).digest('hex');
 const body='verified';
@@ -27,6 +28,81 @@ async function fixture(t,fetcher,cache){
   globalThis.fetch=fetcher;
   return import('../client/loading.js?release-download='+ ++sequence);
 }
+
+test('a WebView denying cache reads still loads verified assets and stops hitting the denied store',async t=>{
+  let reads=0,fetches=0,writes=0;
+  const api=await fixture(t,async()=>{fetches++;return new Response(body);},{
+    match(){reads++;throw new DOMException('The operation is insecure.','SecurityError');},
+    async put(){writes++;},
+  });
+  for(const path of ['one','two']){
+    const progress=[];
+    const response=await api.fetchCachedAsset('assets/'+path+'.glb',{...metadata,onProgress:p=>progress.push(p)});
+    assert.equal(await response.text(),body);
+    assert.equal(progress.at(-1).cached,false);
+  }
+  assert.deepEqual([reads,fetches,writes],[1,2,0]);
+  await assert.rejects(api.fetchCachedAsset('assets/bad.glb',{...metadata,sha256:sha('mismatch')}),/校验失败/);
+});
+
+test('a denied asset write preserves cache hits and does not attempt quota eviction',async t=>{
+  let writes=0,scans=0,fetches=0;
+  const existing='saved';
+  const api=await fixture(t,async()=>{fetches++;return new Response(body);},{
+    async match(key){
+      if(key.endsWith(sha(existing)))return new Response(existing,{headers:{'x-dust2-bytes':String(existing.length)}});
+    },
+    async put(){writes++;throw new DOMException('Read-only','NotAllowedError');},
+    async keys(){scans++;return [];},
+  });
+  for(const path of ['a','b'])await api.fetchCachedAsset('assets/'+path,metadata);
+  const hit=await api.fetchCachedAsset('assets/c',{sha256:sha(existing),bytes:existing.length});
+  assert.equal(await hit.text(),existing);
+  assert.deepEqual([writes,scans,fetches],[1,0,2]);
+});
+
+test('a stuck cache operation is bounded once per page and late failures are handled',async t=>{
+  await fixture(t,async()=>new Response(body));
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const method of ['open','match','put','keys']){
+    let calls=0;
+    const late=Promise.withResolvers();
+    const stall=()=>{calls++;return late.promise;};
+    const entry={match:async()=>body,[method]:stall};
+    globalThis.caches={open:method==='open'?stall:async()=>entry};
+    const storage=getCacheStorage();
+    const target=method==='open'?storage:await storage.open('assets');
+    const pending=target[method]('assets');
+    if(method==='open')assert.equal(pending,getCacheStorage().open('assets'));
+    t.mock.timers.tick(3100);
+    if(method==='match'||method==='keys'){
+      assert.deepEqual(await pending,method==='keys'?[]:undefined);
+      await target[method]('next');
+    }else{
+      await assert.rejects(pending,{name:'TimeoutError'});
+      await assert.rejects(target[method]('next'),{name:'TimeoutError'});
+    }
+    assert.equal(calls,1);
+    if(method==='put')assert.equal(await target.match('old'),body);
+    late.reject(new Error('late rejection'));
+    await nextTurn();
+  }
+});
+
+test('clearing during open never reuses an old handle or cancels a later open',async t=>{
+  await fixture(t,async()=>new Response(body));
+  const old=Promise.withResolvers(),fresh=Promise.withResolvers();
+  let opens=0;
+  globalThis.caches={open:()=>++opens===1?old.promise:fresh.promise,delete:async()=>true};
+  const storage=getCacheStorage(),before=storage.open('assets');
+  assert.equal(await storage.delete('assets'),true);
+  const after=storage.open('assets');
+  old.resolve({});await before;
+  assert.equal(storage.open('assets'),after);
+  fresh.resolve({match:async()=>body});
+  assert.equal(await (await after).match('test'),body);
+  assert.equal(opens,2);
+});
 
 test('only the reader whose idle deadline expires leaves an active transfer', {timeout:3000},async t=>{
   const calls=[];

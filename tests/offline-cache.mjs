@@ -117,6 +117,28 @@ test('quota rejection still allows gameplay but cannot claim a successful offlin
   await assert.rejects(f.api.saveBaseAssets(),/存储空间不足/);
 });
 
+test('a corrupt cached manifest is replaced online and cannot mask a real network failure',async()=>{
+  const f=await fixture();f.files({'assets/map.bin':'data'});
+  const meta=await f.cache.open('dust2-meta-v1:/dust2/');
+  const key=f.base+'assets/asset-manifest.json';
+  await meta.put(key,new Response('{broken'));
+  assert.equal((await f.api.getAssetCacheStats()).totalCount,1);
+  assert.equal((await (await meta.match(key)).json()).files.length,1);
+  await meta.put(key,Response.json({files:[null]}));
+  f.routes.clear();
+  await assert.rejects((await f.load()).saveBaseAssets(),/Offline/);
+});
+
+test('private browsing write rejection never reports a successful offline save',async()=>{
+  const f=await fixture();f.files({'assets/map.bin':'data'});
+  const assets=await f.cache.open('dust2-assets-v1:/dust2/');
+  let calls=0;
+  assets.put=async()=>{calls++;throw new DOMException('Denied','SecurityError');};
+  await assert.rejects(f.api.saveBaseAssets(),/缓存未能保存/);
+  assert.equal(calls,1);
+  assert.equal((await f.api.getAssetCacheStats()).complete,false);
+});
+
 test('clear keeps the offline shell and other installation caches',async()=>{
   const f=await fixture();f.files({'assets/map.bin':'data'});await f.api.saveBaseAssets();
   await f.cache.open('dust2-shell-v1:/dust2/');await f.cache.open('dust2-assets-v1:/another/');

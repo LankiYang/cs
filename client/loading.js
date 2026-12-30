@@ -390,7 +390,11 @@ async function cachedByHash(cache,hash,{bytes,signal,onProgress}){
 async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optional',priority=false},entry){
   check(signal);
   const cache=await stores();let expected=sha256;
-  if(!expected&&cache){const hit=await cache.meta.match(indexKey(url));if(hit)expected=(await hit.json()).sha256;}
+  if(!expected&&cache){
+    const hit=await cache.meta.match(indexKey(url));
+    const indexed=hit&&(await hit.json().catch(()=>null))?.sha256;
+    if(typeof indexed==='string'&&/^[a-f\d]{64}$/i.test(indexed))expected=indexed;
+  }
   const cached=await cachedByHash(cache,expected,{bytes,signal,onProgress});
   if(cached)return cached;
   await ensureDownloadOrigin(signal);
@@ -456,7 +460,7 @@ async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optiona
     headers.set('x-dust2-sha256',actual);headers.set('x-dust2-bytes',String(received));headers.set('x-dust2-asset-url',normalizedAssetURL(url).href);
     headers.set('x-dust2-atime',String(nowTs));headers.set('x-dust2-tier',tier);
     const result=new Response(blob,{status:200,headers});let cached=false;
-    if(cache){
+    if(cache&&cache.assets.writable){
       const assetKey=hashKey(actual),metaKey=indexKey(url);
       const writePair=async()=>{
         await waitForDownload(cache.assets.put(assetKey,result.clone()),activeSignal);
@@ -467,14 +471,14 @@ async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optiona
         cached=true;
       }catch(error){
         check(activeSignal);
-        try{
+        if(error?.name==='QuotaExceededError')try{
           const eviction=evictLruEntries(Math.max(received*2,16*1024*1024),new Set([assetKey]),{includeBase:tier==='base',signal});
           const freed=await waitForDownload(eviction,signal);
           check(activeSignal);
           if(freed>0){await writePair();cached=true;}
         }catch{}
         check(activeSignal);
-        if(!cached)console.warn('资源已加载，但浏览器未保存持久缓存：',error.name||error.message);
+        if(!cached)console.warn('资源已加载，但浏览器未保存持久缓存：',error?.name||error?.message);
       }
       if(cached){
         recentAccess.set(assetKey,nowTs);
@@ -506,19 +510,38 @@ function indexRawManifest(manifest){
   }
 }
 
+function validManifest(manifest){
+  return Array.isArray(manifest?.files)&&manifest.files.every(f=>typeof f?.path==='string'&&Number.isSafeInteger(f.bytes)&&f.bytes>=0&&/^[a-f\d]{64}$/i.test(f.sha256));
+}
+async function cachedManifest(cache,key,signal){
+  const hit=await cache?.meta.match(key);
+  if(!hit)return null;
+  const raw=await waitForDownload(hit.json().catch(()=>null),signal);
+  if(!validManifest(raw))return null;
+  indexRawManifest(raw);
+  return clientAssetManifest(raw,!!globalThis.__DUST2_PRIVATE_MAP__);
+}
 async function loadManifest({signal,refresh=true}={}){
   check(signal);if(!refresh&&manifestMemory)return manifestMemory;const cache=await stores();
   const mKey=manifestCacheKey();
-  if(!refresh&&cache){const hit=await cache.meta.match(mKey);if(hit){const raw=await hit.json();indexRawManifest(raw);manifestMemory=clientAssetManifest(raw,!!globalThis.__DUST2_PRIVATE_MAP__);return manifestMemory;}}
+  if(!refresh&&cache){
+    const saved=await cachedManifest(cache,mKey,signal);
+    if(saved){manifestMemory=saved;return saved;}
+  }
   try{if(!bundled)await ensureDownloadOrigin(signal);
     const manifestCacheMode=getStaticRuntime()?'force-cache':'no-cache';
     const response=bundled?await fetch(manifestURL(),{cache:'no-cache',signal}):await fetchAssetDownload(manifestURL(),{pageURL:document.baseURI,cache:manifestCacheMode,signal});if(!response.ok)throw new Error(`资源清单加载失败 (${response.status})`);
     const manifest=await waitForDownload(response.clone().json(),signal);
     check(signal);
-    if(!Array.isArray(manifest.files)||!manifest.files.every(f=>typeof f.path==='string'&&Number.isSafeInteger(f.bytes)&&f.bytes>=0&&/^[a-f\d]{64}$/i.test(f.sha256)))throw new Error('资源清单格式错误');
+    if(!validManifest(manifest))throw new Error('资源清单格式错误');
     indexRawManifest(manifest);
     manifestMemory=clientAssetManifest(manifest,!!globalThis.__DUST2_PRIVATE_MAP__);manifestChecked=true;try{await cache?.meta.put(mKey,response.clone());}catch{}return manifestMemory;
-  }catch(error){check(signal);const hit=await cache?.meta.match(mKey);if(hit){const raw=await hit.json();indexRawManifest(raw);manifestMemory=clientAssetManifest(raw,!!globalThis.__DUST2_PRIVATE_MAP__);manifestChecked=true;return manifestMemory;}throw error;}
+  }catch(error){
+    check(signal);
+    const saved=await cachedManifest(cache,mKey,signal);
+    if(!saved)throw error;
+    manifestMemory=saved;manifestChecked=true;return saved;
+  }
 }
 
 async function matchManifest(manifest, flat, signal) {

@@ -134,6 +134,23 @@ test('SHA-versioned compact performance map files persist in Cache Storage and s
  assert.equal(networkCalls,2);
 });
 
+test('a map write permission failure does not scan or evict other maps',async()=>{
+ let writes=0,scans=0;
+ const cache={
+  async match(){return undefined;},
+  async put(){writes++;throw new DOMException('Denied','SecurityError');},
+  async keys(){scans++;return [];},
+ };
+ const reader=privateMapFetcher(privateMapDownloads({...base,flatOnly:true},delivery),{
+  cachesApi:{open:async()=>cache},fetcher:async()=>new Response('fresh'),
+ });
+ const url=new URL('map.mgp?v='+sha('fresh'),base.renderUrl);
+ assert.equal(await (await reader(url)).text(),'fresh');
+ // The next request waits for the previous background write to settle.
+ assert.equal(await (await reader(url)).text(),'fresh');
+ assert.ok(writes>0);assert.equal(scans,0);
+});
+
 test('map cache recovers from QuotaExceededError by evicting oldest stale map entries and retrying',async()=>{
  const store=new Map();
  const oldSha=sha('stale-map-geometry'),newSha=sha('fresh-map-geometry');

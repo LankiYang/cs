@@ -10,7 +10,7 @@
  *     --game-origin=https://ws.your-domain.com \
  *     --cdn-base=https://cdn.your-domain.com \
  *     [--toy-limit-mb=148] \
- *     [--max-skins | --balanced | --growth [--infection]] [--toy-maps=auto|none]
+ *     [--max-skins | --balanced | --growth [--infection]] [--toy-maps=auto|none] [--toy-only]
  */
 import { buildDelivery, gunVariant } from './cdn/delivery.mjs';
 import { toyArenaCatalog, toyArenaPlan } from './toy-arena.mjs';
@@ -63,6 +63,7 @@ const MODE_UI = path.join(ROOT, 'scripts', 'maps', 'mode-ui');
 const MODE_PREVIEWS = path.join(ROOT, 'scripts', 'maps', 'mode-previews');
 
 const growth = process.argv.includes('--growth');
+const toyOnly = process.argv.includes('--toy-only');
 const arenaPlan = toyArenaPlan(process.argv);
 const balanced = growth || process.argv.includes('--balanced');
 const gunModels = new Set(SKINS.filter(s => s.weapon !== 'knife').map(s => s.model));
@@ -169,9 +170,7 @@ for (const name of licenseFiles.slice(1)) {
 
 const catalogBytes = toyArenaCatalog(fs.readFileSync(path.join(MAPS_SRC, 'catalog.json')), arenaPlan);
 fs.rmSync(TOY_OUT, { recursive: true, force: true });
-fs.rmSync(CDN_OUT, { recursive: true, force: true });
 fs.mkdirSync(TOY_OUT, { recursive: true });
-fs.mkdirSync(CDN_OUT, { recursive: true });
 
 let toyBytes = 0;
 let toyFiles = 0;
@@ -898,8 +897,6 @@ if (!maxSkins && toyMapsMode !== 'none') {
 
 // Emit offline-maps.json: full manifest for CDN, CDN maps keep their Perf8 URL with compact fallback
 const fullOfflineManifests = buildOfflineMapManifests(MAPS_SRC);
-const offlineManifestBytes = Buffer.from(JSON.stringify(fullOfflineManifests), 'utf8');
-fs.writeFileSync(path.join(CDN_OUT, 'offline-maps.json'), offlineManifestBytes);
 const bundledPerf8Set = new Set(bundledPerf8Maps);
 const bundledMapSet = new Set(bundledMaps);
 const toyOfflineMaps = {};
@@ -1020,50 +1017,55 @@ if (zip) fs.writeFileSync(TOY_OUT + '.zip', zip);
 // =========================================================================
 // PART 2: BUILD COMPLETE CDN BUNDLE (FOR R2 / TENCENT COS / ALIYUN OSS)
 // =========================================================================
-let cdnBytes = offlineManifestBytes.length;
-let cdnFiles = 1;
-function copyCdnFile(src, relPath) {
-  const dst = path.join(CDN_OUT, relPath);
-  fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.copyFileSync(src, dst);
-  cdnBytes += fs.statSync(dst).size;
-  cdnFiles++;
-}
-for (const name of licenseFiles) copyCdnFile(path.join(DIST, name), name);
-function copyTreeToCdn(srcDir, relPrefix, filter = null) {
-  if (!fs.existsSync(srcDir)) return;
-  for (const e of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    const s = path.join(srcDir, e.name);
-    const r = path.posix.join(relPrefix, e.name);
-    if (e.isDirectory()) copyTreeToCdn(s, r, filter);
-    else if (!filter || filter(s, e.name)) copyCdnFile(s, r);
+function buildCdnBundle() {
+  fs.rmSync(CDN_OUT, { recursive: true, force: true });
+  fs.mkdirSync(CDN_OUT, { recursive: true });
+  const offlineManifestBytes = Buffer.from(JSON.stringify(fullOfflineManifests), 'utf8');
+  fs.writeFileSync(path.join(CDN_OUT, 'offline-maps.json'), offlineManifestBytes);
+  let cdnBytes = offlineManifestBytes.length;
+  let cdnFiles = 1;
+  function copyCdnFile(src, relPath) {
+    const dst = path.join(CDN_OUT, relPath);
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    cdnBytes += fs.statSync(dst).size;
+    cdnFiles++;
   }
-}
-
-// 2a. All public/assets/* (excluding legacy unused Dust2 raw collision/map JSONs if unwanted? Keep complete assets/!)
-copyTreeToCdn(path.join(PUBLIC, 'assets'), 'assets', (_s, name) => !name.endsWith('.DS_Store'));
-// 2b. All 9 maps compact runtime (identity and precompressed representations)
-copyCdnFile(path.join(MAPS_SRC, 'catalog.json'), 'catalog.json');
-copyTreeToCdn(path.join(MAPS_SRC, 'radars'), 'radars');
-copyTreeToCdn(MODE_PREVIEWS, 'mode-previews');
-for (const mapId of MAP_PRIORITY) {
-  const dir = path.join(MAPS_SRC, mapId);
-  if (!fs.existsSync(path.join(dir, 'render/map.p8b')) && !fs.existsSync(path.join(dir, 'render/map.mgp'))) continue;
-  for (const rel of [...MAP_FILES, 'render/map.p8b', 'compact-manifest.json', 'READY.json']) {
-    const full = path.join(dir, rel);
-    if (!fs.existsSync(full)) continue;
-    copyCdnFile(full, `maps/${mapId}/${rel}`);
-    // Also expose flat paths (maps/<id>/map.json, physics.vidx, etc.) for direct web CDN offload
-    if (rel.startsWith('compiled/')) {
-      copyCdnFile(full, `maps/${mapId}/${rel.slice('compiled/'.length)}`);
+  for (const name of licenseFiles) copyCdnFile(path.join(DIST, name), name);
+  function copyTreeToCdn(srcDir, relPrefix, filter = null) {
+    if (!fs.existsSync(srcDir)) return;
+    for (const e of fs.readdirSync(srcDir, { withFileTypes: true })) {
+      const s = path.join(srcDir, e.name);
+      const r = path.posix.join(relPrefix, e.name);
+      if (e.isDirectory()) copyTreeToCdn(s, r, filter);
+      else if (!filter || filter(s, e.name)) copyCdnFile(s, r);
     }
   }
-}
 
-const delivery = buildDelivery(CDN_OUT, MAP_PRIORITY, runtimeConfig.cdnGunMeta || {}, variants);
-cdnFiles += delivery.gzipFiles + delivery.optimizedFiles;
-cdnBytes += delivery.gzipBytes + delivery.optimizedBytes;
-const uploadGuide = `# 随时随地CS · 静态资源交付清单
+  // 2a. All public/assets/* (excluding legacy unused Dust2 raw collision/map JSONs if unwanted? Keep complete assets/!)
+  copyTreeToCdn(path.join(PUBLIC, 'assets'), 'assets', (_s, name) => !name.endsWith('.DS_Store'));
+  // 2b. All 9 maps compact runtime (identity and precompressed representations)
+  copyCdnFile(path.join(MAPS_SRC, 'catalog.json'), 'catalog.json');
+  copyTreeToCdn(path.join(MAPS_SRC, 'radars'), 'radars');
+  copyTreeToCdn(MODE_PREVIEWS, 'mode-previews');
+  for (const mapId of MAP_PRIORITY) {
+    const dir = path.join(MAPS_SRC, mapId);
+    if (!fs.existsSync(path.join(dir, 'render/map.p8b')) && !fs.existsSync(path.join(dir, 'render/map.mgp'))) continue;
+    for (const rel of [...MAP_FILES, 'render/map.p8b', 'compact-manifest.json', 'READY.json']) {
+      const full = path.join(dir, rel);
+      if (!fs.existsSync(full)) continue;
+      copyCdnFile(full, `maps/${mapId}/${rel}`);
+      // Also expose flat paths (maps/<id>/map.json, physics.vidx, etc.) for direct web CDN offload
+      if (rel.startsWith('compiled/')) {
+        copyCdnFile(full, `maps/${mapId}/${rel.slice('compiled/'.length)}`);
+      }
+    }
+  }
+
+  const delivery = buildDelivery(CDN_OUT, MAP_PRIORITY, runtimeConfig.cdnGunMeta || {}, variants);
+  cdnFiles += delivery.gzipFiles + delivery.optimizedFiles;
+  cdnBytes += delivery.gzipBytes + delivery.optimizedBytes;
+  const uploadGuide = `# 随时随地CS · 静态资源交付清单
 
 ## Toy 前端
 
@@ -1092,7 +1094,14 @@ const uploadGuide = `# 随时随地CS · 静态资源交付清单
 
 使用独立 CDN 时，核对 \`PERF_ASSET_BASE_URL\` 和 \`PERF_MAP_BASE_URL\` 与前端构建配置是否一致。确认资源可用后，再按部署方案检查 \`PERF_DISABLE_LOCAL_ASSETS\`、\`PERF_LOGIC_GATEWAY_ONLY\` 和 \`PERF_ALLOWED_ORIGINS\`。
 `;
-fs.writeFileSync(path.join(CDN_OUT, 'UPLOAD-GUIDE.md'), uploadGuide, 'utf8');
+  fs.writeFileSync(path.join(CDN_OUT, 'UPLOAD-GUIDE.md'), uploadGuide, 'utf8');
+  return {
+    delivery,
+    dir: path.relative(ROOT, CDN_OUT),
+    files: cdnFiles,
+    sizeMB: +(cdnBytes / 1e6).toFixed(2),
+  };
+}
 
 console.log(JSON.stringify({
   packagingCheckout: checkout,
@@ -1120,10 +1129,5 @@ console.log(JSON.stringify({
     hashedShellFiles: hashedShellMap,
     breakdownMB: breakdown,
   },
-  cdnBundle: {
-    delivery,
-    dir: path.relative(ROOT, CDN_OUT),
-    files: cdnFiles,
-    sizeMB: +(cdnBytes / 1e6).toFixed(2),
-  },
+  cdnBundle: toyOnly ? null : buildCdnBundle(),
 }, null, 2));

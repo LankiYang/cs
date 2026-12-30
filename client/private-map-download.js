@@ -129,7 +129,7 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
   }
   const saveToCache=(response)=>{
    signal?.throwIfAborted();
-   if(!cache||!cacheKey||!(response instanceof Response)||!response.ok||response.type==='opaque')return response;
+   if(!cache||cache.writable===false||!cacheKey||!(response instanceof Response)||!response.ok||response.type==='opaque')return response;
    const ctype=(response.headers.get('content-type')||'').toLowerCase();
    if(ctype.includes('text/html')&&!original.pathname.endsWith('.html'))return response;
    try{
@@ -155,8 +155,8 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
        await waitForDownload(putOnce(),signal);
        recentMapAccess.set(cacheKey,nowTs);
        requestMapPersistentStorage();
-      }catch{
-       if(signal?.aborted)return;
+      }catch(error){
+       if(signal?.aborted||error?.name!=='QuotaExceededError')return;
        const freed=await evictOldestMapEntries(cache,Math.max(buf.byteLength*2,16*1024*1024),cacheKey);
        if(freed>0&&!signal?.aborted){
         await waitForDownload(putOnce(),signal);
