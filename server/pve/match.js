@@ -75,6 +75,7 @@ export class PveMatch extends ArenaMatch {
     // The room can retire its token without changing the final scoreboard.
     if (this.state.winner || !this.members.delete(id)) return;
     const a = this.actors.get(id);
+    this.entityViews.clear(a);
     Object.assign(a.state, { hp: 0, status: 'out', score: 0, disconnectedAt: null });
     a.money = infectionRules.startingMoney;
     a.weapon = 'ak47';
@@ -164,7 +165,10 @@ export class PveMatch extends ArenaMatch {
     if (this.state.phase !== 'active') return;
     for (const a of this.actors.values()) {
       if (!a.bot) continue;
-      if (!live(a)) this.actors.delete(a.id);
+      if (!live(a)) {
+        this.entityViews.clear(a);
+        this.actors.delete(a.id);
+      }
       else if (distance(a.body, this.objective) <= objectiveAttack.range && now >= (a.nextStrike ?? 0)) {
         this.objective.hp = Math.max(0, this.objective.hp - objectiveAttack.damage);
         a.nextStrike = now + objectiveAttack.intervalSeconds;

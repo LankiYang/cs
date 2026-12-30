@@ -83,5 +83,5 @@ export function feedback(primary, audio, music) {
     current = '';
     audio.stopAll({ keepSession: true });
   }
-  return { audio, music, unlock, update, reset, tone: (...args) => audio.beep(...args) };
+  return { audio, music, unlock, update, resetView: () => steps.clear(), reset, tone: (...args) => audio.beep(...args) };
 }

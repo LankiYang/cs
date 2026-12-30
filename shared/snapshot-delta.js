@@ -205,6 +205,9 @@ export class SnapshotReceiver {
       }
       state = applyDeltaSnapshot(packet, base);
     }
+    // A full view transition retires every previous base, but never rewinds
+    // the sequence counter. A delayed packet cannot resurrect a removed actor.
+    if (packet.type === 'snapshot' && packet.viewEpoch !== this.current?.viewEpoch) this.history.clear();
     if (numbered) {
       if (state !== packet) state.sid = packet.sid;
       this.sid = packet.sid;

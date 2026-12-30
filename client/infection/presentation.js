@@ -1,5 +1,16 @@
 import { getWeapon } from '../../shared/weapons.js';
 
+// A seat reserved for next round may still be occupied by a hidden bot.
+// The observer needs a camera fallback, not that bot's identity or pose.
+export function localViewer(state, id, waiting, center) {
+  const player = state.players.find(p => p.id === id);
+  if (player || !waiting) return player;
+  return {
+    id, status: 'out', role: 'scout', life: 0, hp: 0, maxHp: 100,
+    x: center[0], y: 0, z: center[1], height: 1.8, yaw: 0, pitch: 0,
+  };
+}
+
 // Convert one server update to the common HUD, observer and radar shapes.
 // Only the local player gets private kit information.
 export function infectionFrame({ mode = 'infection', state, me, kit, waiting, room, teamOf }) {
@@ -39,6 +50,7 @@ export function infectionFrame({ mode = 'infection', state, me, kit, waiting, ro
     snapshot: {
       room,
       players,
+      ...(state.props ? { props: state.props } : {}),
       grenades: (state.grenades || []).map(([x, y, z, id, vx, vy, vz], i) => ({
         id: id ?? 'legacy-' + i,
         weapon: 'hegrenade',

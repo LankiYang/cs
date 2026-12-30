@@ -1,8 +1,13 @@
+import {entityForm} from './entity-forms.js';
 import {WEAPON_ACCURACY} from './weapon-accuracy-data.js';
 export const STANDING_EYE_HEIGHT=1.62;
 export const CROUCH_EYE_HEIGHT=.95;
 export const aimPitch=(look,punch=0)=>Math.max(-1.48,Math.min(1.48,look+punch));
-export function eyePosition(player){return {x:player.x,y:player.y+(player.crouch?CROUCH_EYE_HEIGHT:STANDING_EYE_HEIGHT),z:player.z};}
+export function eyePosition(player){
+ const form=player.form && entityForm(player.form);
+ const height=form ? form.height-.17 : player.crouch ? CROUCH_EYE_HEIGHT : STANDING_EYE_HEIGHT;
+ return {x:player.x,y:player.y+height,z:player.z};
+}
 export function accuracyForShot(weapon,player,zoomLevel=0,burstMode=player.burstMode,fireMode='primary'){
  const source=WEAPON_ACCURACY[weapon.id];if(!source)return {spread:0,inaccuracy:0,total:0,moving:0};
  const secondary=fireMode==='secondary'||burstMode==='secondary';

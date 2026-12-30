@@ -1,3 +1,4 @@
+import {eyePosition} from '../shared/aim.js';
 import {getWeapon} from '../shared/weapons.js';
 import { EQUIPMENT, UTILITY_IDS } from '../shared/equipment.js';
 
@@ -44,7 +45,8 @@ export class GrenadeSimulation {
     const strength=Number.isFinite(input.throwStrength)?Math.max(0,Math.min(1,input.throwStrength)):1;
     const throwMode=input.throwMode==='drop'?'drop':input.throwMode==='lob'?'lob':'full';
     const speed=config.throwSpeed*.9*(.3+.7*strength);
-    const origin={x:player.x,y:player.y+(player.crouch?.95:1.62)-(1-strength)*.3,z:player.z};
+    const origin=eyePosition(player);
+    origin.y-=(1-strength)*.3;
     const blocked=this.sweep(origin,direction,.4),offset=blocked?Math.max(0,blocked.distance-.01):.35;
     const grenade={id:`grenade_${++this.serial}`,weapon,ownerId:player.id,ownerLife:player.lifeId,team:player.team,decoyWeapon:Object.keys(player.inventory||{}).find(id=>getWeapon(id).slot===1)||Object.keys(player.inventory||{}).find(id=>getWeapon(id).slot===2)||player.loadoutPrimary||'ak47',
       x:origin.x+direction.x*offset,y:origin.y+direction.y*offset,z:origin.z+direction.z*offset,

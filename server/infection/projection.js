@@ -1,0 +1,40 @@
+import { projectEntities } from '../engine/entity-views.js';
+import { SnapshotBatch } from '../engine/snapshot-batch.js';
+
+// New event kinds are private until their payload has been reviewed. In a
+// restricted view never forward trajectories, impact points or spatial audio
+// from the canonical stream. Even an unmasked shot can end on a hidden target.
+const publicActions = new Set([
+  'hit', 'down', 'eliminate', 'infect', 'origin', 'respawn', 'evolve', 'transform',
+  'left', 'shield', 'pickup', 'reload', 'swing', 'heavy',
+]);
+
+function projectEvents(events, visible) {
+  const result = [];
+  for (const { seq, kind, id, by, damage, head, weapon, item } of events) {
+    if (kind === 'drop' || kind === 'finale' || kind === 'result') {
+      result.push({ seq, kind });
+    } else if (publicActions.has(kind) && visible.has(id) && (by == null || visible.has(by))) {
+      result.push({ seq, kind, id, by, damage, head, weapon, item });
+    }
+  }
+  return result;
+}
+
+// This adapter knows the arena wire schema. The simulation, security observers
+// and pose history keep the complete frame. No mutation of an earlier baseline.
+export function arenaBatch(current, events, masked, projectiles) {
+  if (!masked?.size) return new SnapshotBatch(current, events);
+  const { players, props } = projectEntities(current.players, masked);
+  const visible = new Set(players.map(p => p.id));
+  const { type, room, tick, round, time, phase, winner, remaining, morale, drops, pve } = current;
+  const grenades = current.grenades.filter((_, index) => visible.has(projectiles[index]?.ownerId));
+  const state = {
+    type, room, tick, round, time, phase, winner, remaining, morale, drops, grenades, players, props,
+  };
+  if (pve) {
+    const { wave, waves, reason, remaining, objective: { x, y, z, hp, maxHp } } = pve;
+    state.pve = { wave, waves, reason, remaining, objective: { x, y, z, hp, maxHp } };
+  }
+  return new SnapshotBatch(state, projectEvents(events, visible));
+}

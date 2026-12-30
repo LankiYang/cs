@@ -1,3 +1,5 @@
+import { separateActors } from '../engine/actor-physics.js';
+import { EntityViews } from '../engine/entity-views.js';
 import { stepRole } from '../../shared/infection-physics.js';
 import { packMovementState } from '../../shared/movement-commands.js';
 import { tickTime } from '../../shared/snapshot-view.js';
@@ -34,6 +36,7 @@ export class ArenaMatch {
     const random = () => (spreadSeed = (Math.imul(1664525, spreadSeed) + 1013904223) >>> 0) / 4294967296;
     this.frames = 0;
     this.poseHistory = new PlayerTimeline();
+    this.entityViews = new EntityViews();
     this.round = round;
     this.events = [];
     this.serial = 0;
@@ -59,8 +62,22 @@ export class ArenaMatch {
       })
     );
   }
+  // Mode capability, never an input field or a client-selected target.
+  setEntityView(id, options) {
+    const actor = this.actors.get(id);
+    if (!actor) throw Error('Unknown actor');
+    return this.entityViews.set(actor, options);
+  }
+  // A forced retirement can hand the actor back to a bot. If a standing
+  // body no longer fits, use the mode's safe spawn instead of clipping.
+  resetEntityView(a) {
+    const transformed = !!a.form;
+    this.entityViews.clear(a);
+    if (transformed && !isHullClear(a.body)) this.relocate(a);
+  }
   reset(a) {
     a.spec = this.catalog[a.state.role];
+    this.resetEntityView(a);
     const money = Number.isFinite(a.money) ? a.money : rules.startingMoney;
     const pistol = a.kit?.slots?.[1]?.id || 'deagle';
     Object.assign(a, {
@@ -180,7 +197,9 @@ export class ArenaMatch {
     return { ok: false, message: '生化对抗开战后不能出售或退还武器。' };
   }
   signal = (kind, id, data = {}) => {
-    this.events.push({ seq: ++this.serial, kind, id, ...data });
+    const event = { seq: ++this.serial, kind, id, ...data };
+    this.entityViews.record(event, this.actors);
+    this.events.push(event);
     if (this.events.length > 128) this.events.shift();
   };
   relocate(a) {
@@ -188,6 +207,7 @@ export class ArenaMatch {
       .filter((q) => q !== a && live(q))
       .map((q) => ({ ...q.body, team: q.spec.team }));
     a.body = createPlayerState(spawnFor(this.map.spawns, peers, a.spec.team));
+    if (a.form) this.entityViews.clear(a);
   }
   simulate(now) {
     const { phase } = this.state;
@@ -220,31 +240,11 @@ export class ArenaMatch {
       }
       const { body: b, input: i, spec } = a;
       const scale = speedScale(a, now);
-      stepRole(b, { ...i, speedScale: scale }, spec.jump);
+      stepRole(b, { ...i, speedScale: scale }, spec.jump, a.form);
       if (b.outOfWorld || b.y < -8) this.relocate(a);
       if (i.skill && spec.skill && fighting) queue(a, null, spec.skill);
     }
-    // Horizontal separation only: never use another player as a step through the ceiling.
-    for (let k = 0; k < alive.length; k++)
-      for (let j = k + 1; j < alive.length; j++) {
-        const a = alive[k].body,
-          b = alive[j].body;
-        if (a.y >= b.y + b.height || b.y >= a.y + a.height) continue;
-        const dx = a.x - b.x,
-          dz = a.z - b.z,
-          l = Math.hypot(dx, dz);
-        if (l > 0.63) continue;
-        const bias = (0.64 - l) * 0.5;
-        for (const p of [a, b]) {
-          const f = p === a ? bias : -bias;
-          const x = p.x + f * (l ? dx / l : 1),
-            z = p.z + f * (l ? dz / l : 0);
-          if (isHullClear({ x, z, y: p.y }, p.height)) {
-            p.x = x;
-            p.z = z;
-          }
-        }
-      }
+    separateActors(alive);
     const release = () => {
       for (const a of alive)
         if (a.held) {
@@ -290,6 +290,7 @@ export class ArenaMatch {
         return {
           id,
           bot: a.bot,
+          ...(a.form ? { form: a.form } : {}),
           life: s.life,
           role: s.role,
           hp: Math.ceil(s.hp),

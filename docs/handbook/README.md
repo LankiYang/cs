@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | 安装与启动 | [安装器](../../local/install.mjs) · [启动器](../../local/start.mjs) | [本地使用说明](../../本地使用说明.md) |
 | 地图选择、大厅和弹窗 | [大厅页面](../../scripts/maps/mode-ui/index.html) · [大厅交互](../../scripts/maps/mode-ui/screen.js) · [弹窗入口](../../client/lobby-hub.js) | [系统设计](DESIGN.md) |
+| FPS 引擎与实体形态 | [引擎模块](../../server/engine/) · [共享尺寸](../../shared/entity-forms.js) | [观察者视图](ENTITY-VIEWS.md) |
 | 对局与人机 | [客户端主循环](../../client/main.js) · [本地人机](../../client/local-bot-server.js) · [房间规则](../../server/game.js) | [对局协议](../../server/PROTOCOL.md) |
 | 成长、库存、邮件 | [成长规则](../../shared/progression.js) · [奖励](../../shared/rewards.js) · [云同步](../../client/toy-cloud-progress.js) | [玩家存档与邮箱](STORAGE-AND-MAIL.md) |
 | 视频活动 | [Toy SDK 校验](../../scripts/maps/mode-ui/toy-identity.js) · [领取与云同步](../../client/toy-cloud-progress.js) | [视频三连活动运维](VIDEO-ACTIVITIES.md) |

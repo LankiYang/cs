@@ -262,7 +262,7 @@ class MapCollision {
     });
     return Number.isFinite(distance)&&walkable?distance:null;
   }
-  hullIntersect(c){
+  hullIntersect(c,clearanceOnly=false){
     const resolved=this._resolved.copy(c),contacts=[],tri=this._tri;
     const cMinX=c.min.x,cMinY=c.min.y,cMinZ=c.min.z,cMaxX=c.max.x,cMaxY=c.max.y,cMaxZ=c.max.z;
     let rMinX=cMinX,rMinY=cMinY,rMinZ=cMinZ,rMaxX=cMaxX,rMaxY=cMaxY,rMaxZ=cMaxZ;
@@ -320,6 +320,9 @@ class MapCollision {
     });
     const dx=rMinX-cMinX,dy=rMinY-cMinY,dz=rMinZ-cMinZ;
     const depth=Math.hypot(dx,dy,dz);
+    // Opposing faces (a low ceiling and floor) can cancel the net correction.
+    // Clearance still requires each individual penetration to be small.
+    if(clearanceOnly)return {depth,contacts};
     if(depth<=1e-7)return false;
     const inv=1/depth;
     let walkable=false;
@@ -369,12 +372,26 @@ export function createPlayerState(spawn = {}) {
     lastJump:false,lastJumpId:0,jumpBufferRemaining:0,stepDistance:0,ladderId:0,ladderCooldown:0,ladderExit:0 };
 }
 
-export function hullFor(p, height=p.crouch?CROUCH_HEIGHT:STAND_HEIGHT) {
-  return new Box3(new Vector3(p.x-PLAYER_RADIUS,p.y,p.z-PLAYER_RADIUS),
-    new Vector3(p.x+PLAYER_RADIUS,p.y+height,p.z+PLAYER_RADIUS));
+// Use the same foot-centred bounds for clearance probes and movement.
+function setHull(box,p,height,fixedHull){
+  const rx=fixedHull?fixedHull.width/2:PLAYER_RADIUS;
+  const rz=fixedHull?fixedHull.depth/2:PLAYER_RADIUS;
+  box.min.set(p.x-rx,p.y,p.z-rz);
+  box.max.set(p.x+rx,p.y+(fixedHull?.height??height),p.z+rz);
+  return box;
 }
 
-export function isHullClear(p,height=STAND_HEIGHT){const hit=world?.hullIntersect(hullFor(p,height));return !hit||hit.depth<.025;}
+export function hullFor(p,height=p.crouch?CROUCH_HEIGHT:STAND_HEIGHT,fixedHull=null){
+  return setHull(new Box3(),p,height,fixedHull);
+}
+
+export function isHullClear(p,height=STAND_HEIGHT,fixedHull=null){
+  const hit=world?.hullIntersect(hullFor(p,height,fixedHull),true);
+  // The legacy 25 mm tolerance exceeds the 20 mm difference between crate
+  // and player half-widths. Only allow numerical contact for a form change.
+  const tolerance=fixedHull ? .0003 : .025;
+  return !hit||(hit.depth<tolerance&&hit.contacts.every(c=>c.depth<tolerance));
+}
 
 export function raycastWorld(origin, direction, maxDistance=300) {
   return raycastChannel(bulletWorld||world,origin,direction,maxDistance);
@@ -487,14 +504,19 @@ function updateCrouch(p,wanted){
   p.y=y;p.crouch=Boolean(wanted);p.height=newHeight;
 }
 
-export function stepPlayer(p,input={},dt=1/60) {
+export function stepPlayer(p,input={},dt=1/60,fixedHull=null) {
   if(!world) return p;
   dt=Math.min(.05,Math.max(.001,dt));
   p.vx=Number.isFinite(p.vx)?p.vx:0;p.vy=Number.isFinite(p.vy)?p.vy:0;p.vz=Number.isFinite(p.vz)?p.vz:0;
   p.yaw=Number.isFinite(input.yaw)?input.yaw:p.yaw;
   p.pitch=Math.max(-1.48,Math.min(1.48,Number.isFinite(input.pitch)?input.pitch:p.pitch));
+  if(fixedHull){
+    p.crouch=false;p.height=fixedHull.height;
+    p.ladderId=p.ladderCooldown=p.ladderExit=0;
+  }
   if(p.objectiveLocked){
-    p.vx=p.vy=p.vz=0;p.crouch=true;p.height=CROUCH_HEIGHT;p.jumpBufferRemaining=0;p.lastJump=!!input.jump;
+    if(!fixedHull){p.crouch=true;p.height=CROUCH_HEIGHT;}
+    p.vx=p.vy=p.vz=0;p.jumpBufferRemaining=0;p.lastJump=!!input.jump;
     p.lastJumpId=Math.max(p.lastJumpId||0,input.jumpId||0);return p;
   }
   if(p.vy>.1)p.grounded=false;
@@ -510,14 +532,16 @@ export function stepPlayer(p,input={},dt=1/60) {
     return false;
   };
   if(!p.ladderId)tryJump();
-  updateCrouch(p,input.crouch);
-  p.height=p.crouch?CROUCH_HEIGHT:STAND_HEIGHT;
+  if(!fixedHull){
+    updateCrouch(p,input.crouch);
+    p.height=p.crouch?CROUCH_HEIGHT:STAND_HEIGHT;
+  }
   const forward=Math.max(-1,Math.min(1,Number(input.forward)||0));
   const right=Math.max(-1,Math.min(1,Number(input.right)||0));
   const len=Math.max(1,Math.hypot(forward,right));
   const mx=(-Math.sin(p.yaw)*forward+Math.cos(p.yaw)*right)/len;
   const mz=(-Math.cos(p.yaw)*forward-Math.sin(p.yaw)*right)/len;
-  if(stepLadder(p,input,dt,ladders,ladderIO,mx,mz))return p;
+  if(!fixedHull&&stepLadder(p,input,dt,ladders,ladderIO,mx,mz))return p;
   tryJump();
   const speed=(p.crouch?2.15:input.walk?2.7:6.0)*(input.speedScale||1);
   if(p.grounded){
@@ -552,9 +576,7 @@ export function stepPlayer(p,input={},dt=1/60) {
     const wasGrounded=p.grounded;
     const horizontalSpeed=Math.hypot(p.vx,p.vz);
     p.vy-=GRAVITY*h*.5;
-    const c=stepHull;
-    c.min.set(p.x-PLAYER_RADIUS,p.y,p.z-PLAYER_RADIUS);
-    c.max.set(p.x+PLAYER_RADIUS,p.y+height,p.z+PLAYER_RADIUS);
+    const c=setHull(stepHull,p,height,fixedHull);
     stepBefore.copy(c);
     motion.set(p.vx,p.vy,p.vz).multiplyScalar(h);
     c.translate(motion);

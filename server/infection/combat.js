@@ -8,6 +8,8 @@ import { infectionPrimary, arsenals, infectionRules, meleeProfiles, supplies, ti
 import { GrenadeSimulation } from '../grenades.js';
 import { raycastWorldContact, raycastGrenadeWorld } from '../../shared/physics.js';
 import { clearLine } from './maps.js';
+import { entityForm } from '../../shared/entity-forms.js';
+import { formContact, traceActorBullet } from '../engine/hit-shapes.js';
 
 export const eye = (b) => new Vector3(b.x, b.y + b.height - 0.17, b.z);
 export const direction = (b) =>
@@ -28,9 +30,14 @@ export function loadout(key, pistol = 'deagle') {
 // The same spread cone, player hit volumes and penetration solver as GameRoom.
 // Only infection's damage multipliers, morale and impulse belong to this mode.
 export function shotPose(t) {
+  const form = entityForm(t.form);
+  // Both interpolation and rewind compare lifeId. A form change starts a new
+  // geometry history, even when the same form is restored within a single life.
+  const revision = t.formRevision ?? 0;
   return {
     id: t.id,
-    lifeId: t.state.life,
+    lifeId: form || revision ? `${t.state.life}:${revision}:${form?.id ?? ''}` : t.state.life,
+    ...(form && { form: form.id }),
     team: t.spec.team,
     alive: t.state.status === 'alive',
     protectionUntil: t.state.immuneUntil,
@@ -54,13 +61,14 @@ function fireGun(a, targets, gun, signal, queue, history) {
   const results = new Map();
   const { origin, pellets: traces } = resolveGunfire({
     shooter,
-    pose: a.body,
+    pose: a.form ? { ...a.body, form: a.form } : a.body,
     weapon: gun,
     players,
     now: a.now,
     zoomLevel,
     random: a.random,
     headMultiplier: 2.5,
+    traceBullet: players.some(p => p.form) ? traceActorBullet : undefined,
     onHit(victim, damage, hit) {
       const target = targets.find((t) => t.id === victim.id);
       const result = results.get(target) ?? { damage: 0, head: false };
@@ -116,11 +124,12 @@ export function withinArc(a, targets, profile) {
     aim = direction(a.body);
   return targets
     .filter((t) => {
-      const point = eye(t.body);
-      point.y = Math.min(point.y, Math.max(t.body.y + 0.38, start.y - 0.12));
+      const contact = formContact(t, start);
+      const point = contact ?? eye(t.body);
+      if (!contact) point.y = Math.min(point.y, Math.max(t.body.y + 0.38, start.y - 0.12));
       const v = point.clone().sub(start);
       return (
-        v.length() <= profile.reach + t.spec.radius &&
+        v.length() <= profile.reach + (contact ? 0 : t.spec.radius) &&
         (v.length() < 0.35 || aim.dot(v.normalize()) >= profile.arc) &&
         clearLine(start, point)
       );
@@ -176,7 +185,7 @@ export function combat(a, targets, queue, signal, utility, history) {
   if (kit && i.throw && kit.grenades > 0) {
     if (
       utility.throwGrenade(
-        { ...a.body, id: a.id, lifeId: a.state.life, team: a.spec.team },
+        { ...a.body, form: a.form, id: a.id, lifeId: a.state.life, team: a.spec.team },
         'hegrenade',
         a.body
       )
@@ -250,7 +259,7 @@ export function infectionUtility(clock, signal) {
       const pos = new Vector3(g.x, g.y, g.z);
       for (const t of actors.values()) {
         if (t.spec.team === a.spec.team || t.state.status !== 'alive') continue;
-        const aim = eye(t.body),
+        const aim = formContact(t, pos) ?? eye(t.body),
           d = aim.distanceTo(pos);
         if (d < 7 && clearLine(pos, aim))
           queue(a, t, 'shot', { weapon: 'hegrenade', damage: Math.ceil((7 - d) * 128), impulse: 2, from: pos });

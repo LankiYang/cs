@@ -6,6 +6,7 @@ import { arenaPositions, initArenaPhysics } from '../../shared/infection-physics
 import { squadAssets, squadMember } from './squad.js';
 import { wallPositions } from '../../shared/infection-walls.js';
 import { InfectionWeapons } from './guns.js';
+import { EntityViews } from '../entity-views.js';
 import { Effects } from '../shot-effects.js';
 import { allowOptionalPrefetch } from '../device-profile.js';
 import { ProjectileEffects } from '../projectile-effects.js';
@@ -440,6 +441,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
   const bursts = [];
   const roster = new Set();
   let rosterChanged = false;
+  let props;
   const remoteById = new Map(),
     effects = new Map(),
     attack = new Map();
@@ -507,6 +509,8 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
   return {
     sync(snapshot) {
       flight.sync(snapshot);
+      if (snapshot.props?.length) props ??= new EntityViews(scene);
+      props?.sync(snapshot.props);
       roster.clear();
       for (const p of snapshot.players) roster.add(p.id);
       rosterChanged = true;
@@ -519,6 +523,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
     },
     dispose() {
       this.reset();
+      props?.dispose();
       traces.dispose();
       flight.dispose();
       guns.dispose();
@@ -530,20 +535,24 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       if (!native || guns.id !== id) return;
       guns.shoot();
     },
-    reset() {
+    resetView() {
       for (const r of remoteById.values()) r.dispose();
       remoteById.clear();
       roster.clear();
+      props?.clear();
       rosterChanged = false;
       attack.clear();
       for (const obj of effects.values()) obj.removeFromParent();
       effects.clear();
       for (const obj of bursts) obj.removeFromParent();
       bursts.length = 0;
-      kick = tilt = 0;
-      guns.reset();
       traces.clear();
       flight.clear();
+    },
+    reset() {
+      this.resetView();
+      kick = tilt = 0;
+      guns.reset();
       viewerId = null;
       hand?.removeFromParent();
       hand = src = null;
@@ -621,6 +630,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
         mobile
       );
       for (const p of state.players) {
+        if (props && !roster.has(p.id)) continue;
         let r = remoteById.get(p.id);
         if (p.id === me.id || p.status !== 'alive') {
           if (r) r.node.visible = false;

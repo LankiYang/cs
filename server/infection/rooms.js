@@ -5,7 +5,7 @@ import { afkLimits, initAfkState, resetAfkState, isActiveInputMessage, advanceAf
 import { RoomLifetime } from '../room-lifecycle.js';
 import { SnapshotSender } from '../snapshot-stream.js';
 import { randomUUID, randomInt } from 'node:crypto';
-import { encodeDeltaSnapshot } from '../../shared/snapshot-delta.js';
+import { arenaBatch } from './projection.js';
 import { sentViewTime, tickTime } from '../../shared/snapshot-view.js';
 import { tickRate, snapshotTicks, protocol, infectionPrimary, infectionRules } from '../../shared/infection.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION } from '../../shared/online-build.js';
@@ -50,6 +50,7 @@ export class Room {
   resetStream(peer) {
     peer.views.clear();
     peer.stream?.reset();
+    peer.baseline = null;
     peer.full = true;
     peer.round = this.round;
     peer.eventCursor = peer.confirmedEvent = this.match.serial;
@@ -195,6 +196,9 @@ export class Room {
     this.telemetry?.observeRoomEvents({ players }, mapped);
     this.antiCheat?.observeRoomEvents({ players }, mapped, Date.now());
   }
+  viewer(peer) {
+    return peer.waiting ? null : this.match.actors.get(peer.id);
+  }
   chat(peer, { channel, text }) {
     const actor = this.match.actors.get(peer.id);
     if (!actor || peer.waiting || !infectionRadio.includes(text))
@@ -209,7 +213,8 @@ export class Room {
         const packet = JSON.stringify({ type, ...event });
         for (const recipient of this.peers.values()) {
           if (recipient.waiting || recipient.socket?.readyState !== 1) continue;
-          const other = this.match.actors.get(recipient.id);
+          const other = this.viewer(recipient);
+          if (!this.match.entityViews.canIdentify(other, peer.id)) continue;
           if (!other || (event.audienceTeam && !!other.spec.claw !== !!actor.spec.claw)) continue;
           recipient.socket.send(packet);
         }
@@ -248,7 +253,6 @@ export class Room {
     this.match = new this.rules.Match({ ...this.options, seed: randomInt(0x100000000), round: ++this.round });
     this.seatIds = this.rules.seats(this.match);
     this.restart = null;
-    this.baseline = null;
     this.published = 0;
     this.securityCursor = 0;
     for (const peer of this.peers.values()) {
@@ -335,7 +339,10 @@ export class Room {
   release(peer) {
     if (peer.socket || this.peers.get(peer.secret) !== peer) return;
     this.peers.delete(peer.secret);
-    if (!peer.waiting) this.rules.release(this.match, peer.id, peer.afkKicked);
+    if (!peer.waiting) {
+      this.match.resetEntityView(this.match.actors.get(peer.id));
+      this.rules.release(this.match, peer.id, peer.afkKicked);
+    }
   }
   disconnect(peer, socket, left = false) {
     if (peer.socket !== socket || this.peers.get(peer.secret) !== peer) return;
@@ -345,6 +352,7 @@ export class Room {
     this.finishSecurity(peer, reason);
     peer.socket = null;
     peer.stream = null;
+    peer.baseline = null;
     peer.views.clear();
     if (!peer.waiting) this.match.link(peer.id, false);
     if (left) this.release(peer);
@@ -448,9 +456,7 @@ export class Room {
     current.events = [];
     // Private ammo and inventory stay outside the shared public snapshot.
     current.drops = current.drops.slice();
-    const patches = new Map();
-    let legacyDelta;
-    const batches = new Map();
+    let publicBatch;
     for (const peer of this.peers.values()) {
       const socket = peer.socket;
       if (!socket || socket.readyState !== 1) continue;
@@ -460,21 +466,22 @@ export class Room {
         peer.full = true;
         continue;
       }
-      const full = peer.full || this.published % 45 === 0;
-      const packet = peer.stream
-        ? peer.stream.encode(current, now, { full, cache: patches, marker: this.match.serial })
-        : full
-          ? current
-          : (legacyDelta ??= encodeDeltaSnapshot(current, this.baseline));
-      if (!packet) continue;
-      // A congested socket catches up from its own cursor. Keep events out
-      // of the cached deltas so another seat cannot replay them by mistake.
-      let batch = batches.get(peer.eventCursor);
-      if (!batch) {
-        batch = events.filter((e) => e.seq > peer.eventCursor);
-        batches.set(peer.eventCursor, batch);
+      const viewer = this.viewer(peer);
+      const { key, masked } = this.match.entityViews.scope(viewer);
+      if (peer.scope !== undefined && peer.scope !== key) {
+        // Drop queued events and rewind references from the previous audience.
+        // Old acknowledgements cannot restore that view after a change.
+        this.resetStream(peer);
+        peer.viewEpoch = (peer.viewEpoch ?? 0) + 1;
       }
-      const state = batch.length ? { ...packet, events: batch } : packet;
+      peer.scope = key;
+      // Public matches keep one shared patch cache. Restricted views can
+      // have identical current masks but different historical permissions.
+      const batch = masked
+        ? arenaBatch(current, this.match.entityViews.eventsFor(events, viewer, key), masked, this.match.grenades)
+        : (publicBatch ??= arenaBatch(current, events));
+      const state = batch.encode(peer, now, peer.full || this.published % 45 === 0, this.match.serial);
+      if (!state) continue;
       socket.send(
         JSON.stringify({
           type: 'frame',
@@ -497,6 +504,5 @@ export class Room {
       peer.eventCursor = this.match.serial;
       peer.full = false;
     }
-    this.baseline = current;
   }
 }

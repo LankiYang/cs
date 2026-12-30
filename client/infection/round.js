@@ -10,6 +10,7 @@ import { copyRoomInvite } from '../room-access.js';
 import {
   handleInfectionNotice,
   infectionFrame,
+  localViewer,
   infectionConfirmation,
   infectionSkill,
   infectionUtilityEvent,
@@ -224,7 +225,7 @@ export function createInfectionRound({
   // Only the fixed 30 Hz send advances physics. Button edges also send immediately.
   let predictedBody, movedAt = 0;
   const movement = new MovementPrediction((body, move) =>
-    stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump), 1 / tickRate
+    stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump, me.form), 1 / tickRate
   );
   function send(fixedStep = false) {
     if (!connected || !me || waiting || me.status !== 'alive' || !canSend()) return;
@@ -676,13 +677,22 @@ export function createInfectionRound({
       nextPing = lastFrame + 2;
       sendPacket(snapshots.attach({ type: 'ping', time: performance.now(), rtt: ping }));
     }
-    if (!prev || prev.round !== state.round) {
-      shop.cancel();
-      lastEvent = 0;
+    const newRound = !prev || prev.round !== state.round;
+    if (newRound || prev.viewEpoch !== state.viewEpoch) {
+      if (newRound) {
+        shop.cancel();
+        lastEvent = 0;
+        models.reset();
+        sound.reset();
+      } else {
+        // Another entity changing its audience must not re-equip our weapon.
+        models.resetView();
+        sound.resetView();
+      }
+      remotePlayers.clear();
+      renderedView = null;
       observation.reset();
-      models.reset();
       input.chat.reset();
-      sound.reset();
       display.reset();
     }
     if (
@@ -694,14 +704,15 @@ export function createInfectionRound({
       tone(830 + (5 - state.remaining) * 90, 0.23, 0.15);
     waiting = msg.waiting;
     meData = msg.me;
-    me = state.players.find((p) => p.id === id);
+    me = localViewer(state, id, waiting, config.map.center);
+    if (!me) return stop('当前视角已失效，请重新进入房间');
     // A new role may no longer be eligible to call toggleBuy().
     if (!$('buy-menu').hidden && (state.phase !== 'warmup' || waiting || !meData?.buyAllowed || prev?.round !== state.round)) {
       shop.cancel();
       $('buy-menu').hidden = true;
       input.shop(false);
     }
-    const key = [state.round, id, me.life, waiting].join('/');
+    const key = [state.round, id, me.life, waiting, me.form].join('/');
     const movementState = unpackMovementState(meData?.move);
     if (waiting || me.status !== 'alive' || !movementState) predictedBody = null;
     else if (!predictedBody || key !== life) {
@@ -763,7 +774,7 @@ export function createInfectionRound({
     const target = observedPlayer(players);
     const local = !observer && connected && predictedBody && t - lastFrame < 0.3;
     const pose = local ? { ...predictedBody, ...movement.render(predictedBody, (t - movedAt) * tickRate, dt) } : target;
-    const eye = eyePosition({ ...pose, crouch: pose.height < 1.6 });
+    const eye = eyePosition({ ...pose, form: target.form, crouch: pose.height < 1.6 });
     const dest = new T.Vector3(eye.x, eye.y, eye.z);
     recoil = decayKick(recoil, dt);
     input.motion(dt, !observer && connected, {
@@ -813,7 +824,7 @@ export function createInfectionRound({
           )
         : fov;
     camera.fov = T.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt / 0.05));
-    const stance = { grounded: target.ground, crouch: target.height < 1.6, vx: target.moving ? 5 : 0 };
+    const stance = { grounded: target.ground, crouch: !target.form && target.height < 1.6, vx: target.moving ? 5 : 0 };
     scope.update({
       weapon: gun,
       zoomLevel,

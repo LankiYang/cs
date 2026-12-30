@@ -1,0 +1,89 @@
+import { randomUUID } from 'node:crypto';
+import { changeBodyForm } from './actor-physics.js';
+import { entityForm } from '../../shared/entity-forms.js';
+
+// One registry per simulation. Only the authoritative mode can change an
+// entity's representation. A session, an actor and a projected object have
+// separate identities, including when an observer holds a future seat.
+export class EntityViews {
+  #entries = new Map();
+  #revision = 0;
+  #atEmission = new WeakMap();
+
+  set(actor, { form = null, visibleTo = null } = {}, retiring = false) {
+    if (form !== null && !entityForm(form)) throw Error('Unknown entity form');
+    if (visibleTo !== null && typeof visibleTo !== 'function') throw TypeError('Invalid audience');
+    const previous = this.#entries.get(actor.id);
+    if (previous && previous.actor !== actor) throw Error('Entity id still in use');
+    if ((previous?.form ?? null) === form && (previous?.visibleTo ?? null) === visibleTo) return true;
+    if ((previous?.form ?? null) !== form && !changeBodyForm(actor, form, retiring)) return false;
+    if (form || visibleTo) {
+      this.#entries.set(actor.id, { actor, form, visibleTo, alias: form ? randomUUID() : null });
+    } else this.#entries.delete(actor.id);
+    // Even a change and reversal between network ticks invalidates prior access.
+    this.#revision++;
+    return true;
+  }
+
+  clear(actor) {
+    if (this.#entries.has(actor.id)) this.set(actor, {}, true);
+  }
+
+  #representation(viewer, entry) {
+    if (entry.actor === viewer) return 'player';
+    if (entry.visibleTo && (!viewer || entry.visibleTo(viewer, entry.actor) !== true)) return 'hidden';
+    return entry.form ? 'object' : 'player';
+  }
+
+  canIdentify(viewer, id) {
+    const entry = this.#entries.get(id);
+    return !entry || this.#representation(viewer, entry) === 'player';
+  }
+
+  // A dynamic audience (e.g. teams) can change and change back between
+  // publishes. Never replay an event into a different audience. The weak
+  // records expire with the simulation's bounded event queue.
+  record(event, actors) {
+    if (!this.#entries.size) return;
+    const audiences = new Map([[null, this.scope(null).key]]);
+    for (const actor of actors.values()) {
+      if (!actor.bot) audiences.set(actor, this.scope(actor).key);
+    }
+    this.#atEmission.set(event, audiences);
+  }
+
+  eventsFor(events, viewer, key) {
+    return events.filter(event => this.#atEmission.get(event)?.get(viewer) === key);
+  }
+
+  // A stable key identifies viewers who can share a projection this tick.
+  // Never send this key, the actor mapping or the predicate to the client.
+  scope(viewer) {
+    if (!this.#entries.size) return { key: this.#revision, masked: null };
+    const parts = [this.#revision];
+    const masked = new Map();
+    for (const [id, entry] of this.#entries) {
+      const kind = this.#representation(viewer, entry);
+      parts.push(kind);
+      if (kind !== 'player') masked.set(id, kind === 'object' ? entry : null);
+    }
+    return { key: parts.join('/'), masked };
+  }
+}
+
+// Anonymous geometry has no seat, role, team, inventory or reporting id.
+export function projectEntities(players, masked) {
+  const props = [];
+  const visible = players.filter(player => {
+    if (!masked.has(player.id)) return true;
+    const object = masked.get(player.id);
+    if (object) {
+      const { x, y, z } = player;
+      props.push({ id: object.alias, form: object.form, x, y, z });
+    }
+    return false;
+  });
+  // Roster order is itself an identity hint.
+  props.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return { players: visible, props };
+}
