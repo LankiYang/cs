@@ -12,7 +12,7 @@ import {getStaticRuntime,getBundledAssetMeta,getCdnGunMeta,maybeGunzipResponse} 
 import {sha256Hex} from '../shared/sha256.js';
 const caches=getCacheStorage();
 const blobs=new Map(),inflight=new Map(),recentAccess=new Map(),rawManifestIndex=new Map();
-let manifestMemory=null,manifestChecked=false,persistRequested=false,orphanPruneStarted=false,budgetTrimRunning=false;
+let manifestMemory=null,manifestChecked=false,persistRequested=false,orphanPruneStarted=false,budgetTrimSignal=null;
 const MAPS_CACHE_NAME='dust2-maps-v1';
 const CACHE_SOFT_CAP_BYTES=260*1024*1024; // 260 MiB soft budget before proactive LRU trim
 const MAX_CONCURRENT_NET_DOWNLOADS=3;
@@ -81,7 +81,7 @@ async function evictLruEntries(targetFreeBytes,protectKeys=new Set(),{includeBas
     if(signal?.aborted)return;
     try{
       const store=await caches.open(storeName);
-      if(!store?.keys||!store?.delete)return;
+      if(signal?.aborted||!store?.keys||!store?.delete)return;
       const keys=await store.keys();
       for(const req of keys){
         if(signal?.aborted)return;
@@ -91,7 +91,7 @@ async function evictLruEntries(targetFreeBytes,protectKeys=new Set(),{includeBas
         if(!res)continue;
         const bytes=Number(res.headers.get('x-dust2-bytes')||res.headers.get('content-length'))||0;
         const headerTime=Number(res.headers.get('x-dust2-atime'))||0;
-        const atime=Math.max(headerTime,recentAccess.get(url)||0);
+        const atime=Math.max(headerTime,recentAccess.get(url)?.atime||0);
         const tier=res.headers.get('x-dust2-tier')||(tierBias==='map'?'map':'optional');
         if(tier==='base'&&!includeBase)continue;
         // Evict optional skins/textured assets & old maps first; protect core base assets unless explicitly allowed.
@@ -115,9 +115,9 @@ async function evictLruEntries(targetFreeBytes,protectKeys=new Set(),{includeBas
   }
   return freed;
 }
-async function enforceCacheBudget(protectKeys=new Set()){
-  if(budgetTrimRunning||!caches)return;
-  budgetTrimRunning=true;
+async function enforceCacheBudget(protectKeys,signal){
+  if(signal.aborted||budgetTrimSignal===signal||!caches)return;
+  budgetTrimSignal=signal;
   try{
     let cap=CACHE_SOFT_CAP_BYTES;
     try{
@@ -126,21 +126,31 @@ async function enforceCacheBudget(protectKeys=new Set()){
         cap=Math.min(cap,Math.max(64*1024*1024,Math.floor(est.quota*0.65)));
       }
     }catch{}
+    if(signal.aborted)return;
     const active=cacheNames();
     let totalBytes=0;
     for(const name of [active.assets,MAPS_CACHE_NAME]){
+      if(signal.aborted)return;
       try{
         const store=await caches.open(name);
+        if(signal.aborted)return;
         for(const req of await store.keys()){
+          if(signal.aborted)return;
+          // Asset keys are content hashes. Count a known file only while its
+          // key still exists, without reading a second copy from the WebView.
+          if(name===active.assets){
+            const known=recentAccess.get(typeof req==='string'?req:req.url);
+            if(known?.bytes>0){totalBytes+=known.bytes;continue;}
+          }
           const res=await store.match(req).catch(()=>null);
           totalBytes+=Number(res?.headers.get('x-dust2-bytes')||res?.headers.get('content-length'))||0;
         }
       }catch{}
     }
-    if(totalBytes>cap){
-      await evictLruEntries(totalBytes-Math.floor(cap*0.8),protectKeys);
+    if(!signal.aborted&&totalBytes>cap){
+      await evictLruEntries(totalBytes-Math.floor(cap*0.8),protectKeys,{signal});
     }
-  }catch{}finally{budgetTrimRunning=false;}
+  }catch{}finally{if(budgetTrimSignal===signal)budgetTrimSignal=null;}
 }
 async function ensureDownloadOrigin(signal){
   check(signal);const configured=getDownloadOrigin();if(configured)return configured;
@@ -382,13 +392,14 @@ async function cachedByHash(cache,hash,{bytes,signal,onProgress}){
   const key=hashKey(hash),hit=await cache.assets.match(key);
   const length=Number(hit?.headers.get('x-dust2-bytes'));
   if(!hit||(Number.isFinite(bytes)&&length!==bytes))return null;
-  recentAccess.set(key,Date.now());
+  recentAccess.set(key,{atime:Date.now(),bytes:length});
   check(signal);
   onProgress?.({loaded:length,total:length,fromCache:true,cached:true});
   return hit;
 }
 async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optional',priority=false,batchStores},entry){
   check(signal);
+  const budgetSignal=background.signal;
   const cache=await (batchStores??stores());let expected=sha256;
   if(!expected&&cache){
     const hit=await cache.meta.match(indexKey(url));
@@ -481,10 +492,10 @@ async function readCachedAsset(url,{sha256,bytes,signal,onProgress,tier='optiona
         if(!cached)console.warn('资源已加载，但浏览器未保存持久缓存：',error?.name||error?.message);
       }
       if(cached){
-        recentAccess.set(assetKey,nowTs);
+        recentAccess.set(assetKey,{atime:nowTs,bytes:received});
         requestPersistentStorage();
         changed();
-        if(received>=256*1024)void enforceCacheBudget(new Set([assetKey]));
+        if(received>=256*1024)void enforceCacheBudget(new Set([assetKey]),budgetSignal);
       }
     }
     check(signal);onProgress?.({loaded:received,total:bytes||received,fromCache:false,cached});

@@ -61,6 +61,56 @@ test('a denied asset write preserves cache hits and does not attempt quota evict
   assert.deepEqual([writes,scans,fetches],[1,0,2]);
 });
 
+test('leaving a match stops its cache budget scan even if a read completes in the next match',async t=>{
+  const entered=Promise.withResolvers(),stalled=Promise.withResolvers();
+  const large=new Uint8Array(256*1024);
+  let scans=0;
+  const lookups=[];
+  const api=await fixture(t,async()=>new Response(large),{
+    async put(){},
+    async keys(){return ++scans===1?['old-first','old-second']:[];},
+    async match(key){
+      if(key==='old-first'){entered.resolve();return stalled.promise;}
+      if(key==='old-second')lookups.push(key);
+    },
+  });
+  const info={sha256:sha(large),bytes:large.length};
+  await api.fetchCachedAsset('assets/first.glb',info);
+  await entered.promise;
+  api.cancelBackgroundDownloads();
+  await api.fetchCachedAsset('assets/second.glb',info);
+  await nextTurn();
+  const before=scans;
+  stalled.resolve();
+  await nextTurn();
+  assert.deepEqual(lookups,[]);
+  assert.equal(before,3,'new session may inspect assets and maps independently');
+  assert.equal(scans,before,'old session must not inspect the next store');
+});
+
+test('cache budget reuses known asset lengths and still evicts old optional files before base files',async t=>{
+  const large=new Uint8Array(256*1024);
+  let fresh,scans=0,reads=0;
+  const removed=[];
+  const api=await fixture(t,async()=>new Response(large),{
+    async put(key){if(String(key).includes('__asset_cache__/sha256/'))fresh=key;},
+    async keys(){return ++scans%2?[{url:fresh},'base','old']:[];},
+    async match(key){
+      const url=key?.url||key;
+      if(fresh&&fresh===url)reads++;
+      if(url==='base'||url==='old')return new Response(null,{headers:{
+        'x-dust2-bytes':String(140*1024*1024),'x-dust2-tier':url==='base'?'base':'optional',
+      }});
+    },
+    async delete(key){removed.push(key);return true;},
+  });
+  await api.fetchCachedAsset('assets/large.glb',{bytes:large.length,sha256:sha(large)});
+  await nextTurn();
+  assert.ok(fresh);
+  assert.deepEqual(removed,['old']);
+  assert.equal(reads,0);
+});
+
 test('a stuck cache operation is bounded once per page and late failures are handled',async t=>{
   await fixture(t,async()=>new Response(body));
   t.mock.timers.enable({apis:['setTimeout']});

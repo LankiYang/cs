@@ -1,5 +1,5 @@
 // Real Toy ZIP and real local rooms. Only endpoint values are replaced in memory.
-// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults] [--repeat=5] [--webkit] [--embed]
+// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';

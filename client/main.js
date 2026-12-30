@@ -412,6 +412,7 @@ function arenaMatch(){
   function disconnect(){
     clearInterval(inputTimer);
     clearInterval(watchdog);
+    cancelBackgroundDownloads();
     closeMatchSocket();
     snapshots.reset();
     round?.dispose();
