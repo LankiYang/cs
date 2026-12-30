@@ -83,6 +83,7 @@ export function createTelemetryStore({
   let activeBytes = 0;
   let flushing = null;
   let rotating = false;
+  const compressing = new Map();
   let closed = false;
 
   const recentAnomalies = [];
@@ -106,17 +107,28 @@ export function createTelemetryStore({
     return path.join(resolvedDir, `events-${dateStr}.ndjson`);
   }
 
-  async function compressAndPrune(rotatedPath) {
-    try {
-      const gzPath = rotatedPath + '.gz';
-      await pipeline(
-        fs.createReadStream(rotatedPath),
-        zlib.createGzip({ level: 6 }),
-        fs.createWriteStream(gzPath)
-      );
-      await fsp.unlink(rotatedPath).catch(() => {});
-    } catch {}
-    await pruneOldArchives();
+  function compressAndPrune(rotatedPath) {
+    if (compressing.has(rotatedPath)) return;
+    const job = (async () => {
+      // Readers scan for .ndjson.gz. Publish that name only after gzip has
+      // written its trailer and closed the stream, on the same filesystem.
+      const temporary = path.join(resolvedDir, '.' + crypto.randomUUID() + '.tmp');
+      try {
+        await pipeline(
+          fs.createReadStream(rotatedPath),
+          zlib.createGzip({ level: 6 }),
+          fs.createWriteStream(temporary, { flags: 'wx', mode: 0o600 })
+        );
+        await fsp.rename(temporary, rotatedPath + '.gz');
+        await fsp.unlink(rotatedPath).catch(() => {});
+        await pruneOldArchives();
+      } catch {
+        await fsp.unlink(temporary).catch(() => {});
+      } finally {
+        compressing.delete(rotatedPath);
+      }
+    })();
+    compressing.set(rotatedPath, job);
   }
 
   async function pruneOldArchives() {
@@ -129,7 +141,7 @@ export function createTelemetryStore({
       for (const name of entries) {
         if (!/^events-\d{4}-\d{2}-\d{2}(?:-\d{6})?\.ndjson(?:\.gz)?$/.test(name)) continue;
         const full = path.join(resolvedDir, name);
-        if (name === `events-${activeDate}.ndjson`) continue;
+        if (name === `events-${activeDate}.ndjson` || compressing.has(full)) continue;
         const st = await fsp.stat(full).catch(() => null);
         if (!st || !st.isFile()) continue;
         // Compress any leftover old raw .ndjson from a previous day or crash.
@@ -165,6 +177,9 @@ export function createTelemetryStore({
       if (fs.existsSync(prevPath) && activeBytes > 0) {
         const rotatedName = `events-${activeDate}-${timeStampCST(nowMs)}.ndjson`;
         const rotatedPath = path.join(resolvedDir, rotatedName);
+        // Multiple bursts in a second share a timestamp. Keep appending
+        // to the active file until a distinct archive name is available.
+        if (compressing.has(rotatedPath) || fs.existsSync(rotatedPath) || fs.existsSync(rotatedPath + '.gz')) return;
         await fsp.rename(prevPath, rotatedPath);
         activeBytes = 0;
         activeDate = today;
@@ -209,11 +224,9 @@ export function createTelemetryStore({
   }
 
   async function flush() {
-    if (!enabled || !buffer.length) return;
-    if (flushing) {
-      await flushing;
-      if (!buffer.length) return;
-    }
+    if (!enabled) return;
+    while (flushing) await flushing;
+    if (!buffer.length) return;
     const batch = buffer.join('');
     const bytes = bufferBytes;
     buffer = [];
@@ -236,7 +249,7 @@ export function createTelemetryStore({
 
   const flushTimer = enabled ? setInterval(() => { void flush(); }, flushIntervalMs) : null;
   flushTimer?.unref?.();
-  if (enabled) void pruneOldArchives();
+  const initialPrune = enabled ? pruneOldArchives() : null;
 
   async function diskUsage() {
     if (!enabled) return { enabled: false, files: 0, totalBytes: 0, maxMB: Math.round(maxTotalBytes / 1048576), maxDays };
@@ -283,8 +296,10 @@ export function createTelemetryStore({
     async close() {
       if (closed) return;
       if (flushTimer) clearInterval(flushTimer);
-      await flush();
       closed = true;
+      await flush();
+      await initialPrune;
+      while (compressing.size) await Promise.all(compressing.values());
     },
   };
 }

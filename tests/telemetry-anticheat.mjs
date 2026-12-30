@@ -38,19 +38,22 @@ test('telemetry store hashes IPs with persistent salt, rotates & compresses to .
   for (let i = 0; i < 2400; i++) {
     store.record({ k: 'sess', m: 'de_dust2', r: 'ABC123', tr: i % 2 ? 'udp' : 'ws', uid: `toy_${i}`, iph: h1, nm: 'Tester', dur: 120, net: { p50: 42, p95: 55 } });
   }
-  await store.flush();
-  // Give background gzip compression a moment to finish
-  for (let i = 0; i < 30; i++) {
-    const files = fs.readdirSync(dir);
-    if (files.some((f) => f.endsWith('.ndjson.gz'))) break;
-    await delay(50);
-  }
+  // close() must drain both an in-flight flush and the resulting archive.
   await store.close();
 
   const files = fs.readdirSync(dir);
+  assert.ok(!files.some(f => f.endsWith('.tmp')));
   const gzFiles = files.filter((f) => f.endsWith('.ndjson.gz'));
   assert.ok(gzFiles.length >= 1, `Expected rotated .ndjson.gz archive, got ${JSON.stringify(files)}`);
   const decompressed = zlib.gunzipSync(fs.readFileSync(path.join(dir, gzFiles[0]))).toString('utf8');
+  const records = gzFiles.flatMap(file =>
+    zlib.gunzipSync(fs.readFileSync(path.join(dir, file))).toString('utf8').trim().split('\n'));
+  for (const file of files.filter(f => f.endsWith('.ndjson'))) {
+    const raw = fs.readFileSync(path.join(dir, file), 'utf8').trim();
+    if (raw) records.push(...raw.split('\n'));
+  }
+  assert.equal(records.length, 2400);
+  assert.equal(new Set(records.map(line => JSON.parse(line).uid)).size, 2400);
   assert.ok(!decompressed.includes(rawIp), 'Raw IP must never be written to telemetry logs');
   assert.ok(decompressed.includes(`"iph":"${h1}"`));
 
