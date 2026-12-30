@@ -1,6 +1,6 @@
 # 随时随地CS
 
-浏览器里的 5v5 战术对战游戏，支持桌面键鼠和移动端触控。可以从九张地图中选择一张，进入联机大厅、自建密码房，或在本机进行人机练习。在线模式包括竞技爆破和团队死斗。生化对抗另有专属地图「日轮石室」。地图、点位、环境光遮蔽和角色模型随仓库提供，位于 [resources/infection](resources/infection)。完成标准资源安装后，按[生化联机说明](docs/handbook/INFECTION-PLAYTEST.md)启用。
+浏览器里的 5v5 战术对战游戏，支持桌面键鼠和移动端触控。可以从九张地图中选择一张，进入联机大厅、自建密码房，或在本机进行人机练习。在线模式包括竞技爆破和团队死斗。生化对抗与 1–4 人 PvE 守点共用地图「日轮石室」。地图、点位、环境光遮蔽和角色模型随仓库提供，位于 [resources/infection](resources/infection)。完成标准资源安装和构建后，运行 `npm run play:pve` 可同时启用两种玩法。参见[守点联调](docs/handbook/PVE-PLAYTEST.md)和[生化联机说明](docs/handbook/INFECTION-PLAYTEST.md)。
 
 ## 快速开始
 

@@ -32,8 +32,11 @@ import { tickRate, infectionRules, supplies, infectionShopWeapons } from '../../
 import { actors, arena, prepareAssets } from './visuals.js';
 import { controls } from './input.js';
 import './interface.css';
+import { arenaLink } from '../match-runtime.js';
+import { createDefenseHUD, defenseStatus } from './pve.js';
 
 export function createInfectionRound({
+  mode,
   world,
   camera,
   gunScene,
@@ -58,6 +61,7 @@ export function createInfectionRound({
   leaveMatch,
   failMatch,
 }) {
+  const defense = mode === 'pve';
   const $ = (id) => document.getElementById(id);
   let touch = mobileDevice();
   const text = (id, value) => {
@@ -93,6 +97,7 @@ export function createInfectionRound({
   const { tone, unlock } = sound;
   function dispose() {
     playing = connected = false;
+    defenseHUD?.dispose();
     models?.dispose();
     models = null;
     window.removeEventListener('resize', resize);
@@ -115,7 +120,7 @@ export function createInfectionRound({
     if (opening) {
       if (!connected || !me || waiting) return;
       if (config?.catalog?.[me.role]?.gun !== true) {
-        notice('感染者不能购买枪械');
+        notice(defense ? '当前无法购买枪械' : '感染者不能购买枪械');
         return;
       }
       if (meData?.buyAllowed !== true) {
@@ -129,8 +134,8 @@ export function createInfectionRound({
     if (opening) {
       shop.update({
         player: shopPlayer(),
-        mode: 'infection',
-        round: { buyEndsAt: infectionRules.warmup * 1000 },
+        mode,
+        round: { buyEndsAt: (defense ? state.time + state.remaining : infectionRules.warmup) * 1000 },
         time: state.time * 1000,
       });
       $('close-buy').focus();
@@ -139,7 +144,7 @@ export function createInfectionRound({
   $('cancel-load').onclick = $('back-load').onclick = leave;
   $('retry-load').onclick = () => location.reload();
   text('loading-weapon', weapon.toUpperCase());
-  text('load-bytes', '空位自动补齐 · 开战后加入下回合入场');
+  text('load-bytes', defense ? '1–4 人合作 · 守住据点，击退三波进攻' : '空位自动补齐 · 开战后加入下回合入场');
   function loading(step, label) {
     text('load-label', label);
     $('loading-screen')
@@ -178,26 +183,28 @@ export function createInfectionRound({
   const shop = new WeaponShop($('buy-menu'), {
     buy: (weapon) => sendPacket({ type: 'buy', weapon }),
     refund: (weapon) => sendPacket({ type: 'refund', weapon }),
-    request: () => notice('生化对抗不支持给队友发枪'),
-    donate: () => notice('生化对抗不支持给队友发枪'),
+    request: () => notice(modeLabel + '不支持给队友发枪'),
+    donate: () => notice(modeLabel + '不支持给队友发枪'),
     close: () => toggleBuy(),
   });
   const banner = (msg) => {
     display.messageTitle.textContent = msg;
     $('center-message').hidden = !msg;
   };
-  document.querySelector('.ct-score small').textContent = '人类';
-  document.querySelector('.t-score small').textContent = '感染';
-  const modeLabel = matchModes.labels.infection;
+  const teams = defense ? { CT: '守卫', T: '剩余敌人' } : { CT: '人类', T: '感染' };
+  document.querySelector('.ct-score small').textContent = teams.CT;
+  document.querySelector('.t-score small').textContent = teams.T;
+  const modeLabel = matchModes.labels[mode];
   document.querySelector('#scoreboard h2').textContent = modeLabel;
   document
     .querySelectorAll('#scoreboard th')
-    .forEach((el, i) => (el.textContent = ['玩家', '身份', '等级', '生命', '状态', '得分'][i]));
+    .forEach((el, i) => (el.textContent = ['玩家', '身份', defense ? '距据点' : '等级', '生命', '状态', defense ? '击杀' : '得分'][i]));
   const phase = document.createElement('div');
   phase.id = 'phase';
   const identity = document.createElement('div');
   identity.id = 'identity';
   $('hud').append(phase, identity);
+  const defenseHUD = defense ? createDefenseHUD($('hud'), phase, world) : null;
   const teamOf = (p) => (config.catalog[p.role].team === 'human' ? 'CT' : 'T');
 
   let recoil = 0,
@@ -337,6 +344,7 @@ export function createInfectionRound({
     pickup: '获得补给',
   };
   function event(e, listener) {
+    if (defense && ['origin', 'infect', 'transform', 'evolve', 'finale'].includes(e.kind)) return;
     const localShot = e.kind === 'shot' && e.id === id && me.life === e.life && !waiting;
     const predicted = localShot && prediction.pending.some((p) => p.id === e.shotId && p.weapon === e.weapon);
     models.event(e, id, time(), predicted);
@@ -383,10 +391,10 @@ export function createInfectionRound({
     if (e.kind === 'result') {
       const team = config.catalog[me.role].team;
       const won = state.winner === team || (state.winner === 'survivors' && team === 'human');
-      toyProgress.recordInfectionEvent(e, { id, waiting, won });
+      if (!defense) toyProgress.recordInfectionEvent(e, { id, waiting, won });
       tone(won ? 830 : 145, 0.82, 0.15);
     } else if (e.by === id) {
-      toyProgress.recordInfectionEvent(e, { id, waiting });
+      if (!defense) toyProgress.recordInfectionEvent(e, { id, waiting });
     }
     if (['origin', 'infect', 'transform', 'evolve', 'shield'].includes(e.kind) && e.id === id) {
       const flash = $('pulse');
@@ -407,6 +415,7 @@ export function createInfectionRound({
       tone(710, 0.55);
     }
     const confirmation = infectionConfirmation(e, id);
+    if (defense && confirmation) confirmation.title = e.head ? '爆头击杀' : '击杀';
     if (confirmation) {
       display.showKillConfirmation(confirmation);
       audio.kill({ headshot: !!e.head });
@@ -426,7 +435,7 @@ export function createInfectionRound({
         else if (e.kind === 'origin') notice(`初始感染 · ${roleName}`);
         else if (e.kind === 'transform') notice('守卫觉醒 · 双刃可永久淘汰感染者');
         else if (e.kind === 'down') notice(`被击倒 · ${infectionRules.respawn} 秒后复活`);
-        else if (e.kind === 'eliminate') notice('已被淘汰 · 本回合无法复活');
+        else if (e.kind === 'eliminate') notice(defense ? '你已阵亡' : '已被淘汰 · 本回合无法复活');
         else notice(e.item ? '获得 ' + itemName(e.item) : labels[e.kind]);
         tone(e.kind === 'infect' ? 124 : 600, 0.36, 0.12);
         if (e.kind === 'infect') display.damage();
@@ -464,7 +473,8 @@ export function createInfectionRound({
       'round-time',
       Math.floor(state.remaining / 60) + ':' + String(state.remaining % 60).padStart(2, '0')
     );
-    const phaseText =
+    const defenseInfo = defense ? defenseStatus(state, me, waiting) : null;
+    const phaseText = defense ? defenseHUD.update(defenseInfo, state.pve.objective) :
       '第 ' +
       state.round + (totalRounds ? '/' + totalRounds : '') +
       ' 局　' +
@@ -477,9 +487,9 @@ export function createInfectionRound({
       wins.survivors +
       ' : ' +
       wins.infected;
-    text('phase', phaseText);
+    if (!defense) text('phase', phaseText);
 
-    const { viewer, snapshot } = infectionFrame({ state, me, kit, waiting, room, teamOf });
+    const { viewer, snapshot } = infectionFrame({ mode, state, me, kit, waiting, room, teamOf });
     const { players } = snapshot;
     $('hud').classList.toggle('is-dead', !viewer.alive);
     $('hud').classList.toggle('melee-only', !kit);
@@ -489,8 +499,8 @@ export function createInfectionRound({
       boardLabel: config.map.name + ' · ' + room + ' 号房',
       ping,
       labels: {
-        weapon: kit ? undefined : spec.claw ? '感染利爪' : '守卫双刃',
-        skin: kit ? '手雷 × ' + kit.grenades : cooldown,
+        weapon: kit ? undefined : defense ? '观战' : spec.claw ? '感染利爪' : '守卫双刃',
+        skin: kit ? '手雷 × ' + kit.grenades : defense ? '' : cooldown,
         hint: kit ? (slot.id === 'knife' ? '轻击 / 重击' : input.bind('reload') + ' 换弹') : cooldown,
       },
     });
@@ -499,7 +509,7 @@ export function createInfectionRound({
     spectator = viewer;
     const own = snapshot.players.find(p => p.id === id);
     if (!waiting && own?.reportId) {
-      recordPlayers(snapshot, room, own.reportId, 'infection', !roster);
+      recordPlayers(snapshot, room, own.reportId, mode, !roster);
     }
     roster = snapshot;
     observation.update(spectator, roster, performance.now());
@@ -510,17 +520,19 @@ export function createInfectionRound({
         ? '观战 #' + watching.id + '　' + config.catalog[watching.role].name
         : waiting
           ? '观战席'
+          : defense ? '守卫 #' + id + '　击杀 ' + me.score
           : spec.name + '　Lv.' + me.level + '　' + me.score + ' 分'
     );
     const canCycle = !viewer.alive && observation.candidates(spectator, roster).length > 1;
     if (!$('scoreboard').hidden) {
+      const distanceToPoint = (p) => Math.round(Math.hypot(p.x - state.pve.objective.x, p.z - state.pve.objective.z));
       display.updateScoreboard(snapshot, viewer, null, {
         description: phaseText,
-        teams: { CT: '人类', T: '感染' },
-        key: players.map((p) => [p.role, p.hp, p.level, p.score, p.status, p.down]),
+        teams,
+        key: players.map((p) => [p.role, p.hp, defense ? distanceToPoint(p) : p.level, p.score, p.status, p.down]),
         cells: (p) => [
           config.catalog[p.role].name,
-          p.level,
+          defense ? distanceToPoint(p) + ' m' : p.level,
           p.hp,
           p.status === 'alive' ? '存活' : p.down ? p.down + ' 秒' : '淘汰',
           p.score,
@@ -537,11 +549,12 @@ export function createInfectionRound({
         : me.status === 'out'
           ? '本局已淘汰'
           : '';
-    if (warm && !waiting) message = '感染倒计时　' + state.remaining;
-    if (state.winner)
+    if (defense) message = defenseInfo.message;
+    else if (warm && !waiting) message = '感染倒计时　' + state.remaining;
+    else if (state.winner)
       message =
         { survivors: '幸存方获胜', infected: '感染方获胜', draw: '平局' }[state.winner] + ' · 即将换局';
-    if (state.winner && state.round === totalRounds) {
+    if (!defense && state.winner && state.round === totalRounds) {
       const result = wins.survivors === wins.infected ? '双方战平' : wins.survivors > wins.infected ? '人类获胜' : '感染者获胜';
       message = result + ' · ' + wins.survivors + ' : ' + wins.infected + (wins.draw ? ' · ' + wins.draw + ' 平' : '') + ' · 即将返回大厅';
     }
@@ -555,7 +568,7 @@ export function createInfectionRound({
     const supply = !waiting && kit && Number.isFinite(nearest) ? '补给 ' + Math.ceil(nearest) + ' m' : '';
     const near =
       kit && state.drops.find((b) => Math.hypot(me.x - b.x, me.y - b.y, me.z - b.z) < supplies.range);
-    const skill = infectionSkill(spec.skill, state.phase, alive && !state.winner);
+    const skill = defense ? null : infectionSkill(spec.skill, state.phase, alive && !state.winner);
     const hint =
       !alive || warm || state.winner
         ? ''
@@ -582,8 +595,8 @@ export function createInfectionRound({
     if (!$('buy-menu').hidden)
       shop.update({
         player: shopPlayer(),
-        mode: 'infection',
-        round: { buyEndsAt: infectionRules.warmup * 1000 },
+        mode,
+        round: { buyEndsAt: (defense ? state.time + state.remaining : infectionRules.warmup) * 1000 },
         time: state.time * 1000,
       });
     input.update({
@@ -631,9 +644,7 @@ export function createInfectionRound({
       ping = null;
       nextPing = 0;
       room = msg.room;
-      const invite = new URL(location.pathname, location.href);
-      invite.search = new URLSearchParams({ room, join: '1', matchMode: 'infection' });
-      if (route?.isStaticPlay) invite.searchParams.set('map', mapId);
+      const invite = arenaLink(location.href, mode, room, route?.isStaticPlay ? mapId : null);
       replaceRoomUrl(invite.href);
       $('invite-button').onclick = $('pause-invite').onclick = () => copyRoomInvite(invite, room, display);
       if (!$('loading-screen').hidden) {
@@ -654,6 +665,7 @@ export function createInfectionRound({
     if (msg.type !== 'frame') return;
     const next = snapshots.accept(msg.state);
     if (!next) return false;
+    if (defense && !next.pve) return stop('守点状态不匹配，请返回大厅重新进入');
     connected = true;
 
     lastFrame = time();
@@ -810,6 +822,7 @@ export function createInfectionRound({
     });
     $('crosshair').hidden = observer || aim;
     camera.updateProjectionMatrix();
+    defenseHUD?.locate(camera, state.pve.objective, aim);
     crosshair.update({
       alive: !observer,
       scoped: aim,
@@ -839,7 +852,7 @@ export function createInfectionRound({
     $('loading-screen').querySelector('.loading-location').textContent = config.map.name;
     $('loading-screen').querySelector('h1').textContent = config.map.key.toUpperCase();
     radar = radarLayer(config.map.radar);
-    document.title = config.map.name + ' · 生化对抗';
+    document.title = config.map.name + ' · ' + modeLabel;
     loading(1, '正在准备场景与武器');
     resize();
     window.addEventListener('resize', resize);
@@ -860,6 +873,9 @@ export function createInfectionRound({
   }
   return {
     prepare,
+    showResult(wins) {
+      defenseHUD.finish(wins, route?.isStaticPlay ? mapId : null, lobbyHref());
+    },
     suspendGraphics() {
       shop.cancel();
       predictedBody = null;

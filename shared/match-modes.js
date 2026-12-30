@@ -5,6 +5,7 @@ export const modeDefinitions = [
     id: 'defuse',
     label: '竞技爆破',
     summary: '可选 5 / 10 / 16 回合制',
+    runtime: 'standard',
     standard: true,
     pool: 'tactical',
     offline: true,
@@ -22,6 +23,7 @@ export const modeDefinitions = [
     id: 'deathmatch',
     label: '团队死斗',
     summary: '自由重生 · 40 / 70 / 100 击杀',
+    runtime: 'standard',
     standard: true,
     pool: 'tactical',
     offline: true,
@@ -37,6 +39,7 @@ export const modeDefinitions = [
   },
   {
     id: 'infection',
+    runtime: 'arena',
     label: '生化对抗',
     summary: '16 人 · 打满 5 / 9 / 13 回合',
     fixedRounds: true,
@@ -49,6 +52,16 @@ export const modeDefinitions = [
     autoRoster: true,
     capacity: 16,
     hint: '人机自动补位',
+  },
+  {
+    id: 'pve',
+    runtime: 'arena',
+    label: 'PvE 守点',
+    summary: '1–4 人合作 · 抵御 3 波进攻',
+    capacity: 4,
+    waves: 3,
+    autoRoster: true,
+    hint: '共 3 波 · 不补人机队友',
   },
 ];
 
@@ -99,11 +112,11 @@ export function createModeRegistry(definitions) {
       const local = [], downloads = [];
       const bundled = Array.isArray(bundledMaps) ? new Set(bundledMaps) : null;
       for (const map of maps) {
-        if (map.id === 'de_pyramid') continue;
+        if (Object.hasOwn(arenaMaps, map.id)) continue;
         (bundled && !bundled.has(map.id) ? downloads : local).push(map);
       }
-      const pyramid = maps.find(map => map.id === 'de_pyramid');
-      if (pyramid) local.splice(2, 0, pyramid);
+      const arenas = Object.keys(arenaMaps).map(id => maps.find(map => map.id === id)).filter(Boolean);
+      local.splice(2, 0, ...arenas);
       return local.concat(downloads);
     },
     labels: Object.freeze(Object.fromEntries(ids.map((id) => [id, modes[id].label]))),
@@ -149,8 +162,13 @@ export function createModeRegistry(definitions) {
 export const matchModes = createModeRegistry(modeDefinitions);
 
 // Public map metadata only. Worker paths and feature flags stay server-side.
+const pyramid = {
+  name: 'Pyramid', nameZh: '日轮石室', preview: 'de_pyramid-tile.webp', cover: 'de_pyramid-sun.webp',
+};
 export const infectionMaps = Object.freeze({
-  de_pyramid: Object.freeze({
-    id: 'de_pyramid', name: 'Pyramid', nameZh: '日轮石室', preview: 'de_pyramid-tile.webp', cover: 'de_pyramid-sun.webp',
-  }),
+  de_pyramid: Object.freeze({ ...pyramid, id: 'de_pyramid' }),
+});
+export const arenaMaps = Object.freeze({
+  de_pyramid: Object.freeze({ ...infectionMaps.de_pyramid, modes: Object.freeze(['infection']) }),
+  de_pvepyramid: Object.freeze({ ...pyramid, id: 'de_pvepyramid', modes: Object.freeze(['pve']) }),
 });

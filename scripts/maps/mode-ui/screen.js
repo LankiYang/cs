@@ -63,6 +63,7 @@ const matchRouteUrl = (mapId, params) => {
 const storageKey = 'duskrain.map-graphics.v1';
 const knownMode = mode => Object.hasOwn(modeLabels, mode) ? mode : 'defuse';
 const rules = matchModes.modes;
+const usesControlPlane = mode => controlPlaneEnabled && (mode === 'any' || rules[mode]?.runtime === 'standard');
 const supportsMode = (map, mode) => mode === 'any'
   ? matchModes.ids.some(id => matchModes.supports(map,id))
   : matchModes.supports(map,knownMode(mode));
@@ -558,12 +559,13 @@ function closeRoomPasswordModal() {
 }
 
 async function navigateToRoom(room) {
-  if (controlPlaneEnabled && room.mode !== 'infection') {
+  if (usesControlPlane(room.mode)) {
     try {
       const ticket = await postApiJson('/perf/api/rooms/' + encodeURIComponent(room.code) + '/join', {
         playerName: toyIdentity.playerName,
         playerUid: toyIdentity.uid || '',
       });
+      if (ticket.mode !== room.mode || ticket.mapId !== room.mapId) throw Error('Room changed');
       stageJoinTicket({ ...ticket, action: 'join' });
       location.assign(toLocalMatchUrl(ticket.joinUrl) || matchRouteUrl(room.mapId, new URLSearchParams({ room: room.code, join: '1', matchMode: room.mode })));
       return;
@@ -1251,6 +1253,22 @@ function setStageMapVisual(map) {
 }
 
 /* 7. Quick Join Recommendation */
+// Older gateways can return a tactical fallback even for a dedicated arena request.
+// Validate the result against this lobby's advertised maps before staging a ticket.
+function quickMatchPath(rec, wanted) {
+  const candidate = rec?.room || rec;
+  const mode = candidate?.mode;
+  const map = maps.find(item => item.id === candidate?.mapId);
+  if (!matchModes.supports(map, mode) || !matchModes.compatible(wanted, mode)) return null;
+  if (rec.action === 'create' && wanted !== 'any' && wanted !== mode) return null;
+  const path = toLocalMatchUrl(rec.joinUrl);
+  if (!path) return null;
+  const url = new URL(path, location.href);
+  const mapId = RT ? url.searchParams.get('map') : /^\/perf\/play\/(de_[a-z0-9_]+)\/$/.exec(url.pathname)?.[1];
+  if (map.id !== mapId || url.searchParams.get('matchMode') !== mode) return null;
+  return rec.action === 'create' ? ensureWinTargetParam(path, rules[mode].quickTarget) : path;
+}
+
 function renderQuickJoinUI(rec) {
   if ($("quickJoinBtn").disabled) return;
   const title = $('quickJoinTitle');
@@ -1279,7 +1297,9 @@ function renderQuickJoinUI(rec) {
     const regionLabel = formatBroadRegion(rec.nodeLabel, rec.nodeId);
     const nodeTag = regionLabel ? `${regionLabel} · ` : '';
     title.textContent = `快速开战 · ${mapLabel}`;
-    hint.textContent = `${nodeTag}秒开「${modeLabel} · ${opt.label}」新战局 · ${opt.sub}`;
+    hint.textContent = rules[modeKey].options.length
+      ? `${nodeTag}秒开「${modeLabel} · ${opt.label}」新战局 · ${opt.sub}`
+      : `${nodeTag}${rules[modeKey].summary}`;
   }
 }
 
@@ -1290,20 +1310,12 @@ async function refreshQuickJoin() {
   try {
     const rec = await apiJson('/perf/quick-join.json?' + params);
     if (request !== recommendationRequest) return;
-    if (rec?.joinUrl) {
-      rec.joinUrl = toLocalMatchUrl(rec.joinUrl);
-      if (rec.action === 'create') {
-        const modeKey = knownMode(rec.mode);
-        const qt = rules[modeKey].quickTarget;
-        rec.winTarget = qt;
-        rec.joinUrl = ensureWinTargetParam(rec.joinUrl, qt);
-      }
-    }
+    if (rec?.joinUrl && !quickMatchPath(rec, quickRule())) throw Error('Incompatible match');
     renderQuickJoinUI(rec);
   } catch {
     if (request !== recommendationRequest || $('quickJoinBtn').disabled) return;
     $('quickJoinTitle').textContent = '重试联机';
-    $('quickJoinHint').textContent = '暂时无法连接，可先进入人机练习';
+    $('quickJoinHint').textContent = '暂时无法连接，请稍后重试';
   }
 }
 
@@ -1444,6 +1456,7 @@ function syncCustomUI() {
     const hasPw = customMatchType !== 'offline' && Boolean(($('customRoomPassword')?.value || '').trim());
     const pwTag = hasPw ? ' · 已设密码' : '';
     const summary=[modeTag,map.nameZh,modeLabels[customMode],curOpt.label+(curOpt.timeMinutes?' / '+curOpt.timeMinutes+'分钟':'')];
+    if(!targetOpts.length && rule.hint) summary.push(rule.hint);
     if(!automatic) summary.push(teamLabels[customTeam],customBots+' 名人机');
     if(map.primaryWeapons?.length) summary.push(primary.toUpperCase());
     $('customLaunchSummary').textContent=summary.join(' · ')+pwTag;
@@ -1506,7 +1519,9 @@ function buildMapUI() {
     live.className = 'tile-live';
     live.hidden = true;
     const name = document.createElement('strong');
-    name.textContent = map.nameZh;
+    const sharedTitle = map.modes?.length === 1 && maps.some(other => other !== map && other.nameZh === map.nameZh);
+    name.textContent = sharedTitle ? modeLabels[map.modes[0]] : map.nameZh;
+    if (sharedTitle) btn.title = map.nameZh + ' · ' + name.textContent;
     btn.append(img, live, name);
     btn.addEventListener('click', () => {
       selectMap(map);
@@ -1655,7 +1670,7 @@ $('customLaunchBtn')?.addEventListener('click', async () => {
   } else {
     stageRoomPassword(null);
   }
-  if (controlPlaneEnabled && customMode !== 'infection') {
+  if (usesControlPlane(customMode)) {
     if (btn) btn.disabled = true;
     try {
       const ticket = await postApiJson('/perf/api/rooms', {
@@ -1666,6 +1681,7 @@ $('customLaunchBtn')?.addEventListener('click', async () => {
         playerName: toyIdentity.playerName,
         playerUid: toyIdentity.uid || '',
       });
+      if (ticket.mode !== params.get('matchMode') || ticket.mapId !== map.id) throw Error('Room changed');
       stageJoinTicket({ ...ticket, action: 'create' });
       params.set('room', ticket.roomCode);
       location.assign(matchRouteUrl(map.id, params));
@@ -1689,7 +1705,7 @@ $('quickJoinBtn')?.addEventListener('click', async () => {
   $('quickJoinTitle').textContent = '正在匹配…';
   $('quickJoinHint').textContent = '正在查询可用房间';
   try {
-    if (controlPlaneEnabled && quickRule() !== 'infection') {
+    if (usesControlPlane(quickRule())) {
       const ticket = await postApiJson('/perf/api/quick-join', {
         mode: quickRule(),
         preferredMap,
@@ -1697,14 +1713,10 @@ $('quickJoinBtn')?.addEventListener('click', async () => {
         playerUid: toyIdentity.uid || '',
       }).catch(() => null);
       if (changed()) return;
-      const ticketPath = toLocalMatchUrl(ticket?.joinUrl);
+      const ticketPath = quickMatchPath(ticket, quickRule());
       if (ticketPath) {
         stageJoinTicket(ticket);
-        const modeKey = knownMode(ticket.mode);
-        const targetUrl = ticket.action === 'create'
-          ? ensureWinTargetParam(ticketPath, rules[modeKey].quickTarget)
-          : ticketPath;
-        location.assign(targetUrl);
+        location.assign(ticketPath);
         return;
       }
     }
@@ -1716,17 +1728,13 @@ $('quickJoinBtn')?.addEventListener('click', async () => {
       renderQuickJoinUI(fresh);
       return;
     }
-    const freshPath = toLocalMatchUrl(fresh?.joinUrl);
+    const freshPath = quickMatchPath(fresh, quickRule());
     if (freshPath) {
-      const modeKey = knownMode(fresh.mode);
-      const targetUrl = fresh.action === 'create'
-        ? ensureWinTargetParam(freshPath, rules[modeKey].quickTarget)
-        : freshPath;
-      location.assign(targetUrl);
+      location.assign(freshPath);
       return;
     }
     $('quickJoinTitle').textContent = '连接失败 · 点击重试';
-    $('quickJoinHint').textContent = '未能获取房间，可先进入人机练习';
+    $('quickJoinHint').textContent = '未能获取所选模式的房间，请稍后重试';
   } finally {
     btn.disabled = false;
     if (changed()) refreshQuickJoin();

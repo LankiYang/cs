@@ -1,3 +1,4 @@
+import { matchModes } from '../shared/match-modes.js';
 import { workerTelemetry } from './worker-telemetry.js';
 import { afkLimits, initAfkState, resetAfkState, isActiveInputMessage, advanceAfk } from './afk.js';
 import { newRoomCode, roomPassword, roomAdmissionError, tokensMatch } from './room-access.js';
@@ -131,7 +132,9 @@ function joinSettings(msg) {
   const room = (msg.room || '').trim().toUpperCase();
   const password = roomPassword(msg.password);
   if (room && !/^[A-Z0-9]{4,12}$/.test(room)) return { error: '房间码应为 4–12 位英文字母或数字。' };
-  const mode = msg.mode === 'deathmatch' ? 'deathmatch' : 'defuse';
+  const mode = msg.mode === undefined ? 'defuse' : msg.mode;
+  if (typeof mode !== 'string' || matchModes.modes[mode]?.runtime !== 'standard')
+    return { error: '当前服务器不支持此玩法。' };
   const team = ['T', 'CT'].includes(msg.team) ? msg.team : 'auto';
   if(msg.bots!==undefined&&(!Number.isInteger(msg.bots)||msg.bots<0||msg.bots>9))return {error:'机器人数量必须为 0–9 的整数。'};
   if(msg.botDifficulty!==undefined&&!BOT_DIFFICULTIES.includes(msg.botDifficulty))return {error:'无效的人机难度。'};

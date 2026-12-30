@@ -416,12 +416,27 @@ test('infection accepts snapshot acknowledgements and reports unknown commands w
   const [welcomeBytes] = await once(ws, 'message');
   const welcome = JSON.parse(welcomeBytes);
   assert.equal(welcome.type, 'welcome');
+  // World updates are independent of command replies. An ordered pong proves
+  // the acknowledgement was processed without generating an error first.
+  function nextReply() {
+    return new Promise(resolve => {
+      function receive(bytes) {
+        const message = JSON.parse(bytes);
+        if (message.type === 'frame') return;
+        ws.off('message', receive);
+        resolve(message);
+      }
+      ws.on('message', receive);
+    });
+  }
+  const pong = nextReply();
   ws.send(JSON.stringify({ type: 'snapAck', ackSid: 0 }));
-  await pause(50);
+  ws.send(JSON.stringify({ type: 'ping', time: 99 }));
+  assert.deepEqual(await pong, { type: 'pong', time: 99 });
   assert.equal(ws.readyState, WebSocket.OPEN);
+  const response = nextReply();
   ws.send(JSON.stringify({ type: 'futureCommand' }));
-  const [errorBytes] = await once(ws, 'message');
-  const error = JSON.parse(errorBytes);
+  const error = await response;
   assert.equal(error.code, 'UNKNOWN_MESSAGE');
   assert.equal(ws.readyState, WebSocket.OPEN);
 });

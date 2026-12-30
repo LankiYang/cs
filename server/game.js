@@ -1,3 +1,4 @@
+import { matchModes } from '../shared/match-modes.js';
 import {RoomLifetime} from './room-lifecycle.js';
 import {resolveGunfire} from './gunfire.js';
 export {rayHitPlayer} from './player-hit.js';
@@ -108,11 +109,12 @@ export function applyArmorDamage(rawDamage, player, { headshot=false, armorRatio
 
 export class GameRoom {
   constructor(code, { mode = 'defuse', bots = 6, botDifficulty = 'normal', visibility = 'public', password = '', winTarget = null, clock = () => Date.now(), rules = {}, traceBullet=defaultTraceBullet, privateMap=null, antiCheat=null } = {}) {
+    if (typeof mode !== 'string' || matchModes.modes[mode]?.runtime !== 'standard') throw Error('Unsupported standard mode');
     this.gridVision = rules.gridVision ?? (process.env.DUSTII_GRID_VISION === '1');
-    this.privateMap=privateMap; this.antiCheat=antiCheat; this.code = code; this.mode = mode==='deathmatch'?'deathmatch':'defuse'; this.desiredBots = botCount(bots);
+    this.privateMap=privateMap; this.antiCheat=antiCheat; this.code = code; this.mode = mode; this.desiredBots = botCount(bots);
     this.visibility = visibility;
     this.password = typeof password === 'string' ? password : '';
-    mode=this.mode;this.traceBullet=traceBullet;this.hostId=null;this.botDifficulty=normalizeBotDifficulty(botDifficulty);
+    this.traceBullet=traceBullet;this.hostId=null;this.botDifficulty=normalizeBotDifficulty(botDifficulty);
     this.clock = clock; this.rules = { ...RULES, ...rules }; this.players = new Map(); this.clients = new Map();
     this.botUtilityTimeline=new BotUtilityTimeline(clock);
     this.scores = { T: 0, CT: 0 }; this.events = []; this.eventCounter = 0; this.botCounter = 0; this.spawnCounter = { T: 0, CT: 0 };

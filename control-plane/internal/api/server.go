@@ -43,11 +43,11 @@ type ipBucket struct {
 }
 
 type ipRateLimiter struct {
-	mu           sync.Mutex
-	ratePerSec   float64
-	burst        float64
-	now          func() time.Time
-	buckets      map[string]*ipBucket
+	mu         sync.Mutex
+	ratePerSec float64
+	burst      float64
+	now        func() time.Time
+	buckets    map[string]*ipBucket
 }
 
 func newIPRateLimiter(perMin, burst int, now func() time.Time) *ipRateLimiter {
@@ -478,10 +478,35 @@ func (s *Server) handleGetRoom(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Only the tactical pool is served by these workers. Arena rooms go through the map gateway.
+func tacticalMode(mode string) bool {
+	return mode == "defuse" || mode == "deathmatch"
+}
+
+func tacticalMap(id string) bool {
+	return mapIDPattern.MatchString(id) && id != "de_pyramid" && id != "de_pvepyramid"
+}
+
+func quickJoinMode(w http.ResponseWriter, requested, preferredMap string) (string, bool) {
+	mode := strings.TrimSpace(requested)
+	if mode == "" {
+		mode = "any"
+	}
+	if mode != "any" && !tacticalMode(mode) {
+		writeError(w, http.StatusBadRequest, "UNSUPPORTED_MODE", "unsupported quick-join mode")
+		return "", false
+	}
+	if mapIDPattern.MatchString(preferredMap) && !tacticalMap(preferredMap) {
+		writeError(w, http.StatusBadRequest, "UNSUPPORTED_MAP", "map requires the arena gateway")
+		return "", false
+	}
+	return mode, true
+}
+
 func pickQuickJoinCandidate(rooms []store.RoomInfo, wantedMode, preferredMap string) *store.RoomInfo {
 	candidates := make([]store.RoomInfo, 0, len(rooms))
 	for _, rm := range rooms {
-		if rm.Joinable && rm.Humans < rm.Capacity {
+		if tacticalMode(rm.Mode) && tacticalMap(rm.MapID) && rm.Joinable && rm.Humans < rm.Capacity {
 			candidates = append(candidates, rm)
 		}
 	}
@@ -514,7 +539,7 @@ func pickQuickJoinCandidate(rooms []store.RoomInfo, wantedMode, preferredMap str
 
 func (s *Server) selectFallbackMapAndWorker(preferredMap string) (string, store.WorkerInfo, error) {
 	tried := make([]string, 0, 3)
-	if mapIDPattern.MatchString(preferredMap) {
+	if tacticalMap(preferredMap) {
 		tried = append(tried, preferredMap)
 	}
 	if preferredMap != "de_dust2" {
@@ -534,7 +559,7 @@ func (s *Server) selectFallbackMapAndWorker(preferredMap string) (string, store.
 			if m == "*" {
 				return "de_dust2", w, nil
 			}
-			if mapIDPattern.MatchString(m) {
+			if tacticalMap(m) {
 				if chosen, err := s.cfg.Store.SelectWorker(m); err == nil {
 					return m, chosen, nil
 				}
@@ -559,11 +584,11 @@ func isAllowedWinTarget(mode string, target int) bool {
 }
 
 func (s *Server) handleQuickJoinPreview(w http.ResponseWriter, r *http.Request) {
-	wantedMode := strings.TrimSpace(r.URL.Query().Get("mode"))
-	if wantedMode != "defuse" && wantedMode != "deathmatch" {
-		wantedMode = "any"
-	}
 	preferredMap := strings.TrimSpace(r.URL.Query().Get("preferredMap"))
+	wantedMode, ok := quickJoinMode(w, r.URL.Query().Get("mode"), preferredMap)
+	if !ok {
+		return
+	}
 	rooms := s.cfg.Store.ListPublicRooms("")
 	totalRooms, totalHumans, joinableRooms := summarizeRooms(rooms)
 	if candidate := pickQuickJoinCandidate(rooms, wantedMode, preferredMap); candidate != nil {
@@ -586,7 +611,7 @@ func (s *Server) handleQuickJoinPreview(w http.ResponseWriter, r *http.Request) 
 	fallbackMap := "de_dust2"
 	if m, _, err := s.selectFallbackMapAndWorker(preferredMap); err == nil {
 		fallbackMap = m
-	} else if mapIDPattern.MatchString(preferredMap) {
+	} else if tacticalMap(preferredMap) {
 		fallbackMap = preferredMap
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -619,18 +644,18 @@ func (s *Server) handleQuickJoin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	wantedMode := strings.TrimSpace(req.Mode)
-	if wantedMode != "defuse" && wantedMode != "deathmatch" {
-		wantedMode = "any"
-	}
 	preferredMap := strings.TrimSpace(req.PreferredMap)
+	wantedMode, ok := quickJoinMode(w, req.Mode, preferredMap)
+	if !ok {
+		return
+	}
 	playerName := sanitizePlayerName(req.PlayerName)
 	playerUID := sanitizePlayerUID(req.PlayerUID)
 
 	rooms := s.cfg.Store.ListPublicRooms("")
 	totalRooms, totalHumans, joinableRooms := summarizeRooms(rooms)
 	if candidate := pickQuickJoinCandidate(rooms, wantedMode, preferredMap); candidate != nil {
-		if room, worker, err := s.cfg.Store.GetRoomForJoin(candidate.Code); err == nil {
+		if room, worker, err := s.cfg.Store.GetRoomForJoin(candidate.Code); err == nil && room.Mode == candidate.Mode && room.MapID == candidate.MapID {
 			signed, claims, err := s.cfg.Signer.Sign(token.Claims{
 				RoomCode:   room.Code,
 				MapID:      room.MapID,
@@ -735,9 +760,17 @@ func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_MAP_ID", "mapId must match de_*")
 		return
 	}
-	mode := "defuse"
-	if req.Mode == "deathmatch" {
-		mode = "deathmatch"
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		mode = "defuse"
+	}
+	if !tacticalMode(mode) {
+		writeError(w, http.StatusBadRequest, "UNSUPPORTED_MODE", "unsupported room mode")
+		return
+	}
+	if !tacticalMap(req.MapID) {
+		writeError(w, http.StatusBadRequest, "UNSUPPORTED_MAP", "map requires the arena gateway")
+		return
 	}
 	if req.WinTarget != 0 && !isAllowedWinTarget(mode, req.WinTarget) {
 		writeError(w, http.StatusBadRequest, "INVALID_WIN_TARGET", "invalid winTarget for requested mode")
@@ -824,6 +857,10 @@ func (s *Server) handleJoinRoom(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeError(w, http.StatusConflict, "ROOM_UNAVAILABLE", "room is full, ended, or worker draining")
+		return
+	}
+	if !tacticalMode(room.Mode) || !tacticalMap(room.MapID) {
+		writeError(w, http.StatusConflict, "UNSUPPORTED_MODE", "room requires a different gateway")
 		return
 	}
 	signed, claims, err := s.cfg.Signer.Sign(token.Claims{

@@ -102,7 +102,10 @@ import {expandGlassState} from '../shared/private-map-breakables.js';
 import './ingame-mw.css';
 import {infectionPrimary, infectionRules, protocol as infectionProtocol, tickRate, snapshotTicks} from '../shared/infection.js';
 const privateMap=globalThis.__DUST2_PRIVATE_MAP__||null;
-const infection=privateMap?.mode==='infection';
+import { matchRuntime } from './match-runtime.js';
+const arenaMode = privateMap?.mode;
+const runtime = matchRuntime(arenaMode, privateMap?.mapId);
+const arena = runtime === 'arena';
 const TICKET_STORAGE_KEY='cs.join.ticket.v1';
 let pendingRoomPassword='';
 let selectedWinTarget=null;
@@ -125,7 +128,7 @@ function consumeJoinTicket(expectedMapId){
   }catch{return null;}
 }
 let stagedJoinTicket=consumeJoinTicket(privateMap?.mapId||'de_dust2');
-const matchSession=new MatchSession({mapId:privateMap?.mapId||'de_dust2',...(infection ? {
+const matchSession=new MatchSession({mapId:privateMap?.mapId||'de_dust2',...(arena ? {
   graceMs:infectionRules.grace*1000, delays:Array.from({length:10},(_,i)=>Math.min(1800,250*(i+1)))
 } : {})});
 let intentionalLeave=false;
@@ -182,12 +185,12 @@ let reducedBuffer = ancientOnMobile && lowMemoryMobile;
 let memoryGuardTimer = 0;
 let pageDisposed = false;
 let renderer;
-try{renderer=createMatchRenderer(canvas,!mobileDevice()&&(infection||(!startTexturedHigh&&privateMap?.flatOnly===true&&visualStyle!=='competitive')));}catch(e){$('menu-status').textContent='无法启动 3D：请启用浏览器硬件加速后重试。';throw e;}
-if(!infection){renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.03;renderer.info.autoReset=false;}
+try{renderer=createMatchRenderer(canvas,!mobileDevice()&&(arena||(!startTexturedHigh&&privateMap?.flatOnly===true&&visualStyle!=='competitive')));}catch(e){$('menu-status').textContent='无法启动 3D：请启用浏览器硬件加速后重试。';throw e;}
+if(!arena){renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=false;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.03;renderer.info.autoReset=false;}
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(cs2FovToVertical(CS2_BASE_FOV),innerWidth/innerHeight,infection ? .03 : .14,infection?180:320);camera.rotation.order='YXZ';
+const camera=new THREE.PerspectiveCamera(cs2FovToVertical(CS2_BASE_FOV),innerWidth/innerHeight,arena ? .03 : .14,arena?180:320);camera.rotation.order='YXZ';
 const gunScene=new THREE.Scene();
-const gunCamera=new THREE.PerspectiveCamera(infection?57:cs2FovToVertical(68),innerWidth/innerHeight,infection ? .01 : .025,infection?8:10);
+const gunCamera=new THREE.PerspectiveCamera(arena?57:cs2FovToVertical(68),innerWidth/innerHeight,arena ? .01 : .025,arena?8:10);
 gunCamera.rotation.order='YXZ';
 gunScene.add(gunCamera);
 const weaponLighting=createWeaponLighting(renderer,gunScene);
@@ -204,18 +207,18 @@ function renderMatch(showWeapon,observedActor){
     renderer.autoClear=true;
   }
 }
-const hud=new HUD({loadRadar:!infection});
-const remotePlayers=new RemotePlayers(infection?{tickRate,snapshotTicks}:undefined);
+const hud=new HUD({loadRadar:!arena});
+const remotePlayers=new RemotePlayers(arena?{tickRate,snapshotTicks}:undefined);
 const scopeOverlay=new ScopeOverlay($('scope'));
 const matchView=new MatchView();
 const shotPrediction=new ShotPrediction();
 const clientIntegrity=createClientIntegrity();
 const framePacer=new FramePacer();
 function useRtc(){return !isOfflineLocal&&new URLSearchParams(location.search).get('transport')==='udp'&&privateMap?.rtcEnabled!==false;}
-const requestedPrimary=infection && (new URLSearchParams(location.search).get('primary')||preferences.readJSON('duskrain.map-graphics.v1')?.primary);
+const requestedPrimary=arena && (new URLSearchParams(location.search).get('primary')||preferences.readJSON('duskrain.map-graphics.v1')?.primary);
 const infectionWeapon=infectionPrimary(requestedPrimary);
 const audio=new GameAudio({context:globalThis.__DUSTII_BOOT_AUDIO_CONTEXT__||null,
-  initialBanks:infection?[infectionWeapon,'deagle','knife','bodyHit','kill','headHit','heExplosion']:null});
+  initialBanks:arena?[infectionWeapon,'deagle','knife','bodyHit','kill','headHit','heExplosion']:null});
 delete globalThis.__DUSTII_BOOT_AUDIO_CONTEXT__;
 const matchAudio=new MatchAudio(audio);
 const toyIdentity = globalThis[Symbol.for('cs2.toyIdentity')] || new ToyIdentity();
@@ -258,7 +261,7 @@ let diagnosticStorage=null;try{diagnosticStorage=localStorage;}catch{}
 const diagnostics=new RuntimeDiagnostics(diagnosticStorage);
 if(document.wasDiscarded)diagnostics.event('browser-discard-restored');
 let contextLost=false;
-const match=infection?infectionMatch():standardMatch();
+const match = {standard: standardMatch, arena: arenaMatch}[runtime]();
 export const {joinDirectoryRoom,quickStartRoom,prepareHomeLoadout,startFromHome,unlockAudioFromHome,openHomePanel}=match;
 const recovery=document.createElement('div');recovery.id='graphics-recovery';recovery.className='overlay';recovery.hidden=true;recovery.innerHTML='<section class="pause-card"><div class="eyebrow">DUST II / GRAPHICS</div><h2>正在恢复游戏画面</h2><p>浏览器中断了 3D 渲染，正在等待显卡恢复。若长时间没有恢复，可重新载入；已缓存的资源会继续复用。</p><button class="primary-button" id="reload-graphics">重新载入游戏</button><button id="graphics-report">导出运行诊断</button></section>';document.body.append(recovery);
 $('reload-graphics').onclick=()=>location.reload();$('graphics-report').onclick=()=>diagnostics.download();
@@ -303,7 +306,7 @@ function recordPlayers(snap, room, connectionId, mode, force=false){
   lastRecentPlayersSyncAt=now;
   const nodeOrigin=cleanHttpOrigin(socket?.url||activeSocketURL||location.origin);
   recordRecentMatchPlayers({
-    players:mode==='infection'
+    players:arena
       ? snap.players.filter(p=>p.reportId).map(p=>({...p,id:p.reportId}))
       : snap.players,
     selfId:connectionId,
@@ -324,10 +327,10 @@ function setLoadStage(stage,label){
 }
 function roomSearch(mode){
   return new SameMapSearch({
-    map:{id:matchSession.mapId,...(infection?{modes:['infection']}:{})},
+    map:{id:matchSession.mapId,...(arena?{modes:[arenaMode]}:{})},
     mode:mode||'any',
     lookup:isPortalMatchRoute?undefined:null,
-    createOnMiss:!infection,
+    createOnMiss:!arena,
   });
 }
 function canAutoSwitchJoin(code=getRoomCode()){
@@ -358,7 +361,7 @@ async function findSameMapRoom(failedCode,reasonMessage=''){
   else q.searchParams.delete('room');
   if(target.nodeId)q.searchParams.set('node',target.nodeId);
   else q.searchParams.delete('node');
-  if(infection)q.searchParams.set('matchMode','infection');
+  if(arena)q.searchParams.set('matchMode',arenaMode);
   replaceRoomUrl(q);
   return rec;
 }
@@ -399,7 +402,7 @@ function recoverConnection(event,options){
   diagnostics.event('reconnecting',{attempt:retry.attempt,code:event.code});
 }
 
-function infectionMatch(){
+function arenaMatch(){
   let totalRounds=Number(new URLSearchParams(location.search).get('winTarget'));
   let round,entry,room,weapon=infectionWeapon,seat,watchdog,inputTimer,lastFrame;
   function disconnect(){
@@ -420,11 +423,11 @@ function infectionMatch(){
     entry=matchSession.begin();
     room=code;
     pendingRoomPassword=quickJoin?'':consumeStagedRoomPassword(privateMap.mapId,room,!!room);
-    if(quickJoin)autoSwitchSession=roomSearch('infection');
+    if(quickJoin)autoSwitchSession=roomSearch(arenaMode);
     try{
       const {createInfectionRound}=await import('./infection/round.js');
       if(entry.aborted)return;
-      round=createInfectionRound({world:scene,camera,gunScene,gunCamera,renderer,display:hud,remotePlayers,observation:matchView,
+      round=createInfectionRound({mode:arenaMode,world:scene,camera,gunScene,gunCamera,renderer,display:hud,remotePlayers,observation:matchView,
         prediction:shotPrediction,scope:scopeOverlay,audio,music:matchAudio,toyProgress,weapon,entry,snapshots,
         sendPacket:send,canSend:()=>socket?.readyState===1&&socket.bufferedAmount<=16384,
         onUntrusted:()=>clientIntegrity.noteUntrusted(),recordPlayers,roomCode:room,leaveMatch:()=>finish(true),failMatch:finish});
@@ -450,8 +453,8 @@ function infectionMatch(){
     const ws=socket=openTransport(activeSocketURL,activeWsFallbackUrls,!useRtc());
     lastFrame=performance.now();
     bindJoin(ws,entry,token=>{
-      send({...joinFields(round.touch,token),mode:'infection',version:infectionProtocol,
-        ...(!room&&isAllowedWinTarget('infection',totalRounds)?{winTarget:totalRounds}:{}),
+      send({...joinFields(round.touch,token),mode:arenaMode,version:infectionProtocol,
+        ...(!room&&isAllowedWinTarget(arenaMode,totalRounds)?{winTarget:totalRounds}:{}),
         room,existing:!!room,resumeToken:resume,resumeOnly:Boolean(seat&&matchSession.recovering),weapon,password:pendingRoomPassword});
     });
     receivePackets(ws,async msg=>{
@@ -472,8 +475,14 @@ function infectionMatch(){
         if(!confirmed){finish(true);location.replace(lobbyHref());return;}
         return connect();
       }
-      if(msg.type==='matchEnded'){finish(true);location.replace(lobbyHref());return;}
+      if(msg.type==='matchEnded'){
+        finish(true);
+        if(arenaMode==='pve')round.showResult(msg.wins);
+        else location.replace(lobbyHref());
+        return;
+      }
       if(msg.type==='welcome'){
+        if(msg.mode && msg.mode!==arenaMode)return round.stop('房间玩法不匹配，请返回大厅');
         const incompatible=compatibilityError(msg);
         if(incompatible)return round.stop(incompatible);
         room=msg.room;seat=msg.id;

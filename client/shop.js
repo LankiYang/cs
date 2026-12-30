@@ -7,6 +7,7 @@ import './equipment.css';
 import {skinPreviewURL} from './skin-preview.js';
 import {PurchaseQueue} from './purchase-queue.js';
 import {teamWeaponLoadout} from '../shared/weapon-loadout.js';
+import {matchModes} from '../shared/match-modes.js';
 import {infectionShopWeapons} from '../shared/infection.js';
 const categories=[['equipment','装备'],['pistols','手枪'],['mid','中级'],['rifles','步枪'],['grenades','投掷物']];
 const descriptions={armor:'防弹背心 · 身体防护',helmet:'背心与头盔 · 保护头部',defusekit:'拆弹缩短至 5 秒 · 走近拾取',hegrenade:'范围爆炸伤害',flashbang:'致盲视线内的玩家',smokegrenade:'遮挡视线 · 可熄灭火焰',molotov:'落地燃烧 · 匪方专用',incgrenade:'落地燃烧 · 警方专用',decoy:'模拟主武器枪声 · 误导敌人'};
@@ -21,7 +22,7 @@ export class WeaponShop {
   }
   highlight(){for(const column of this.container.querySelectorAll('[data-group]'))column.classList.toggle('active',column.dataset.group===this.category);}
   render(p){
-    this.team=p.team;this.container.dataset.team=p.team;const infection=this.mode==='infection';const equipped=infection?(p.shopWeapons||infectionShopWeapons(p.team)):teamWeaponLoadout(p.weaponLoadout,p.team);const choose=this.container.querySelector('#request-weapon');choose.replaceChildren();for(const id of [...equipped.pistols,...equipped.mid,...equipped.rifles]){const option=document.createElement('option');option.value=id;option.textContent=getWeapon(id).name;choose.append(option);}choose.value=p.team==='T'?'ak47':'m4a1';
+    this.team=p.team;this.container.dataset.team=p.team;const infection=matchModes.modes[this.mode]?.runtime==='arena';const equipped=infection?(p.shopWeapons||infectionShopWeapons(p.team)):teamWeaponLoadout(p.weaponLoadout,p.team);const choose=this.container.querySelector('#request-weapon');choose.replaceChildren();for(const id of [...equipped.pistols,...equipped.mid,...equipped.rifles]){const option=document.createElement('option');option.value=id;option.textContent=getWeapon(id).name;choose.append(option);}choose.value=p.team==='T'?'ak47':'m4a1';
     this.container.querySelector('#shop-team').textContent=p.team==='CT'?'CT / 防守方装备':'T / 进攻方装备';
     const groups=infection?{equipment:[],...equipped,grenades:[]}:{equipment:p.team==='CT'?['armor','helmet','defusekit']:['armor','helmet'],...equipped,grenades:teamUtilities(p.team)};
     this.container.querySelector('.equipment-columns').innerHTML=categories.map(([category,label],index)=>{const items=groups[category]||[];return `<section data-group="${category}"${items.length?'':' hidden'}><button class="equipment-heading" data-category="${category}"><kbd>${index+1}</kbd> ${label}</button>${items.map((id,i)=>{const w=EQUIPMENT[id]||getWeapon(id),skin=getSkin(p.skins?.[id]||STARTER_SKINS[id]);return `<button class="equipment-item${skin?' weapon-item':' gear-item'}" data-buy="${id}"><kbd>${i+1}</kbd><img loading="lazy" src="${skin?.preview?skinPreviewURL(skin):uiIconUrl(id)}" alt="${w.name}"><b>${w.name}</b><span>${descriptions[id]||`${skin?.name||w.skin}${skin?.condition==='Factory New'?' · 崭新出厂':''}`}</span><div class="equipment-price"><strong></strong><small></small></div></button>`;}).join('')}</section>`;}).join('');
@@ -33,7 +34,7 @@ export class WeaponShop {
   update(state){
     if(!state?.player)return;this.last=state;const {player:p,mode,round,time}=state;this.mode=mode;
     const skinKey=JSON.stringify([p.skins,p.weaponLoadout]);if(this.team!==p.team||this.skinKey!==skinKey){this.skinKey=skinKey;this.render(p);}
-    const free=mode==='deathmatch',infection=mode==='infection',remaining=Math.max(0,Math.ceil(((round?.buyEndsAt||0)-time)/1000));
+    const free=mode==='deathmatch',infection=matchModes.modes[mode]?.runtime==='arena',remaining=Math.max(0,Math.ceil(((round?.buyEndsAt||0)-time)/1000));
     this.container.querySelector('#shop-money').textContent=`$ ${p.money}`;
     this.container.querySelector('#shop-time').textContent=free?'死斗 · 免费补给':infection?`准备阶段 ${remaining}s`:`购买时间 ${remaining}s`;
     this.container.querySelector('#buy-note').textContent=p.buyReason||(free?'存活时可更换装备':infection?'准备阶段可购买和更换枪械 · 开战后不能出售':`人机计划：${p.botBuy||'等待整备'} · 下次战败基础收入 $${p.lossIncome||0}`);

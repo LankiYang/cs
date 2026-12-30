@@ -15,6 +15,7 @@ import { loadMap } from './maps.js';
 import { navigation } from './bots.js';
 import { resolveRoster } from '../infection-round.js';
 import { Room } from './rooms.js';
+import { arenaMode } from '../arena-modes.js';
 import { tickRate, snapshotTicks, protocol, infectionRoles, arsenals } from '../../shared/infection.js';
 import { infectionModelPath } from '../../shared/infection-models.js';
 import { registerRoleModels } from '../role-models.js';
@@ -48,6 +49,7 @@ export async function launch(options) {
 }
 async function createHost({
   port = 39731,
+  mode = 'infection',
   root = resolve(process.env.INFECTION_ROOT || resolve(base, 'resources/infection')),
   key = 'pyramid',
   maxRooms = 4,
@@ -55,6 +57,8 @@ async function createHost({
   roster = {},
   registry,
 } = {}) {
+  const rules = arenaMode(mode);
+  if (rules.mapKey && rules.mapKey !== key) throw Error('Unsupported arena map');
   resolveRoster(catalog, roster);
   const rooms = new Map(),
     files = new Map();
@@ -63,7 +67,7 @@ async function createHost({
     map = await loadMap(key, root, registry);
   } catch (err) {
     if (err.code !== 'ENOENT' || key !== 'pyramid') throw err;
-    if (process.env.DUSTII_PRIVATE_MAP_ID) throw err;
+    if (process.env.DUSTII_PRIVATE_MAP_ID || rules.mapKey) throw err;
     console.warn('金字塔资源缺失，使用训练仓');
     map = await loadMap('depot', root);
   }
@@ -80,6 +84,7 @@ async function createHost({
     files.set('/config', [
       'application/json',
       JSON.stringify({
+        mode,
         catalog,
         models,
         map: {
@@ -112,7 +117,7 @@ async function createHost({
         ]);
     }
   }
-  const mapId = map.key.startsWith('de_') ? map.key : 'de_' + map.key;
+  const mapId = process.env.DUSTII_PRIVATE_MAP_ID || (map.key.startsWith('de_') ? map.key : 'de_' + map.key);
   const { telemetry, antiCheat, hashIp, emitTelemetryEvent, syncBans, closeTelemetry } = workerTelemetry(mapId);
   const sendAsset = assetSender();
   const http = createServer(async (req, res) => {
@@ -278,7 +283,7 @@ async function createHost({
       try {
         const msg = JSON.parse(bytes.toString());
         if (!peer) {
-          if (msg?.type !== 'join' || msg.version !== protocol || msg.mode !== 'infection')
+          if (msg?.type !== 'join' || msg.version !== protocol || msg.mode !== mode)
             throw Error('无效模式或版本');
           const incompatible = compatibilityError(msg);
           if (incompatible) {
@@ -318,7 +323,7 @@ async function createHost({
           }
           if (!room) {
             if (rooms.size >= maxRooms) throw Error('服务器当前房间数量已达上限');
-            room = new Room(newRoomCode(rooms), { map, nav, catalog, roster, password, winTarget: join.winTarget, antiCheat, telemetry });
+            room = new Room(newRoomCode(rooms), { mode, map, nav, catalog, roster, password, winTarget: join.winTarget, antiCheat, telemetry });
           }
           const clientIpHash = gateway && /^[a-f0-9]{12}$/.test(request.headers['x-cs2-client-ip-hash'])
             ? request.headers['x-cs2-client-ip-hash'].slice(0, 16)
@@ -332,7 +337,7 @@ async function createHost({
           emitTelemetryEvent({
             t: Math.floor(Date.now() / 1000), k: 'enc', r: room.key, pid: peer.reportId,
             uid: peer.playerUid || 'anon', auth: verifiedUid ? 'toy_jwt' : 'none',
-            iph: clientIpHash, biph: banIpHash, nm: '#' + peer.id, m: mapId, md: 'infection',
+            iph: clientIpHash, biph: banIpHash, nm: '#' + peer.id, m: mapId, md: mode,
           });
           rooms.set(room.key, room);
           clearTimeout(timeout);
@@ -439,6 +444,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     port: Number(process.env.PORT ?? process.env.INFECTION_PORT ?? 39731),
     maxRooms: Number(process.env.DUST2_PRIVATE_MAX_ROOMS || 4),
     key: process.env.INFECTION_MAP || 'pyramid',
+    mode: process.env.ARENA_MODE || 'infection',
   });
   if (process.env.DUSTII_PRIVATE_MAP_ID)
     console.log(

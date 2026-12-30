@@ -16,23 +16,19 @@ const live = (a) => a.state.status === 'alive';
 const fixed = (n) => Math.round(n * 100) / 100;
 const clamp = (n, limit) => (Number.isFinite(n) ? Math.max(-limit, Math.min(limit, n)) : 0);
 
-export class InfectionMatch {
+export class ArenaMatch {
   constructor({
     map,
-    count = 16,
+    state,
     seed = 1,
     round = 1,
     catalog = infectionRoles,
-    roster = {},
     nav,
     weapon = 'ak47',
   }) {
-    const ids = Array.from({ length: count }, (_, i) => String(i + 1));
-    this.game = createInfectionRound({ ids, seed, round, catalog, roster, protection: 1.6 });
     this.map = map;
     this.catalog = catalog;
     this.nav = nav;
-    this.defenses = defenses(nav, seed);
     // Seed only the spread sampler. Bot choices and role selection keep their own streams.
     let spreadSeed = (seed ^ 0x531cb7a9) >>> 0;
     const random = () => (spreadSeed = (Math.imul(1664525, spreadSeed) + 1013904223) >>> 0) / 4294967296;
@@ -43,9 +39,9 @@ export class InfectionMatch {
     this.serial = 0;
     this.utility = infectionUtility(() => Math.round(tickTime(this.frames, tickRate)), this.signal);
     this.grenades = this.utility.simulation.projectiles;
-    this.links = [];
     this.drops = new Drops(rules.warmup, map.spawns, seed);
-    this.state = this.game.snapshot();
+    this.state = state;
+    const count = state.players.length;
     this.actors = new Map(
       this.state.players.map((state, i) => {
         const id = state.id;
@@ -95,21 +91,6 @@ export class InfectionMatch {
       lastInput: -1,
       lastSeq: -1,
     });
-  }
-  link(id, connected, weapon) {
-    const a = this.actors.get(id);
-    if (!a) return;
-    a.bot = false;
-    a.order = a.route = null;
-    a.input = {};
-    a.edges = {};
-    a.triggerWasDown = false;
-    a.lastSeq = -1;
-    if (connected && this.state.phase === 'warmup' && weapon && a.weapon !== weapon) {
-      a.weapon = weapon;
-      a.kit = loadout(weapon);
-    }
-    this.links.push({ round: this.round, id, type: connected ? 'reconnect' : 'disconnect' });
   }
   recordPoses() {
     const time = tickTime(this.frames, tickRate);
@@ -202,53 +183,13 @@ export class InfectionMatch {
     this.events.push({ seq: ++this.serial, kind, id, ...data });
     if (this.events.length > 128) this.events.shift();
   };
-  resolve(now, commands) {
-    const changes = this.game.step(now, commands);
-    if (!commands.length && now === this.state.time && !changes.length) return;
-    this.state = this.game.snapshot();
-    for (const state of this.state.players) {
-      const a = this.actors.get(state.id),
-        prior = a.state;
-      a.state = state;
-      if (prior.life !== state.life) {
-        this.reset(a);
-        if (prior.status === 'down') this.relocate(a);
-      }
-      if (!live(a)) {
-        a.pending = null;
-        a.picking = null;
-        a.input = {};
-      }
-    }
-    for (const e of changes) {
-      // Nearby defenders need a moment to react when a teammate turns.
-      // Keep movement and shield available. No delay on human inputs or later infections.
-      if (e.kind === 'origin') {
-        const origin = this.actors.get(e.id);
-        // Small squads have fewer guns to cover a teammate during the first split.
-        if (origin.bot) origin.ready = now + (this.actors.size <= 12 ? 1.6 : 1.1);
-      }
-      this.signal(e.kind, e.id, { by: e.by, damage: e.damage, head: e.head, weapon: e.weapon });
-      if (e.kind === 'hit') {
-        const victim = this.actors.get(e.id);
-        victim.lastCombat = now;
-        const hit = commands.find((c) => c.target === e.id && c.id === e.by && !c.applied);
-        if (hit) hit.applied = true;
-        if (hit?.impulse && live(victim))
-          push(victim, hit.from ?? this.actors.get(e.by).body, hit.impulse, hit.head, now);
-      }
-    }
-  }
   relocate(a) {
     const peers = [...this.actors.values()]
       .filter((q) => q !== a && live(q))
       .map((q) => ({ ...q.body, team: q.spec.team }));
     a.body = createPlayerState(spawnFor(this.map.spawns, peers, a.spec.team));
   }
-  step() {
-    if (this.state.phase === 'ended') return;
-    const now = ++this.frames * dt;
-    this.resolve(now, this.links.splice(0));
+  simulate(now) {
     const { phase } = this.state;
     if (phase === 'ended') return;
     const fighting = phase !== 'warmup';
@@ -269,7 +210,7 @@ export class InfectionMatch {
     const foes = (a) => alive.filter((t) => a.spec.team !== t.spec.team);
     for (const a of alive) {
       a.now = now;
-      if (a.bot) think(a, foes(a), this.nav, phase, this.drops.boxes);
+      if (a.bot) this.botInput(a, foes(a));
       else if (this.frames - a.lastInput > 12 || a.state.disconnectedAt !== null) a.input = {};
       if (!a.bot) {
         a.held = a.input;
@@ -394,5 +335,77 @@ export class InfectionMatch {
       move: packMovementState(a.body),
       speedScale: speedScale(a, this.state.time),
     };
+  }
+}
+
+export class InfectionMatch extends ArenaMatch {
+  constructor({ count = 16, seed = 1, round = 1, catalog = infectionRoles, roster = {}, ...options }) {
+    const ids = Array.from({ length: count }, (_, i) => String(i + 1));
+    const game = createInfectionRound({ ids, seed, round, catalog, roster, protection: 1.6 });
+    super({ ...options, seed, round, catalog, state: game.snapshot() });
+    this.game = game;
+    this.defenses = defenses(this.nav, seed);
+    this.links = [];
+  }
+  botInput(a, targets) {
+    think(a, targets, this.nav, this.state.phase, this.drops.boxes);
+  }
+  link(id, connected, weapon) {
+    const a = this.actors.get(id);
+    if (!a) return;
+    a.bot = false;
+    a.order = a.route = null;
+    a.input = {};
+    a.edges = {};
+    a.triggerWasDown = false;
+    a.lastSeq = -1;
+    if (connected && this.state.phase === 'warmup' && weapon && a.weapon !== weapon) {
+      a.weapon = weapon;
+      a.kit = loadout(weapon);
+    }
+    this.links.push({ round: this.round, id, type: connected ? 'reconnect' : 'disconnect' });
+  }
+  resolve(now, commands) {
+    const changes = this.game.step(now, commands);
+    if (!commands.length && now === this.state.time && !changes.length) return;
+    this.state = this.game.snapshot();
+    for (const state of this.state.players) {
+      const a = this.actors.get(state.id),
+        prior = a.state;
+      a.state = state;
+      if (prior.life !== state.life) {
+        this.reset(a);
+        if (prior.status === 'down') this.relocate(a);
+      }
+      if (!live(a)) {
+        a.pending = null;
+        a.picking = null;
+        a.input = {};
+      }
+    }
+    for (const e of changes) {
+      // Nearby defenders need a moment to react when a teammate turns.
+      // Keep movement and shield available. No delay on human inputs or later infections.
+      if (e.kind === 'origin') {
+        const origin = this.actors.get(e.id);
+        // Small squads have fewer guns to cover a teammate during the first split.
+        if (origin.bot) origin.ready = now + (this.actors.size <= 12 ? 1.6 : 1.1);
+      }
+      this.signal(e.kind, e.id, { by: e.by, damage: e.damage, head: e.head, weapon: e.weapon });
+      if (e.kind === 'hit') {
+        const victim = this.actors.get(e.id);
+        victim.lastCombat = now;
+        const hit = commands.find((c) => c.target === e.id && c.id === e.by && !c.applied);
+        if (hit) hit.applied = true;
+        if (hit?.impulse && live(victim))
+          push(victim, hit.from ?? this.actors.get(e.by).body, hit.impulse, hit.head, now);
+      }
+    }
+  }
+  step() {
+    if (this.state.phase === 'ended') return;
+    const now = ++this.frames * dt;
+    this.resolve(now, this.links.splice(0));
+    this.simulate(now);
   }
 }

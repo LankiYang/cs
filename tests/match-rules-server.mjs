@@ -139,12 +139,18 @@ test('real sockets enforce owner-only bot changes and drop message bounds',{time
   const owner=await peer({}),other=await peer({});t.after(()=>{owner.ws.terminate();other.ws.terminate();});
   assert.equal(owner.welcome.mode,'defuse');assert.equal(owner.welcome.hostId,owner.welcome.id);assert.equal(other.welcome.hostId,owner.welcome.id);
   other.send({type:'setBots',bots:9});assert.equal((await other.wait(m=>m.type==='error')).code,'BOTS_REJECTED');
-  owner.send({type:'setBots',bots:9});const ack=await owner.wait(m=>m.type==='botsUpdated');assert.equal(ack.bots,9);assert.equal(ack.botCount,8);
-  const room=app.rooms.get('RULEWIRE');assert.equal(room.players.size,10);owner.send({type:'setBots',bots:0});assert.equal((await owner.wait(m=>m.type==='error')).code,'BOTS_RATE');
+  // Send both frames together. Waiting for a round trip can outlast the rate limit.
+  owner.send({type:'setBots',bots:9});
+  owner.send({type:'setBots',bots:0});
+  const ack=await owner.wait(m=>m.type==='botsUpdated');assert.equal(ack.bots,9);assert.equal(ack.botCount,8);
+  const room=app.rooms.get('RULEWIRE');assert.equal(room.players.size,10);assert.equal((await owner.wait(m=>m.type==='error')).code,'BOTS_RATE');
   owner.ws.close();await once(owner.ws,'close');await delay(80);assert.equal(room.hostId,other.welcome.id);assert.equal(room.botCount,9);
   await delay(260);other.send({type:'setBots',bots:0});assert.equal((await other.wait(m=>m.type==='botsUpdated')).botCount,0);
   room.round.phase='live';const player=room.players.get(other.welcome.id);player.alive=true;room.giveWeapon(player,'awp');room.selectSlot(player,1);
-  other.send({type:'dropWeapon'});assert.equal((await other.wait(m=>m.type==='weaponDropped')).weaponId,'awp');other.send({type:'dropWeapon'});assert.equal((await other.wait(m=>m.type==='error')).code,'DROP_RATE');
+  other.send({type:'dropWeapon'});
+  other.send({type:'dropWeapon'});
+  assert.equal((await other.wait(m=>m.type==='weaponDropped')).weaponId,'awp');
+  assert.equal((await other.wait(m=>m.type==='error')).code,'DROP_RATE');
 });
 
 test('configurable defuse targets (5/10/16) swap at halfRounds, win at target, and enter MR3 overtime',()=>{

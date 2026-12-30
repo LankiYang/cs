@@ -1,4 +1,4 @@
-import { infectionMaps, matchModes } from '../shared/match-modes.js';
+import { arenaMaps, matchModes } from '../shared/match-modes.js';
 import {PERFORMANCE_MAPS} from '../shared/performance-map-pool.js';
 import {ToyIdentity} from '../scripts/maps/mode-ui/toy-identity.js';
 import {upgradeSelect} from './tactical-select.js';
@@ -17,18 +17,20 @@ export function mountPortalRoom(id, graphicsMode) {
   }
 
   // Set the first visible loading frame before importing the match and role assets.
-  if (Object.hasOwn(infectionMaps, id)) {
-    const arena = infectionMaps[id];
+  if (Object.hasOwn(arenaMaps, id)) {
+    const arena = arenaMaps[id];
+    const mode = matchModes.modes[arena.modes[0]];
+    const defense = mode.id === 'pve';
     const loading = document.getElementById('loading-screen');
     loading.querySelector('.wordmark').href = library;
     loading.querySelector('.loading-tactical img')?.remove();
     loading.querySelector('h1').textContent = arena.name.toUpperCase();
     loading.querySelector('.loading-location').textContent = arena.nameZh;
-    loading.querySelector('.loading-map-title p').textContent = '占领高台，守住通道。最后三名队员可变身守卫。';
-    loading.querySelector('#loading-mode').textContent = matchModes.labels.infection + ' · 16 人';
-    loading.querySelector('#loading-team').textContent = '随机感染';
+    loading.querySelector('.loading-map-title p').textContent = defense ? '守住据点，击退三波来袭的怪物。' : '占领高台，守住通道。最后三名队员可变身守卫。';
+    loading.querySelector('#loading-mode').textContent = mode.label + ' · ' + (defense ? '1–' : '') + mode.capacity + ' 人';
+    loading.querySelector('#loading-team').textContent = defense ? '防守小队' : '随机感染';
     loading.querySelector('#loading-weapon').textContent = '准备装备';
-    loading.querySelector('#loading-tip').textContent = '枪击可以暂时击倒感染者，近战可永久淘汰。';
+    loading.querySelector('#loading-tip').textContent = defense ? '跟随菱形标记找到据点。每波开战前可更换武器。' : '枪击可以暂时击倒感染者，近战可永久淘汰。';
     const cover = staticBase('mode-previews/' + (arena.cover || arena.preview));
     loading.style.setProperty('--loading-map-cover', 'url("' + cover + '")');
     return;

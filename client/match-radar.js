@@ -84,6 +84,14 @@ export function renderMatchRadar({canvas,ctx,map,image,snapshot,viewer,focus,tim
     ctx.fillStyle='#ffc75e';ctx.fillRect(x-5,y-5,10,10);
     ctx.strokeStyle='#4b3716';ctx.strokeRect(x-5,y-5,10,10);
   }
+  if(snapshot.objective){
+    const {x,y}=view.edge(snapshot.objective,10);
+    ctx.save();
+    ctx.translate(x,y);ctx.rotate(Math.PI/4);
+    ctx.fillStyle='#081e22';ctx.fillRect(-6,-6,12,12);
+    ctx.strokeStyle='#74ffdb';ctx.lineWidth=2;ctx.strokeRect(-6,-6,12,12);
+    ctx.restore();
+  }
   const seen=new Set();
   for(const contact of snapshot.radarContacts||[]){
     const age=snapshot.time-contact.at+Math.max(0,time-receivedAt);

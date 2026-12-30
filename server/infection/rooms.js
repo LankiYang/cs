@@ -1,4 +1,4 @@
-import { normalizeWinTarget } from '../../shared/match-rules.js';
+import { arenaMode } from '../arena-modes.js';
 import { say } from '../team-social.js';
 import { infectionRadio } from '../../shared/infection.js';
 import { afkLimits, initAfkState, resetAfkState, isActiveInputMessage, advanceAfk } from '../afk.js';
@@ -8,7 +8,6 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { encodeDeltaSnapshot } from '../../shared/snapshot-delta.js';
 import { sentViewTime, tickTime } from '../../shared/snapshot-view.js';
 import { tickRate, snapshotTicks, protocol, infectionPrimary, infectionRules } from '../../shared/infection.js';
-import { InfectionMatch } from './match.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION } from '../../shared/online-build.js';
 
 // The transport authenticates a seat with a random resume key. The game never receives a client-selected ID.
@@ -16,6 +15,7 @@ export class Room {
   constructor(
     key,
     {
+      mode = 'infection',
       winTarget,
       password = '',
       antiCheat = null,
@@ -26,7 +26,9 @@ export class Room {
     }
   ) {
     this.key = key;
-    this.totalRounds = normalizeWinTarget('infection', winTarget);
+    this.mode = mode;
+    this.rules = arenaMode(mode);
+    this.totalRounds = this.rules.rounds(winTarget);
     this.password = password;
     this.antiCheat = antiCheat;
     this.telemetry = telemetry;
@@ -103,7 +105,7 @@ export class Room {
       banIpHash: context.banIpHash || '',
       name: '#' + peer.id,
       room: this.key,
-      mode: 'infection',
+      mode: this.mode,
       transport: context.transport === 'udp' ? 'udp' : 'ws',
       touchMode: peer.touchMode,
     };
@@ -134,10 +136,6 @@ export class Room {
         socket.send(JSON.stringify({ type: 'error', code, message })));
       if (!kicked) continue;
       this.disconnect(peer, socket, true);
-      if (this.match.state.phase !== 'warmup') {
-        this.match.link(peer.id, true);
-        actor.bot = true;
-      }
       setTimeout(() => socket.close(1000, 'AFK'), 40).unref?.();
     }
   }
@@ -228,27 +226,27 @@ export class Room {
     return this.round >= this.totalRounds && Boolean(this.match.state.winner);
   }
   get joinable() {
-    const finalRoundLive = this.round >= this.totalRounds && this.match.state.phase !== 'warmup';
-    return !this.complete && !finalRoundLive && this.peers.size < this.match.actors.size;
+    return !this.complete && this.peers.size < this.seatIds.length &&
+      this.rules.canJoin(this.match, this.round >= this.totalRounds);
   }
   directoryEntry() {
-    const capacity = this.match.actors.size;
+    const capacity = this.seatIds.length;
     const humans = [...this.peers.values()].filter((p) => p.socket).length;
     return {
       code: this.key,
-      mode: 'infection',
+      mode: this.mode,
       humans,
       capacity,
-      bots: capacity - humans,
+      ...this.rules.directory(this.match, humans, this.totalRounds),
       locked: Boolean(this.password),
       joinable: this.joinable,
-      winTarget: this.totalRounds,
       phase: this.complete ? 'matchEnded' : this.match.state.phase,
       round: this.round,
     };
   }
   start() {
-    this.match = new InfectionMatch({ ...this.options, seed: randomInt(0x100000000), round: ++this.round });
+    this.match = new this.rules.Match({ ...this.options, seed: randomInt(0x100000000), round: ++this.round });
+    this.seatIds = this.rules.seats(this.match);
     this.restart = null;
     this.baseline = null;
     this.published = 0;
@@ -264,6 +262,7 @@ export class Room {
     }
   }
   connect(socket, join, context = {}) {
+    if (join.mode !== undefined && join.mode !== this.mode) throw Error('房间玩法不匹配');
     if (join.version !== protocol) throw Error('客户端版本不匹配');
     const weapon = infectionPrimary(join.weapon);
     this.lifetime.prune();
@@ -274,8 +273,9 @@ export class Room {
     if (!resumed && join.resumeOnly === true) throw Error('席位已释放，请重新加入房间。');
     if (peer?.socket) throw Error('该席位仍在线');
     if (!peer) {
+      if (!this.joinable) throw Error('房间已满或当前阶段不能加入');
       const occupied = new Set([...this.peers.values()].map((p) => p.id));
-      const id = [...this.match.actors.keys()].find((k) => !occupied.has(k));
+      const id = this.seatIds.find((k) => !occupied.has(k));
       if (!id) throw Error('房间人数已满，请换房');
       const playerUid = typeof join.playerUid === 'string' && /^[A-Za-z0-9._:@-]{1,128}$/.test(join.playerUid.trim())
         ? join.playerUid.trim()
@@ -288,7 +288,7 @@ export class Room {
         playerUid,
         touchMode: join.touchMode === 1,
         buyAt: -Infinity,
-        waiting: this.match.state.phase !== 'warmup',
+        waiting: this.rules.waitsForRound(this.match),
       };
       this.peers.set(peer.secret, peer);
     }
@@ -311,7 +311,7 @@ export class Room {
       JSON.stringify({
         type: 'welcome',
         radio: true,
-        mode: 'infection',
+        mode: this.mode,
         clientBuild: CLIENT_BUILD,
         rulesVersion: RULES_VERSION,
         assetVersion: ASSET_VERSION,
@@ -322,7 +322,7 @@ export class Room {
         resumed,
         room: this.key,
         locked: Boolean(this.password),
-        capacity: this.match.actors.size,
+        capacity: this.seatIds.length,
         tickRate,
         snapshotRate: tickRate / snapshotTicks,
         movementProtocol: 1,
@@ -335,10 +335,7 @@ export class Room {
   release(peer) {
     if (peer.socket || this.peers.get(peer.secret) !== peer) return;
     this.peers.delete(peer.secret);
-    if (!peer.waiting && this.match.state.phase === 'warmup') {
-      this.match.link(peer.id, true);
-      this.match.actors.get(peer.id).bot = true;
-    }
+    if (!peer.waiting) this.rules.release(this.match, peer.id, peer.afkKicked);
   }
   disconnect(peer, socket, left = false) {
     if (peer.socket !== socket || this.peers.get(peer.secret) !== peer) return;

@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {WebSocketServer, WebSocket} from 'ws';
 import {createRtcGateway} from './rtc-gateway.js';
 import {createTelemetryStore, percentiles} from './telemetry-store.js';
-import {matchModes} from '../shared/match-modes.js';
+import {arenaMaps, matchModes} from '../shared/match-modes.js';
 import {localModeMaps} from './local-mode-maps.js';
 import {PERFORMANCE_MAPS, isPerformanceMap} from '../shared/performance-map-pool.js';
 import {findQualityPacks} from './performance-quality.js';
@@ -940,6 +940,32 @@ async function selectWorkerForNewRoom(mapId) {
 const mapInfoById = new Map(poolMaps.map(m => [m.id, m]));
 const quickMaps = poolMaps.filter(map => maps.has(map.id));
 
+// Control-plane workers currently serve the standard runtime only. Dedicated
+// arenas use their own workers and must never receive a tactical fallback.
+function checkTacticalRequest(body, quick, res) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    json(res,400,{ok:false,code:'INVALID_REQUEST'});
+    return false;
+  }
+  const id = body.mode;
+  if (id !== undefined && id !== '' && !(quick && id === 'any') &&
+      (typeof id !== 'string' || matchModes.modes[id]?.runtime !== 'standard')) {
+    json(res,400,{ok:false,code:'UNSUPPORTED_MODE'});
+    return false;
+  }
+  const mapId = quick ? body?.preferredMap : body?.mapId;
+  if (typeof mapId === 'string' && Object.hasOwn(arenaMaps,mapId.trim())) {
+    json(res,400,{ok:false,code:'UNSUPPORTED_MAP'});
+    return false;
+  }
+  return true;
+}
+
+function standardRoom(row) {
+  return typeof row?.mode === 'string' && matchModes.modes[row.mode]?.runtime === 'standard' &&
+    maps.has(row.mapId) && matchModes.supports(mapInfoById.get(row.mapId), row.mode);
+}
+
 function decorateClusterRoom(row) {
   const info = mapInfoById.get(row.mapId);
   const humans = Number(row.humans) || 0;
@@ -951,7 +977,7 @@ function decorateClusterRoom(row) {
     mapId: row.mapId,
     mapName: info?.name || row.mapId,
     mapNameZh: info?.nameZh || row.mapId,
-    mode: matchModes.modes[row.mode]?.id ?? 'defuse',
+    mode: row.mode,
     botDifficulty: row.botDifficulty || 'normal',
     humans,
     bots: Number(row.bots) || 0,
@@ -989,19 +1015,37 @@ async function fetchControlPlane(apiPath, options = {}) {
   return { status: response.status, ok: response.ok, data };
 }
 
-async function performanceRooms({localOnly=false}={}){
-  if (controlPlaneUrl) {
-    const { ok, data } = await fetchControlPlane('/api/v1/rooms');
-    if (!ok || !Array.isArray(data.rooms)) throw Error('控制面房间目录暂时不可用');
-    const rooms = data.rooms.filter(r => maps.has(r.mapId) && r.phase !== 'matchEnded').map(decorateClusterRoom);
-    rooms.sort((a,b) => Number(b.joinable)-Number(a.joinable) || b.humans-a.humans || a.id.localeCompare(b.id));
-    const totalHumans = rooms.reduce((sum, r) => sum + r.humans, 0);
-    const joinableRooms = rooms.filter(r => r.joinable && r.humans < r.capacity).length;
-    return {rooms, totalRooms: rooms.length, totalHumans, joinableRooms, controlPlane: true};
-  }
+async function tacticalRooms() {
+  const {ok,data} = await fetchControlPlane('/api/v1/rooms');
+  if (!ok || !Array.isArray(data.rooms)) throw Error('控制面房间目录暂时不可用');
+  return {rooms:data.rooms.filter(r => standardRoom(r) && r.phase !== 'matchEnded').map(decorateClusterRoom)};
+}
+
+async function performanceRooms({localOnly=false}={}) {
+  if (!controlPlaneUrl) return workerRooms({localOnly});
+  // A control-plane outage must not hide independent local arenas (and vice versa).
+  const sources = [tacticalRooms()];
+  if (modeMaps.size) sources.push(workerRooms({localOnly,arenasOnly:true}));
+  const results = await Promise.allSettled(sources);
+  const available = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+  if (!available.length) throw results[0].reason;
+  const rooms = available.flatMap(result => result.rooms);
+  const partial = available.length !== sources.length || available.some(result => result.partial);
+  return summarizeRooms(rooms, {controlPlane:true, ...(partial ? {partial:true} : {})});
+}
+
+function summarizeRooms(rooms, extra) {
+  rooms.sort((a,b) => Number(b.joinable)-Number(a.joinable) || b.humans-a.humans || a.id.localeCompare(b.id));
+  const totalHumans = rooms.reduce((sum, r) => sum + r.humans, 0);
+  const joinableRooms = rooms.filter(r => r.joinable && r.humans < r.capacity).length;
+  return {rooms, totalRooms: rooms.length, totalHumans, joinableRooms, ...extra};
+}
+
+async function workerRooms({localOnly=false,arenasOnly=false}={}) {
   const active = worker => isReadyWorker(worker) && worker.connections > 0;
   const occupied = [];
   for (const map of poolMaps) {
+    if (arenasOnly && !modeMaps.has(map.id)) continue;
     for (const worker of mapWorkers(map.id)) {
       if (active(worker)) occupied.push({map, worker});
     }
@@ -1040,7 +1084,7 @@ async function performanceRooms({localOnly=false}={}){
       if (!pSnap.healthy) continue;
       const peerBlocked = pSnap.draining || pSnap.hardFull;
       for (const row of peer.rooms) {
-        if (!row || !maps.has(row.mapId) || row.phase === 'matchEnded') continue;
+        if (!row || !maps.has(row.mapId) || (arenasOnly && !modeMaps.has(row.mapId)) || row.phase === 'matchEnded') continue;
         const rid = row.mapId + ':' + row.code;
         if (seenIds.has(rid)) continue;
         seenIds.add(rid);
@@ -1058,11 +1102,8 @@ async function performanceRooms({localOnly=false}={}){
     }
   }
   if (unavailable && !responding && !rooms.length) throw Error('地图房间目录暂时不可用');
-  rooms.sort((a,b) => Number(b.joinable)-Number(a.joinable) || b.humans-a.humans || a.id.localeCompare(b.id));
-  const totalHumans = rooms.reduce((sum, r) => sum + r.humans, 0);
-  const joinableRooms = rooms.filter(r => r.joinable && r.humans < r.capacity).length;
   const cluster = !localOnly && (clusterPeers.length > 0 || runtimeLocal.maxHumans > 0 || clusterConfigPath) ? buildClusterSummary() : undefined;
-  return {rooms, totalRooms: rooms.length, totalHumans, joinableRooms, ...(cluster ? {cluster} : {}), ...(unavailable ? {partial:true} : {})};
+  return summarizeRooms(rooms, {...(cluster ? {cluster} : {}), ...(unavailable ? {partial:true} : {})});
 }
 
 function quickCreateResponse(selection, directory, nodeId) {
@@ -1081,7 +1122,9 @@ function quickCreateResponse(selection, directory, nodeId) {
 }
 
 async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
-  const wantedMode = matchModes.modes[modeParam] ? modeParam : 'any';
+  const wantedMode = modeParam ?? 'any';
+  if (wantedMode !== 'any' && !matchModes.modes[wantedMode])
+    return {action:'full',unavailable:true,code:'UNSUPPORTED_MODE',message:'不支持该玩法'};
   const sameMap = options?.sameMap === true;
   const fallback = matchModes.quickCreate(quickMaps,{mode:wantedMode,preferredMap,sameMap});
   if (!fallback) return { action:'full', unavailable:true, message:sameMap?'当前地图不支持所选模式，请返回大厅重新选择':'该模式暂未开放' };
@@ -1089,7 +1132,8 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
   const criteria = {mode:wantedMode, preferredMap, sameMap, exclude:excludeSet};
   const canHost = room => maps.has(room?.mapId) && /^[A-Z0-9]{4,12}$/.test(room.code || '') &&
     matchModes.supports(mapInfoById.get(room.mapId),room.mode);
-  if (controlPlaneUrl) {
+  const localArena = modeMaps.has(fallback.mapId);
+  if (controlPlaneUrl && !localArena) {
     const q = new URLSearchParams({
       mode: wantedMode,
       ...(preferredMap ? { preferredMap } : {}),
@@ -1101,7 +1145,7 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
       if (data.action === 'full' || data.clusterFull) {
         return { action:'full', clusterFull:true, message:data.message || '当前服务器人数已满，请稍后重试。' };
       }
-      if (data.action === 'join' && canHost(data.room)) {
+      if (data.action === 'join' && standardRoom(data.room) && canHost(data.room)) {
         const room = decorateClusterRoom(data.room);
         if (room.joinable && canJoinQuickRoom(room,criteria)) {
           const params = new URLSearchParams({ room: room.code, join: '1', matchMode: room.mode, quickJoin: '1' });
@@ -1121,7 +1165,9 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
       return {...quickCreateResponse(proposal || fallback,data), controlPlane:true};
     }
   }
-  const directory = await getCachedPerformanceRooms().then(r => r.data).catch(() => ({ rooms: [], totalRooms: 0, totalHumans: 0, joinableRooms: 0 }));
+  const directory = await (controlPlaneUrl && localArena
+    ? workerRooms({arenasOnly:true})
+    : getCachedPerformanceRooms().then(r => r.data)).catch(() => ({ rooms: [], totalRooms: 0, totalHumans: 0, joinableRooms: 0 }));
   const candidates = rankQuickJoinCandidates(directory.rooms.filter(canHost),criteria);
   if (candidates.length) {
     const room = candidates[0];
@@ -1186,8 +1232,15 @@ async function findRoomByCode(rawCode) {
   const code = String(rawCode || '').trim().toUpperCase();
   if (!/^[A-Z0-9]{4,12}$/.test(code)) return { found: false, error: '房间码应为 4–12 位字母或数字。' };
   if (controlPlaneUrl) {
-    const { ok, data } = await fetchControlPlane('/api/v1/rooms/' + encodeURIComponent(code));
-    if (!ok || !data.found || !data.room) {
+    const {ok,data} = await fetchControlPlane('/api/v1/rooms/' + encodeURIComponent(code)).catch(error => {
+      if (!modeMaps.size) throw error;
+      return {ok:false,data:{}};
+    });
+    if (!ok || !data.found || !standardRoom(data.room)) {
+      if (modeMaps.size) {
+        const local = (await workerRooms({arenasOnly:true})).rooms.find(r => r.code === code);
+        if (local) return roomLink(local);
+      }
       return { found: false, error: data.error || '未找到该房间码对应的活跃公开房间。' };
     }
     const room = decorateClusterRoom(data.room);
@@ -1203,6 +1256,10 @@ async function findRoomByCode(rawCode) {
   const directory = await performanceRooms();
   const room = directory.rooms.find(r => r.code === code);
   if (!room) return { found: false, error: '未找到该房间码对应的活跃公开房间。' };
+  return roomLink(room);
+}
+
+function roomLink(room) {
   const params = new URLSearchParams({ room: room.code, join: '1', matchMode: room.mode, ...(room.nodeId ? { node: room.nodeId } : {}) });
   return {
     found: true,
@@ -1348,6 +1405,7 @@ const server=http.createServer(async(req,res)=>{
   }
   const routeMode=modeRoute && matchModes.modes[url.searchParams.get('matchMode')];
   if(modeRoute && !modeRoute[2]){
+    if(url.searchParams.has('matchMode') && !routeMode){json(res,400,{code:'UNSUPPORTED_MODE'});return;}
     const modeMap=modeMaps.get(modeRoute[1]);
     if(modeMap && (!modeMap.modes.includes(routeMode?.id) || url.searchParams.has('offline'))){
       res.writeHead(302,{Location:'/perf/?mode='+modeMap.modes[0]}).end();return;
@@ -1546,9 +1604,12 @@ const server=http.createServer(async(req,res)=>{
     const clientForwardHeaders={...(req.headers['x-forwarded-for']?{'X-Forwarded-For':req.headers['x-forwarded-for']}:{'X-Forwarded-For':req.socket?.remoteAddress||''})};
     if(p==='/perf/api/quick-join'){
       const body=await readJsonBody(req);
+      if(!checkTacticalRequest(body,true,res))return;
       const {status,ok,data}=await fetchControlPlane('/api/v1/quick-join',{method:'POST',headers:clientForwardHeaders,body:JSON.stringify(body)});
       if(!ok){json(res,status,data);return;}
-      const mode=matchModes.modes[data.mode]?.id ?? 'defuse';
+      if(!standardRoom(data) || (body.mode && body.mode!=='any' &&
+        (data.action==='join' ? !matchModes.compatible(body.mode,data.mode) : data.mode!==body.mode))){json(res,502,{ok:false,code:'INVALID_ROOM_MODE'});return;}
+      const mode=data.mode;
       const createTarget=QUICK_JOIN_WIN_TARGETS[mode];
       const params=data.action==='join'
         ? new URLSearchParams({room:data.roomCode,join:'1',matchMode:mode,quickJoin:'1'})
@@ -1561,9 +1622,13 @@ const server=http.createServer(async(req,res)=>{
     }
     if(p==='/perf/api/rooms'){
       const body=await readJsonBody(req);
+      if(!checkTacticalRequest(body,false,res))return;
       const {status,ok,data}=await fetchControlPlane('/api/v1/rooms',{method:'POST',headers:clientForwardHeaders,body:JSON.stringify(body)});
       if(!ok){json(res,status,data);return;}
-      const mode=matchModes.modes[data.mode]?.id ?? 'defuse';
+      if(!standardRoom(data) || data.mode!==(body.mode||'defuse') || data.mapId!==body.mapId){
+        json(res,502,{ok:false,code:'INVALID_ROOM_MODE'});return;
+      }
+      const mode=data.mode;
       const params=new URLSearchParams({autostart:'1',matchMode:mode,room:data.roomCode});
       const reqTarget=data.winTarget??body?.winTarget;
       if(reqTarget!==undefined&&reqTarget!==null&&isAllowedWinTarget(mode,reqTarget)){
@@ -1577,7 +1642,8 @@ const server=http.createServer(async(req,res)=>{
       const code=joinMatch[1].toUpperCase();
       const {status,ok,data}=await fetchControlPlane('/api/v1/rooms/'+code+'/join',{method:'POST',headers:clientForwardHeaders,body:JSON.stringify(body)});
       if(!ok){json(res,status,data);return;}
-      const params=new URLSearchParams({room:data.roomCode,join:'1',matchMode:matchModes.modes[data.mode]?.id ?? 'defuse'});
+      if(!standardRoom(data)){json(res,502,{ok:false,code:'INVALID_ROOM_MODE'});return;}
+      const params=new URLSearchParams({room:data.roomCode,join:'1',matchMode:data.mode});
       json(res,status,{...data,joinUrl:'/perf/play/'+data.mapId+'/?'+params});return;
     }
     res.writeHead(404).end();return;

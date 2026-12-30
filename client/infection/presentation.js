@@ -2,7 +2,7 @@ import { getWeapon } from '../../shared/weapons.js';
 
 // Convert one server update to the common HUD, observer and radar shapes.
 // Only the local player gets private kit information.
-export function infectionFrame({ state, me, kit, waiting, room, teamOf }) {
+export function infectionFrame({ mode = 'infection', state, me, kit, waiting, room, teamOf }) {
   const slot = kit?.slots[kit.slot],
     now = state.time;
   const viewer = {
@@ -49,11 +49,12 @@ export function infectionFrame({ state, me, kit, waiting, room, teamOf }) {
         vy,
         vz,
       })),
-      mode: 'infection',
+      mode,
+      ...(mode === 'pve' ? { objective: state.pve.objective } : {}),
       tick: state.tick,
       time: now * 1000,
       round: { phase: state.phase, number: state.round },
-      scores,
+      scores: mode === 'pve' ? { CT: scores.CT, T: state.pve.remaining } : scores,
     },
   };
 }

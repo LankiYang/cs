@@ -1,24 +1,25 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { matchModes, infectionMaps } from '../shared/match-modes.js';
+import { matchModes, arenaMaps } from '../shared/match-modes.js';
 import { infectionPrimaries } from '../shared/infection.js';
 
 // Only trusted server code can register a process. Never serialize paths or worker env to the lobby.
-export const pyramidMap = {
-  ...infectionMaps.de_pyramid,
-  primaryWeapons: infectionPrimaries,
+export const pyramidMap = { ...arenaMaps.de_pyramid, primaryWeapons: infectionPrimaries };
+const pyramidAssets = {
+  entry: 'server/infection/host.js',
+  root: env => env.INFECTION_ROOT || 'resources/infection',
+  assets: ['LostCities/Pyramid2/preview/Pyramid.glb', 'LostCities/Pyramid2/preview/points.json'],
 };
 const bindings = [
-  {
-    mode: 'infection',
-    flag: 'PERF_INFECTION',
-    entry: 'server/infection/host.js',
-    env: { INFECTION_MAP: 'pyramid' },
-    root: (env) => env.INFECTION_ROOT || 'resources/infection',
-    assets: ['LostCities/Pyramid2/preview/Pyramid.glb', 'LostCities/Pyramid2/preview/points.json'],
-    map: pyramidMap,
-  },
-];
+  { flag: 'PERF_INFECTION', map: pyramidMap },
+  { flag: 'PERF_PVE', map: { ...arenaMaps.de_pvepyramid, primaryWeapons: infectionPrimaries } },
+].map(({ flag, map }) => ({
+  ...pyramidAssets,
+  flag,
+  map,
+  mode: map.modes[0],
+  env: { INFECTION_MAP: 'pyramid', ARENA_MODE: map.modes[0] },
+}));
 
 export function localModeMaps({
   enabled,

@@ -438,6 +438,8 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
     projection = new T.Matrix4(),
     bounds = new T.Sphere(new T.Vector3(), 1.65);
   const bursts = [];
+  const roster = new Set();
+  let rosterChanged = false;
   const remoteById = new Map(),
     effects = new Map(),
     attack = new Map();
@@ -503,7 +505,12 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
     viewScene.add(hand);
   }
   return {
-    sync: (snapshot) => flight.sync(snapshot),
+    sync(snapshot) {
+      flight.sync(snapshot);
+      roster.clear();
+      for (const p of snapshot.players) roster.add(p.id);
+      rosterChanged = true;
+    },
     utilityEvent: (event) => flight.event(event),
     preload: (id) => guns.preload(id),
     prewarm() {
@@ -526,6 +533,8 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
     reset() {
       for (const r of remoteById.values()) r.dispose();
       remoteById.clear();
+      roster.clear();
+      rosterChanged = false;
       attack.clear();
       for (const obj of effects.values()) obj.removeFromParent();
       effects.clear();
@@ -569,6 +578,17 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       }
     },
     update(state, me, dt, t, aim, reload, empty = false) {
+      // A wave can remove an actor outright. Keep its last pose through
+      // event handling so the impact burst can copy it, then retire it.
+      if (rosterChanged) {
+        rosterChanged = false;
+        for (const [id, actor] of remoteById) {
+          if (roster.has(id)) continue;
+          actor.dispose();
+          remoteById.delete(id);
+        }
+        for (const id of attack.keys()) if (!roster.has(id)) attack.delete(id);
+      }
       traces.update(dt);
       flight.update(dt);
       viewerId = me.id;

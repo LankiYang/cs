@@ -46,6 +46,8 @@ export function feedback(primary, audio, music) {
       audio.switchWeapon(next);
       current = next;
     }
+    for (const id of steps.keys())
+      if (!state.players.some(p => p.id === id)) steps.delete(id);
     for (const p of state.players) {
       if (p.status !== 'alive') {
         steps.delete(p.id);

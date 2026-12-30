@@ -1,4 +1,4 @@
-import { infectionMaps } from '../shared/match-modes.js';
+import { matchRuntime } from './match-runtime.js';
 import '../shared/compat-polyfill.js';
 import {replaceRoomUrl} from './room-history.js';
 import './style.css';
@@ -57,9 +57,10 @@ async function configureMatch(){
   if(hintNode&&/^[a-zA-Z0-9_-]{1,32}$/.test(hintNode))configQuery.set('node',hintNode);
   if(hintRoom&&/^[A-Za-z0-9]{4,12}$/.test(hintRoom))configQuery.set('room',hintRoom.toUpperCase());
   const configSuffix=configQuery.toString()?('?'+configQuery.toString()):'';
- if(Object.hasOwn(infectionMaps,parsedMatchRoute?.mapId)){
-  if(isOfflineMode || initialParams.get('matchMode')!=='infection')throw Error('该地图仅支持生化联机');
+ const mode=initialParams.get('matchMode')||'defuse';
+ if(matchRuntime(mode,parsedMatchRoute?.mapId,isOfflineMode)==='arena'){
   document.body.classList.add('infection','portal-room');
+  if(mode==='pve')document.body.classList.add('pve');
   document.getElementById('menu').hidden=true;
   const pulse=document.createElement('div');
   pulse.id='pulse';
@@ -86,7 +87,7 @@ async function configureMatch(){
   const preferred=routeSockets(origins,endpoint,base,true);
   const candidates=preferred.length ? preferred :
     [endpoint.href,...routeSockets(getGameServerOrigins(),endpoint,base)];
-  globalThis.__DUST2_PRIVATE_MAP__={mapId,id:mapId,mode:'infection',socketURL:endpoint.href,wsFallbackUrls:candidates};
+  globalThis.__DUST2_PRIVATE_MAP__={mapId,id:mapId,mode,socketURL:endpoint.href,wsFallbackUrls:candidates};
   return;
  }
  const request=async url=>{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('私有地图配置暂不可用 ('+r.status+')');return r.json();};
@@ -183,8 +184,9 @@ export const ready=bootstrap().then(async module=>{
  if(!module)return null;
  for(const button of document.querySelectorAll('[data-enable-after-map]'))button.disabled=false;
  if(directoryRoute){
-  const isInfection=globalThis.__DUST2_PRIVATE_MAP__?.mode==='infection';
-  const target=consumeDirectoryJoin(new URL(location.href),isInfection?()=>{}:replaceRoomUrl);
+  const activeMap=globalThis.__DUST2_PRIVATE_MAP__;
+  const isArena=matchRuntime(activeMap?.mode,activeMap?.mapId)==='arena';
+  const target=consumeDirectoryJoin(new URL(location.href),isArena?()=>{}:replaceRoomUrl);
   if(target){
    await module.joinDirectoryRoom({...target,autoSwitch:true},true);
   }else{
@@ -200,7 +202,7 @@ export const ready=bootstrap().then(async module=>{
     const requestedTeam=currentUrl.searchParams.get('team')||'auto';
     const requestedDifficulty=currentUrl.searchParams.get('difficulty')||null;
     const requestedWinTarget=currentUrl.searchParams.get('winTarget');
-    if(globalThis.__DUST2_PRIVATE_MAP__?.mode!=='infection'){
+    if(!isArena){
      currentUrl.searchParams.delete('autostart');
      currentUrl.searchParams.delete('matchMode');
      currentUrl.searchParams.delete('bots');

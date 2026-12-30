@@ -241,3 +241,66 @@ func TestQuickJoinAndRateLimitAndPlayerUID(t *testing.T) {
 		t.Fatalf("expected 429 RATE_LIMITED, got %d %s", limited.Code, limited.Body.String())
 	}
 }
+
+func TestTacticalPoolRejectsUnsupportedModesAndArenaMaps(t *testing.T) {
+	clock := time.Unix(1700000000, 0)
+	srv, _ := newTestServer(t, &clock)
+	for _, tc := range []struct{ mode, mapID, code string }{
+		{"pve", "de_pvepyramid", "UNSUPPORTED_MODE"},
+		{"infection", "de_pyramid", "UNSUPPORTED_MODE"},
+		{"unknown", "de_dust2", "UNSUPPORTED_MODE"},
+		{"defuse", "de_pvepyramid", "UNSUPPORTED_MAP"},
+		{"deathmatch", "de_pyramid", "UNSUPPORTED_MAP"},
+	} {
+		for _, req := range []struct {
+			method, path string
+			body         any
+		}{
+			{"GET", "/api/v1/quick-join?mode=" + tc.mode + "&preferredMap=" + tc.mapID, nil},
+			{"POST", "/api/v1/quick-join", map[string]string{"mode": tc.mode, "preferredMap": tc.mapID}},
+			{"POST", "/api/v1/rooms", map[string]string{"mode": tc.mode, "mapId": tc.mapID}},
+		} {
+			rr := doJSON(t, srv, req.method, req.path, "", "", req.body)
+			var reply struct{ Code, JoinToken string }
+			if err := json.Unmarshal(rr.Body.Bytes(), &reply); err != nil || rr.Code != http.StatusBadRequest || reply.Code != tc.code || reply.JoinToken != "" {
+				t.Fatalf("%s %s %+v: %d %s", req.method, req.path, tc, rr.Code, rr.Body.String())
+			}
+		}
+	}
+}
+
+func TestQuickJoinSkipsArenaHeartbeatsAndKeepsTacticalFallback(t *testing.T) {
+	clock := time.Unix(1700000000, 0)
+	srv, _ := newTestServer(t, &clock)
+	if rr := doJSON(t, srv, "POST", "/api/v1/workers/register", "worker-secret-token", "", map[string]any{
+		"workerId": "w-mixed", "wsUrl": "wss://mixed.example.com/ws", "maps": []string{"*"}, "maxRooms": 8,
+	}); rr.Code != http.StatusOK {
+		t.Fatal(rr.Body.String())
+	}
+	rooms := []store.RoomInfo{
+		{Code: "ARENA1", MapID: "de_pvepyramid", Mode: "pve", Visibility: "public", Humans: 3, Capacity: 4, Joinable: true},
+		{Code: "ARENA2", MapID: "de_pyramid", Mode: "defuse", Visibility: "public", Humans: 3, Capacity: 4, Joinable: true},
+		{Code: "ARENA3", MapID: "de_dust2", Mode: "infection", Visibility: "public", Humans: 3, Capacity: 4, Joinable: true},
+		{Code: "VALID1", MapID: "de_mirage", Mode: "deathmatch", Visibility: "public", Humans: 1, Capacity: 10, Joinable: true},
+	}
+	if rr := doJSON(t, srv, "POST", "/api/v1/workers/heartbeat", "worker-secret-token", "", map[string]any{
+		"workerId": "w-mixed", "rooms": rooms,
+	}); rr.Code != http.StatusOK {
+		t.Fatal(rr.Body.String())
+	}
+	for _, mode := range []string{"", "any", "defuse", "deathmatch"} {
+		rr := doJSON(t, srv, "GET", "/api/v1/quick-join?mode="+mode, "", "", nil)
+		var reply struct{ RoomCode string }
+		if err := json.Unmarshal(rr.Body.Bytes(), &reply); err != nil || rr.Code != http.StatusOK || reply.RoomCode != "VALID1" {
+			t.Fatalf("mode=%q %d %s", mode, rr.Code, rr.Body.String())
+		}
+	}
+	if rr := doJSON(t, srv, "POST", "/api/v1/rooms/ARENA1/join", "", "", nil); rr.Code != http.StatusConflict {
+		t.Fatalf("unexpected arena join: %d %s", rr.Code, rr.Body.String())
+	}
+	rr := doJSON(t, srv, "POST", "/api/v1/rooms", "", "", map[string]string{"mapId": "de_mirage"})
+	var reply struct{ Mode string }
+	if err := json.Unmarshal(rr.Body.Bytes(), &reply); err != nil || reply.Mode != "defuse" {
+		t.Fatalf("legacy default: %d %s", rr.Code, rr.Body.String())
+	}
+}

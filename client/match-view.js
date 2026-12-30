@@ -74,7 +74,7 @@ export class MatchView {
       // A late joiner has no team until the next round. Eliminated players watch allies only.
       return snapshot.players.filter(p => p.alive && (player.waiting || (p.id !== player.id && p.team === player.team)));
     }
-    if (snapshot?.mode !== 'defuse') return [];
+    if (snapshot?.mode !== 'defuse' && snapshot?.mode !== 'pve') return [];
     return snapshot.players.filter(p => p.id !== player.id && p.team === player.team && p.alive);
   }
   spectating(player, snapshot, now) {

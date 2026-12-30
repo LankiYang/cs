@@ -99,10 +99,18 @@ test('directory follows real map workers and shared graphics rooms', {skip:!inst
   assert.equal(rejected.reply.code,'ROOM_UNAVAILABLE');
   await leave(rejected.socket);
   await Promise.all([guest.socket,...seats].map(leave));
-  const reopened = (await waitRooms(rows => rows.some(row => row.id === shared.id && row.humans === 1))).find(row => row.id === shared.id);
+  // OPEN sockets disappear from the roster before the server's close callbacks
+  // release seats. Wait for the worker to refill bots before checking admission.
+  const reopened = (await waitRooms(rows => rows.some(row =>
+    row.id === shared.id && row.humans === 1 && row.bots === 2
+  ))).find(row => row.id === shared.id);
   assert.deepEqual(reopened.players,['FPS']);
+  assert.equal(reopened.full,false);
   assert.equal(reopened.joinable,true);
   assert.equal(reopened.bots,2);
+  const returning = await join(mirage.performanceURL, {name:'Returning',existing:true});
+  assert.equal(returning.reply.room, host.reply.room);
+  await leave(returning.socket);
   await leave(other.socket);
   await waitRooms(rows => rows.length === 1 && rows[0].id === shared.id);
   const hidden = await join(dust.performanceURL, {name:'Invite only',room:'SECRET',visibility:'private'});
