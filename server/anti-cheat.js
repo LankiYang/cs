@@ -82,9 +82,12 @@ export function createAntiCheat({
   banDurationMs = Math.max(60000, Number(process.env.PERF_AC_BAN_MS) || DEFAULT_BAN_MS),
   banStore: externalBanStore = null,
   onBanIssued = null,
+  onObservation = null,
 } = {}) {
   const sessions = new Map(); // playerId -> state
-  const banStore = externalBanStore || createBanStore({
+  // A parallel evaluator never shares the serving process's ban state.
+  const observing = typeof onObservation === 'function';
+  const banStore = observing ? createBanStore({ filePath: '', persist: false }) : externalBanStore || createBanStore({
     filePath: banFile,
     persist: persistBans,
     nodeId,
@@ -129,7 +132,7 @@ export function createAntiCheat({
   }
 
   function kickBannedSessions(now = Date.now()) {
-    if (enforceMode === 'off' || enforceMode === 'shadow') return 0;
+    if (observing || enforceMode === 'off' || enforceMode === 'shadow') return 0;
     let kickedCount = 0;
     for (const s of sessions.values()) {
       if (s.kicked) continue;
@@ -172,6 +175,7 @@ export function createAntiCheat({
   }
 
   function mergeBans(snapshot, now = Date.now()) {
+    if (observing) return false;
     const changed = banStore.mergeSnapshot(snapshot, now);
     if (changed) kickBannedSessions(now);
     return changed;
@@ -247,6 +251,13 @@ export function createAntiCheat({
       && (movement || (enforceMode === 'strict' && latest.start - e.at >= SEPARATE_INCIDENT_MS)));
     if (!repeat && !independent) return;
 
+    if (observing) {
+      if (!s.observedDecision) {
+        s.observedDecision = true;
+        onObservation({ playerId: s.playerId, scope: independent && s.verified ? 'account' : 'session' });
+      }
+      return;
+    }
     s.kicked = true;
     counters.kicks++;
     // Only the gateway's verified subject may receive a persistent sanction.
@@ -299,7 +310,7 @@ export function createAntiCheat({
       room: String(room || ''),
       mode: String(mode || 'defuse'),
       touchMode: Boolean(touchMode),
-      onKick,
+      onKick: observing ? null : onKick,
       kicked: false,
       risk: 0,
       riskUpdatedAt: now,
