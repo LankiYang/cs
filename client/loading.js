@@ -1,5 +1,6 @@
 import {createTimedSignal} from './timed-signal.js';
 import {getCacheStorage} from './cache-storage.js';
+import {mapBackupStats,clearMapBackup} from './map-backup.js';
 import {bundled,bundledEntry,bundledManifest,remoteAsset} from './bundled-assets.js';
 import {cutoutImagePaths,flatMatchManifest} from './flat-map-materials.js';
 import {assetManifestName} from './device-profile.js';
@@ -128,7 +129,7 @@ async function enforceCacheBudget(protectKeys,signal){
     }catch{}
     if(signal.aborted)return;
     const active=cacheNames();
-    let totalBytes=0;
+    let totalBytes=(await mapBackupStats()).bytes;
     for(const name of [active.assets,MAPS_CACHE_NAME]){
       if(signal.aborted)return;
       try{
@@ -614,9 +615,18 @@ export async function getAssetCacheStats(){
     }
     stats.complete=stats.totalCount>0&&stats.baseCount===stats.totalCount;}
   const privateName=privateMapCacheName();stats.privateMapBytes=0;
+  const backup=await mapBackupStats();
+  stats.privateMapBytes+=backup.bytes;stats.bytes+=backup.bytes;stats.count+=backup.count;
   for(const mapStore of [privateName,MAPS_CACHE_NAME].filter(Boolean)){
     if(caches){try{const maps=await caches.open(mapStore);for(const key of await maps.keys()){const response=await maps.match(key),bytes=Number(response?.headers.get('x-dust2-bytes')||response?.headers.get('Content-Length'))||0;stats.privateMapBytes+=bytes;stats.bytes+=bytes;stats.count++;}}catch{}}
   }
   try{stats.persisted=await navigator.storage?.persisted?.()||false;const e=await navigator.storage?.estimate?.();stats.usage=e?.usage??null;stats.quota=e?.quota??null;}catch{}return stats;
 }
-export async function clearAssetCache(){const n=cacheNames(),privateName=privateMapCacheName();if(caches)await Promise.all([caches.delete(n.assets),caches.delete(n.meta),caches.delete(MAPS_CACHE_NAME),...(privateName?[caches.delete(privateName)]:[])]);manifestMemory=null;manifestChecked=false;rawManifestIndex.clear();recentAccess.clear();changed();return getAssetCacheStats();}
+export async function clearAssetCache(){
+  const n=cacheNames(),privateName=privateMapCacheName();
+  const deletes=caches?[caches.delete(n.assets),caches.delete(n.meta),caches.delete(MAPS_CACHE_NAME),
+    ...(privateName?[caches.delete(privateName)]:[])]:[];
+  await Promise.all([clearMapBackup(),...deletes]);
+  manifestMemory=null;manifestChecked=false;rawManifestIndex.clear();recentAccess.clear();changed();
+  return getAssetCacheStats();
+}

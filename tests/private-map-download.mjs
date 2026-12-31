@@ -6,6 +6,35 @@ import {createServer} from 'node:http';
 import {privateMapDownloads,privateMapDownloadURL,privateMapFetcher} from '../client/private-map-download.js';
 import {PrivateMapTransport} from '../client/private-map-transport.js';
 
+test('bundled Toy map reads a prior cache hit but never duplicates the unwrapped map on a miss', async t=>{
+ const prior = ['location','document','__CS2_STATIC_RUNTIME__'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]);
+ t.after(()=>{for(const [k,d] of prior)if(d)Object.defineProperty(globalThis,k,d);else delete globalThis[k];});
+ globalThis.location = new URL('https://toy.test/game/play.html');
+ globalThis.document = {baseURI:location.href};
+ globalThis.__CS2_STATIC_RUNTIME__ = {gameServerOrigin:'https://game.test:8443',mapBaseURL:delivery.mapBaseURL,
+   bundledMaps:[base.id],bundledMapsGz:true};
+ const payload='compact map'.repeat(10);
+ const url=new URL('map.mgp?v='+sha(payload),base.renderUrl);
+ let hits=0,loads=0,writes=0;
+ const read=privateMapFetcher(privateMapDownloads({...base,flatOnly:true},delivery),{
+  cachesApi:{open:async()=>({
+   match:async()=>++hits===1?new Response(payload):null,
+   put:async()=>{writes++;},
+  })},
+  fetcher:async target=>{
+   loads++;
+   assert.equal(target.href,'https://toy.test/game/maps/de_inferno/render/map.mgp.gz');
+   return new Response(gzipSync(payload));
+  },
+ });
+ assert.equal(await (await read(url)).text(),payload);
+ assert.equal(loads,0);
+ assert.equal(await (await read(url)).text(),payload);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(loads,1);
+ assert.equal(writes,0);
+});
+
 const base={id:'de_inferno',renderUrl:'https://game.test:8443/review/maps/de_inferno/render/map.gltf',
  socketURL:'wss://game.test:8443/review/play/de_inferno/ws'};
 const delivery={mapBaseURL:'https://downloads.test/release/maps/',fallbackToGameServer:false};

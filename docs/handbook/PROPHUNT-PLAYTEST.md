@@ -84,6 +84,8 @@ node scripts/qa-prophunt.mjs
 node scripts/qa-prophunt.mjs --webkit --portrait
 node scripts/qa-prophunt.mjs --compact
 node scripts/qa-fps-teardown.mjs --prophunt
+node scripts/qa-map-backup.mjs
+node scripts/qa-map-backup.mjs --webkit
 node scripts/infection-load.mjs --prophunt
 npm run test:engine
 npm run test:maps

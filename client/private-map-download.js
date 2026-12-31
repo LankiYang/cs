@@ -1,5 +1,6 @@
 import {waitForDownload} from './download-queue.js';
 import {getCacheStorage} from './cache-storage.js';
+import {mapBackupFor,mapBackupGeneration} from './map-backup.js';
 import {getStaticRuntime,resolveStaticMapFile,maybeGunzipResponse} from '../shared/static-runtime.js';
 import {sha256Hex} from '../shared/sha256.js';
 
@@ -116,6 +117,11 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
     options={...options,cache:'default'};
   }
   const cacheable=Boolean(config.flatOnly && versionSha);
+  const externalToy=rt&&!rt.bundledMapSet.has(config.id);
+  const packageFile=rt?.bundledMapSet.has(config.id)&&remote.origin===globalThis.location?.origin&&
+    (remote.pathname.endsWith('.zst.glb')||remote.pathname.endsWith('.gz'));
+  const epoch=mapBackupGeneration();
+  let backup;
   const cache=cacheable?await waitForDownload(openMapCache(cachesApi),signal):null;
   const cacheKey=cache?mapCacheKey(versionSha,globalThis.location?.href||original.origin):null;
   if(cache&&cacheKey){
@@ -125,10 +131,21 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
     const hit=await waitForDownload(cache.match(cacheKey),signal);
     signal?.throwIfAborted();
     if(hit){recentMapAccess.set(cacheKey,Date.now());return hit;}
+    if(externalToy){
+     backup=await waitForDownload(mapBackupFor(cachesApi,cache,cacheKey),signal);
+     if(backup){
+      const saved=await waitForDownload(backup.read(versionSha),signal);
+      signal?.throwIfAborted();
+      if(saved)return saved;
+     }
+    }
    }catch{signal?.throwIfAborted();}
   }
-  const saveToCache=(response)=>{
+  const saveToCache=(response,local=false)=>{
    signal?.throwIfAborted();
+   // Locally wrapped maps are already delivered in the Toy. Keep existing
+   // cache hits but never clone another full decoded map on a local miss.
+   if(local&&packageFile)return response;
    if(!cache||cache.writable===false||!cacheKey||!(response instanceof Response)||!response.ok||response.type==='opaque')return response;
    const ctype=(response.headers.get('content-type')||'').toLowerCase();
    if(ctype.includes('text/html')&&!original.pathname.endsWith('.html'))return response;
@@ -142,6 +159,7 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
        const actualSha=await sha256Hex(buf);
        if(signal?.aborted||actualSha!==versionSha)return;
       }
+      if(backup){await backup.write(versionSha,buf,signal,epoch);return;}
       const nowTs=Date.now();
       const headers=new Headers(response.headers);
       headers.delete('content-encoding');
@@ -204,7 +222,7 @@ export function privateMapFetcher(config,{fetcher=fetch,cachesApi=getCacheStorag
    const isWrapped=(remote.pathname.endsWith('.gz')&&!original.pathname.endsWith('.gz'))||(remote.pathname.endsWith('.zst.glb')&&!original.pathname.endsWith('.zst.glb'));
    try{
     const out=isWrapped?await waitForDownload(maybeGunzipResponse(response),signal):response;
-    return saveToCache(out);
+    return saveToCache(out,true);
    }catch(err){
     options.signal?.throwIfAborted();
     const fb=await tryCdnFallback();
