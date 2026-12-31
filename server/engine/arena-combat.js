@@ -106,6 +106,9 @@ function fireGun(a, targets, gun, signal, queue, history, sceneProps, factions) 
   if (propDamage) for (const [item, damage] of propDamage) sceneProps.damage(item.id, shotDamage(damage));
   for (const [target, { damage, head }] of results)
     queue(a, target, 'shot', {
+      // A press and a later aim sample can arrive in one tick. Do not
+      // attribute the resolved shot to the earlier aim in that case.
+      confirmGunHit: a.input.shotId === a.input.seq ? a.input.confirmGunHit : undefined,
       weapon: gun.id,
       head,
       damage: shotDamage(damage),

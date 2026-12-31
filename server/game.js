@@ -894,8 +894,9 @@ export class GameRoom {
     // A loaded shell can be fired to interrupt a shell-by-shell reload.
     if(p.reloadEndsAt){if(w.reloadStyle==='shell'&&ammo.ammo>0)p.reloadEndsAt=0;else return;}
     if(now<(ammo.reloadReadyAt||0)||w.magazine&&ammo.ammo<=0)return;
+    let acShot;
     if(!burstIndex&&this.antiCheat&&!p.bot){
-      const acShot=this.antiCheat.evaluateShot(p,input,command,now);
+      acShot=this.antiCheat.evaluateShot(p,input,command,now);
       if(acShot&&!acShot.allow){this.rejectShot(p,input,acShot.reason||'ac_rejected');return;}
     }
     if(w.magazine){ammo.ammo--;if(p.purchases)delete p.purchases[w.id];}
@@ -935,8 +936,10 @@ export class GameRoom {
       recordDamage(this,hit.victim,p,hit.damage);
       hit.victim.health=Math.max(0,hit.victim.health-hit.damage);if(hit.victim.bot)hit.victim.botAI.hurtAt=now;
       this.emit('hit',{shooterId:p.id,targetId:hit.victim.id,damage:hit.damage,headshot:hit.headshot,armor:hit.armor,weapon:w.id,wallbang:hit.wallbang,penetrations:hit.penetrations});
+      if(acShot?.shot&&hit.damage>0)this.antiCheat.confirmShotHit(acShot.shot,p,hit.victim,{weapon:w.id,headshot:hit.headshot,killed:hit.victim.health===0},now);
       if(hit.victim.health===0)this.kill(hit.victim,p,w.id,hit.headshot,{wallbang:hit.wallbang,penetrated:hit.wallbang,penetrations:hit.penetrations,attackerBlind:now<(p.flashBlindUntil||0),attackerInAir:!p.grounded,noScope:w.zoomStyle==='scope'&&!scoped,throughSmoke:this.grenades.blocksSight(origin,eye(hit.victim))});
     }
+    acShot?.afterFire?.();
     if(w.unzoomsAfterShot)p.zoomLevel=0;
   }
 

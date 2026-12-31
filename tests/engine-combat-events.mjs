@@ -69,7 +69,7 @@ test('Infection keeps its sparse claw events and rejects the pre-transform strik
   assert.equal(game.snapshot().players.find(p => p.id === alpha.id).score, 14);
 });
 
-test('only the accepted hit supplies knockback when a stale attack precedes it', async () => {
+test('only the accepted hit supplies shot confirmation and knockback when a stale attack precedes it', async () => {
   const facts = [];
   const m = new InfectionMatch({ map: await loadMap('depot'), count: 4, onCombat: event => facts.push(event) });
   m.resolve(15, []);
@@ -78,10 +78,14 @@ test('only the accepted hit supplies knockback when a stale attack precedes it',
   const target = actors.find(a => a.spec.claw);
   const { x, z } = target.body;
   const shot = { ...command('shot', shooter.state, target.state), damage: 20, weapon: 'ak47', impulse: 1 };
+  const confirmations = [];
   m.resolve(16, [
-    { ...shot, targetLife: target.state.life - 1, from: { x: x + 1, z } },
-    { ...shot, from: { x: x - 1, z } },
+    { ...shot, targetLife: target.state.life - 1, from: { x: x + 1, z },
+      confirmGunHit: () => assert.fail('stale life confirmed') },
+    { ...shot, from: { x: x - 1, z },
+      confirmGunHit: (victim, event, killed) => confirmations.push([victim.id, event.damage, killed]) },
   ]);
+  assert.deepEqual(confirmations, [[target.id, 20, false]]);
   assert.ok(target.body.vx > 0);
   assert.deepEqual(facts.map(e => [e.kind, e.life, e.damage]), [['hit', target.state.life, 20]]);
   assert.ok(!Object.hasOwn(m.events.at(-1), 'byLife'));

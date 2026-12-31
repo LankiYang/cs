@@ -79,6 +79,8 @@ export class Room {
     const kit = actor?.kit;
     return {
       id: this.securityId(peer),
+      lifeId: this.round + ':' + actor?.state?.life,
+      team: actor?.spec?.team,
       bot: Boolean(actor?.bot),
       alive: actor?.state?.status === 'alive',
       weapon: kit?.slots?.[kit.slot]?.id || (actor?.spec?.gun ? actor.weapon : 'knife'),
@@ -113,6 +115,7 @@ export class Room {
     const socket = peer.socket;
     this.antiCheat?.startSession({
       ...common,
+      verifiedUid: context.verifiedUid,
       ipHash: context.ipHash || '',
       onKick: ({ message }) => {
         if (peer.socket !== socket) return;
@@ -408,6 +411,14 @@ export class Room {
       if (check && !check.allow) {
         input.fire = false;
         this.telemetry?.recordShotRejected(peer.securityId, check.reason, receivedAt);
+      } else if (check?.shot && actor.edges.shotId == null) {
+        // A press is not a discharge. This edge is consumed on the next tick,
+        // never replicated, and never inherited by held fire or a later life.
+        actor.edges.confirmGunHit = (victim, event, killed) => {
+          this.antiCheat.confirmShotHit(check.shot, this.securityPlayer(peer), {
+            ...victim.body, id: victim.id, bot: victim.bot, team: victim.spec.team,
+          }, { weapon: event.weapon, headshot: event.head, killed });
+        };
       }
     }
     const accepted = this.match.applyInput(actor, input);

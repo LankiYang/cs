@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import http from 'node:http';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -41,7 +41,7 @@ test('moderation uses the loopback gateway and records evidence, responsibility 
     { id: 'RPT-EEEEFFFF', uid: unrelated, name: '其他问题', reasons: ['griefing'] },
   ];
   const events = [
-    { t: tEvent, k: 'ac', uid: autoTarget, nm: '自动检测对象', iph: 'private-ip-field', rule: 'KD_HS_EXTREME', sev: 3, val: { hk: 30, hhs: 28, ip: 'private-value', det: 2, rules: ['KD_HS_EXTREME', 'private-value'], ipBanned: false, banDays: 7 } },
+    { t: tEvent, k: 'ac', uid: autoTarget, nm: '自动检测对象', iph: 'private-ip-field', rule: 'KD_HS_EXTREME', sev: 3, val: { hk: 30, hhs: 28, ip: 'private-value', det: 2, rules: ['KD_HS_EXTREME', 'private-value'], ipBanned: false, banDays: 7, policy: 'demo', verified: true, reviewOnly: false, scope: 'account' } },
     { t: tEvent, k: 'ac', uid: autoTarget, nm: '自动检测对象', rule: 'HS_OUTLIER', sev: 2, val: { hsPct: 95 } },
     { t: tEvent, k: 'sess', uid: autoTarget, nm: '自动检测对象', net: { p50: 42 }, cmb: { k: 30, hs: 28, d: 1 } },
     { t: tEvent, k: 'sess', uid: firstMatchingPlayer, nm: 'Same-Name' },
@@ -136,11 +136,15 @@ test('moderation uses the loopback gateway and records evidence, responsibility 
   assert.deepEqual(evidence.item.events[0].metrics.rules, ['KD_HS_EXTREME']);
   assert.equal(evidence.item.events[0].metrics.ipBanned, false);
   assert.equal(evidence.item.events[0].metrics.banDays, 7);
+  assert.equal(evidence.item.events[0].metrics.policy, 'demo');
+  assert.equal(evidence.item.events[0].metrics.verified, true);
+  assert.equal(evidence.item.events[0].metrics.reviewOnly, false);
+  assert.equal(evidence.item.events[0].metrics.scope, 'account');
   assert.doesNotMatch(JSON.stringify(evidence), /private-value|private-ip-field|abcd1234/);
   const reported = await getCase(id);
   assert.doesNotMatch(JSON.stringify(reported), /REDACTED_REPORTER|abcd1234/);
   assert.deepEqual(reported.sanction, { action: 'ban', available: true });
-  assert.deepEqual(evidence.sanction, { action: 'unban', available: true });
+  assert.deepEqual(evidence.sanction, { action: 'unban', available: true, supportsCorrection: true });
   assert.equal((await getCase(unknown)).sanction.available, false);
   assert.equal((await action(unknown, admin, 'claim')).status, 200);
   assert.equal((await action(unknown, admin, 'ban', '待核对身份', 7)).status, 409);
@@ -154,11 +158,24 @@ test('moderation uses the loopback gateway and records evidence, responsibility 
   assert.equal(dismissed.archivedEvidence.reports[0].id, 'RPT-AAAABBBB');
 
   assert.equal((await action(autoId, admin, 'claim')).status, 200);
-  assert.equal((await action(autoId, admin, 'unban', '复核后解除封禁')).status, 200);
+  const correct = (fields = {}, cookie = admin) => post('/api/cases/' + autoId + '/action', {
+    action: 'unban', note: '复核后确认误封', correction: true, expectedBanAt: startedAt, ...fields,
+  }, cookie);
+  assert.equal((await correct({}, reviewer)).status, 403);
+  assert.equal((await correct({ note: '' })).status, 400);
+  assert.equal((await correct({ correction: 'true' })).status, 400);
+  assert.equal((await correct({ action: 'ban' })).status, 400);
+  assert.equal((await correct({ expectedBanAt: undefined })).status, 409);
+  assert.equal((await correct({ expectedBanAt: startedAt - 1 })).status, 409);
+  assert.equal((await correct()).status, 200);
+  assert.equal((await correct()).status, 409);
   let bans = await (await fetch(internal + 'bans')).json();
   assert.equal(bans.uids[autoTarget], undefined);
   assert.equal(bans.ips[ipHash], undefined);
   assert.equal(bans.revocations['uid:' + autoTarget], bans.revocations['ip:' + ipHash]);
+  const corrected = JSON.parse(await readFile(path.join(root, 'ban.json'), 'utf8')).corrections;
+  assert.equal(corrected['uid:' + autoTarget], startedAt);
+  assert.equal(corrected['ip:' + ipHash], startedAt);
 
   assert.equal((await action(id, admin, 'ban', '二次复核测试', 7)).status, 200);
   assert.equal((await getCase(id)).item.pending, false);
@@ -183,11 +200,16 @@ test('moderation uses the loopback gateway and records evidence, responsibility 
   assert.equal((await playerAction({ action: 'ban', days: 7 })).status, 409);
   assert.equal((await playerAction({ action: 'ban', expectedBanAt: 0, days: 7 })).status, 200);
   const directBan = await (await lookup(directUid)).json();
-  assert.deepEqual(directBan.sanction, { action: 'unban', available: true });
+  assert.deepEqual(directBan.sanction, { action: 'unban', available: true, supportsCorrection: true });
   assert.equal((await playerAction({ action: 'unban', expectedBanAt: directBan.item.ban.issuedAt - 1 })).status, 409);
   assert.equal((await playerAction({ action: 'unban', expectedBanAt: directBan.item.ban.issuedAt })).status, 200);
   assert.equal((await getCase(accountKey(directUid))).item.status, 'unbanned');
+  assert.equal(JSON.parse(await readFile(path.join(root, 'ban.json'), 'utf8')).corrections['uid:' + directUid], undefined);
   const audit = await (await get('/api/audit', admin)).json();
+  const corrections = audit.records.filter((record) => record.action === 'correction');
+  assert.equal(corrections.length, 1);
+  assert.equal(corrections[0].result, 'done');
+  assert.equal(corrections[0].note, '复核后确认误封');
   assert.ok(audit.records.some((record) => record.actor === 'operator' && record.action === 'unban' && record.result === 'done'));
   assert.ok(audit.records.some((record) => record.player === directUid && record.action === 'ban' && record.note.includes('按 UID 处理')));
   assert.ok(audit.records.some((record) => record.actor === 'reviewer' && record.action === 'dismissed' && record.result === 'done'));
@@ -215,12 +237,17 @@ test('legacy bridge rechecks the live gateway before forwarding sanctions and ve
   const bans = createBanStore({ nodeId, persist: false });
   const original = bans.recordBan({ uid: autoTarget, ipHash, days: 7, reason: 'KD_HS_EXTREME', now: Date.now() - 1000 }).uidRecord;
   const unexpectedIp = 'aaaaeeeeaaaaeeeeaaaa';
-  let mutations = 0;
+  let mutations = 0, native = false, passesQuery = false;
   const legacy = http.createServer(async (req, res) => {
-    const route = new URL(req.url, 'http://localhost').pathname;
+    const url = new URL(req.url, 'http://localhost');
+    const route = url.pathname;
     res.setHeader('Content-Type', 'application/json');
     if (route === '/perf/health') return res.end(JSON.stringify({ node: { id: nodeId } }));
-    if (req.method === 'GET' && route === '/perf/internal/bans') return res.end(JSON.stringify({ ok: true, ...bans.inspect() }));
+    if (native && route === '/perf/internal/moderation') return res.end(JSON.stringify({ ok: true, nodeId, probe: true }));
+    if (req.method === 'GET' && route === '/perf/internal/bans') return res.end(JSON.stringify({
+      ok: true, ...bans.inspect(), supportsCorrection: native,
+      correctionConfirmed: passesQuery && url.searchParams.get('correction') === '1',
+    }));
     if (req.method === 'POST' && ['/perf/internal/bans', '/perf/internal/unban'].includes(route)) {
       mutations++;
       let text = '';
@@ -230,7 +257,8 @@ test('legacy bridge rechecks the live gateway before forwarding sanctions and ve
         const outcome = bans.recordBan(args);
         return res.end(JSON.stringify({ ok: outcome.changed, ...outcome }));
       }
-      return res.end(JSON.stringify({ ok: true, ...bans.revoke(args) }));
+      const result = bans.revoke(args);
+      return res.end(JSON.stringify({ ok: true, ...result, correction: result.corrected }));
     }
     res.writeHead(404).end('{}');
   }).listen(0, '127.0.0.1');
@@ -263,6 +291,8 @@ test('legacy bridge rechecks the live gateway before forwarding sanctions and ve
   assert.equal(mutations, 0);
   assert.equal((await fetch(endpoint + 'bans', { headers: { Origin: 'https://example.invalid' } })).status, 403);
   const action = { uid: autoTarget, expectedIssuedAt: original.issuedAt, ipHash };
+  assert.equal((await post('unban', { ...action, correction: 'true' })).status, 400);
+  assert.equal((await post('unban', { ...action, correction: true })).status, 409);
   assert.equal((await post('unban', { ...action, expectedIssuedAt: original.issuedAt - 1 })).status, 409);
   assert.equal((await post('unban', { ...action, ipHash: unexpectedIp })).status, 409);
   assert.equal((await post('unban', { ...action, ipHash: undefined })).status, 409);
@@ -276,6 +306,23 @@ test('legacy bridge rechecks the live gateway before forwarding sanctions and ve
   assert.equal((await post('bans', manual)).status, 409);
   assert.equal(mutations, 2);
   assert.equal(bans.checkBan({ uid: target }).banned, true);
+
+  // A mixed rollout must never silently turn a correction into a regular unban.
+  native = true;
+  const item = { uid: target, ban: bans.inspect().uids[target] };
+  const queue = createNodeQueue([{ id: nodeId, origin: 'http://127.0.0.1:' + port }]);
+  const feed = { connection: [{ id: nodeId, online: true, writable: true }] };
+  const correct = () => queue.setBan(item, 'unban', 0, feed, true);
+  assert.equal((await queue.sanctionOptions(item, feed)).supportsCorrection, false);
+  await assert.rejects(correct, { status: 409 });
+  assert.equal((await post('unban', { uid: target, expectedIssuedAt: item.ban.issuedAt, correction: true })).status, 409);
+  assert.equal(mutations, 2);
+  passesQuery = true;
+  assert.equal((await queue.sanctionOptions(item, feed)).supportsCorrection, true);
+  await correct();
+  assert.equal(bans.exportForPeer().corrections['uid:' + target], item.ban.issuedAt);
+  await assert.rejects(correct, { status: 409 });
+  assert.equal(mutations, 3);
 });
 
 test('moderation evidence marks sev>=2 MOVE_COMPENSATION_CHEAT and PSILENT_VSPIKE actionable and keeps sev=1 non-actionable', async (t) => {

@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const filters = new Map([
   ['pending', '待处理'], ['reports', '玩家举报'], ['automatic', '自动检测'], ['banned', '封禁中'], ['all', '全部'],
 ]);
-const actions = { claim: '认领', release: '释放', reopen: '重新打开', reviewed: '完成复核', dismissed: '证据不足', ban: '封禁', unban: '解封' };
+const actions = { claim: '认领', release: '释放', reopen: '重新打开', reviewed: '完成复核', dismissed: '证据不足', ban: '封禁', unban: '解封', correction: '纠正误封' };
 const reasons = {
   aimbot: '自瞄', wallhack: '透视', silent_aim: '静默瞄准', speed_hack: '异常移速', griefing: '恶意挂机', abusive_name: '违规昵称或骚扰',
 };
@@ -15,6 +15,8 @@ const rules = {
   AIM_SNAP_HS_EXTREME: '急转瞄头', MANUAL_BAN_REVIEW: '后台人工封禁', SHOT_REJECT_BURST: '拒绝射击集中出现',
 };
 const metrics = {
+  verified: '身份已核验', policy: '规则版本', reviewOnly: '仅复核', scope: '处罚范围',
+  shotSeq: '射击输入序号', shotLife: '射击时的生命标识',
   hk: '真人击杀', hhs: '真人爆头', k: '击杀', d: '死亡', hs: '爆头', kd: 'K/D', hsPct: '爆头率',
   hits6s: '6 秒内偏差次数', hits15s: '15 秒内补偿次数', dYawDeg: '视角差', errDeg: '误差角', touch: '触屏模式', banDays: '处罚天数', ipBanned: '当时连带封禁 IP', rules: '相关规则', trigger: '触发规则',
   dtMs: '回弹间隔（毫秒）', preDeg: '射击前转角', postDeg: '射击后转角', retDeg: '回弹误差',
@@ -62,6 +64,7 @@ function displayRule(rule) { return rules[rule] || rule || '未知规则'; }
 function friendly(key, value) {
   if (key === 'rules' && Array.isArray(value)) return value.map(displayRule).join('、') || '无';
   if (key === 'trigger') return displayRule(value);
+  if (key === 'scope') return value === 'account' ? '账号' : value === 'session' ? '仅本次连接' : '未知';
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (key === 'hsPct') return value + '%';
   if (key.endsWith('Deg') || ['deg', 'headErr'].includes(key)) return value + '°';
@@ -273,8 +276,9 @@ function actionPanel(item, sanction, direct = false) {
     option.value = duration;
     days.append(option);
   }
-  async function send(action) {
+  async function send(action, correction = false) {
     feedback.textContent = '';
+    const label = correction ? actions.correction : actions[action];
     const needsNote = !['claim', 'release', 'reopen'].includes(action);
     const isSanction = ['ban', 'unban'].includes(action);
     if (needsNote && !note.value.trim()) {
@@ -285,12 +289,16 @@ function actionPanel(item, sanction, direct = false) {
     if (isSanction) {
       const who = item.name === item.uid ? item.uid : item.name + '\n' + item.uid;
       const duration = action === 'ban' ? ' ' + days.value + ' 天' : '';
-      if (!window.confirm('确认' + actions[action] + duration + '？\n' + who)) return;
+      const effect = action !== 'unban' ? '' : correction
+        ? '\n将解封并撤销本次误封的违规计数。'
+        : '\n将提前解封，保留违规计数。';
+      if (!window.confirm('确认' + label + duration + '？\n' + who + effect)) return;
     }
     const controls = [...actionsRow.querySelectorAll('button, select')];
     for (const control of controls) control.disabled = true;
     try {
       const body = { action, note: note.value, days: Number(days.value) };
+      if (correction) body.correction = true;
       if (isSanction) body.expectedBanAt = item.ban?.issuedAt || 0;
       if (direct) {
         await api('/api/players/action', { ...body, uid: item.uid });
@@ -299,7 +307,7 @@ function actionPanel(item, sanction, direct = false) {
         await api('/api/cases/' + item.id + '/action', body);
         await loadQueue();
       }
-      showStatus(actions[action] + '成功。');
+      showStatus(label + '成功。');
     } catch (error) {
       feedback.textContent = error.message;
     } finally {
@@ -315,10 +323,18 @@ function actionPanel(item, sanction, direct = false) {
     }
   }
   if (canSanction) {
-    if (sanction.action === 'unban') actionsRow.append(button('解封', () => send('unban'), 'danger'));
+    if (sanction.action === 'unban') {
+      actionsRow.append(button('提前解封', () => send('unban')));
+      if (sanction.supportsCorrection) actionsRow.append(button('纠正误封', () => send('unban', true), 'danger'));
+    }
     else actionsRow.append(days, button('封禁', () => send('ban'), 'danger'));
   }
   const slot = section(direct ? '封禁管理' : '处理案件');
+  if (canSanction && item.ban) {
+    slot.append(el('small', sanction.supportsCorrection
+      ? '提前解封会保留违规计数。确认误封后，选择「纠正误封」撤销本次计数。'
+      : '提前解封会保留违规计数。当前未确认节点支持误封纠正，请先核对节点版本。'));
+  }
   if (item.owner) slot.append(el('p', '负责人 · ' + item.owner, 'muted'));
   if (!admin && item.reportCount) slot.append(el('small', '封禁和解封由管理员执行。'));
   if (admin && !item.uid && item.reportCount) {

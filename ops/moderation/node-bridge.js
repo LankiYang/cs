@@ -73,8 +73,8 @@ async function legacySnapshot() {
   return { ok: true, nodeId, writable: allowLegacyWrites, evidence: snapshot, reports: reportsForModeration(list), bans: bans.uids };
 }
 
-async function banState() {
-  const response = await upstream('/perf/internal/bans');
+async function banState(correction = false) {
+  const response = await upstream('/perf/internal/bans' + (correction ? '?correction=1' : ''));
   if (!response.ok) throw new Error('Cannot read active bans');
   const state = await response.json();
   if (!state.ok || !state.uids || !state.ips || !state.revocations) throw new Error('Unexpected ban state');
@@ -86,6 +86,7 @@ function actionBody(route, data) {
   const expectedIssuedAt = data?.expectedIssuedAt;
   if (typeof uid !== 'string' || !uid || uid === 'anon' || uid.length > 128 || uid !== uid.trim()
       || !Number.isSafeInteger(expectedIssuedAt) || expectedIssuedAt < 0 || data.rawIp) return null;
+  if (data.correction !== undefined && (!route.endsWith('/unban') || typeof data.correction !== 'boolean')) return null;
   if (route.endsWith('/bans')) {
     if (expectedIssuedAt !== 0 || data.banIp !== false || data.reason !== 'MANUAL_BAN_REVIEW'
         || data.ipHash || ![7, 30, 90].includes(data.days)) return null;
@@ -94,7 +95,8 @@ function actionBody(route, data) {
   }
   if (expectedIssuedAt === 0 || (data.ipHash !== undefined
       && (typeof data.ipHash !== 'string' || !/^[a-f0-9]{20}$/.test(data.ipHash)))) return null;
-  return { uid, expectedIssuedAt, ...(data.ipHash ? { ipHash: data.ipHash } : {}) };
+  return { uid, expectedIssuedAt, ...(data.ipHash ? { ipHash: data.ipHash } : {}),
+    ...(data.correction ? { correction: true } : {}) };
 }
 
 function matchesLegacyState(route, data, state) {
@@ -177,7 +179,7 @@ http.createServer(async (req, res) => {
     }
     if (method === 'GET' && route === '/perf/internal/bans') {
       if (!allowLegacyWrites && !await hasNativeModeration()) return await json(req, res, 409, { ok: false, error: 'REVIEW_ONLY' });
-      return await json(req, res, 200, await banState());
+      return await json(req, res, 200, await banState(url.searchParams.get('correction') === '1'));
     }
     if (method !== 'POST' || route === '/perf/internal/moderation') return await json(req, res, 405, { ok: false });
     const chunks = [];
@@ -190,7 +192,14 @@ http.createServer(async (req, res) => {
     let data;
     try { data = actionBody(route, JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { data = null; }
     if (!data) return await json(req, res, 400, { ok: false });
-    if (await hasNativeModeration()) {
+    const native = await hasNativeModeration();
+    if (data.correction) {
+      const state = native && await banState(true);
+      if (state.supportsCorrection !== true || state.correctionConfirmed !== true) {
+        return await json(req, res, 409, { ok: false, error: 'CORRECTION_UNSUPPORTED' });
+      }
+    }
+    if (native) {
       if (req.aborted || res.destroyed) return;
       const response = await sendAction(route, data);
       return await json(req, res, response.status, await response.json());

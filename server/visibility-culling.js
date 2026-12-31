@@ -4,18 +4,14 @@ import { sightBlocked } from '../shared/physics.js';
 /**
  * Pure-server anti-wallhack visibility culling (Fog-of-War).
  *
- * Design invariants for zero gameplay / feel / performance regression:
+ * Visibility rules:
  * 1. Team-shared union visibility: runs at most once per team (T/CT) per 15Hz snapshot
  *    and ONLY for teams that have at least one connected human socket.
  *    Automatically keeps teammate spectating consistent with zero extra raycasts.
- * 2. 360-degree wall + smoke occlusion (NO narrow frustum culling): fast 180-degree
- *    mouse flicks NEVER suffer 200ms pop-in lag, while wallhacks, through-smoke ESP,
- *    and across-map radars receive zero real coordinates.
- * 3. Bounded BVH `sightBlocked` early-exit + precomputed velocity lookahead +
- *    pair spatial memoization + cross-team symmetry: keeps full 5v5 Dust2 culling
- *    under ~0.3-0.5ms per snapshot even when all 10 players are sprinting.
- * 4. 300ms sticky hysteresis + 180ms corner velocity lookahead: eliminates peek pop-in
- *    and pillar-edge flicker.
+ * 2. 360-degree wall + smoke occlusion avoids relying on camera orientation.
+ * 3. Cache only blocked rays across snapshots. When the grace period ends,
+ *    confirm with live rays before removing an enemy from the team's view.
+ * 4. 300ms hysteresis + 180ms corner velocity lookahead smooth short peeks.
  * 5. Constant-valued masked placeholder (`visible: false`, `y: -9999`):
  *    - Zero array-length leak (same player slots preserved for scoreboard/HUD).
  *    - Zero delta snapshot bandwidth while hidden (unchanged sentinel fields).
@@ -26,13 +22,15 @@ export const HIDDEN_Y = -9999;
 export const VISIBILITY_GRACE_MS = 300;
 const PEEK_LOOKAHEAD_SEC = 0.18;
 const SHOULDER_OFFSET_M = 0.52;
+const SHOULDER_RANGE_M = 24;
 const MOVE_LOOKAHEAD_MIN_SPEED = 0.6;
 const MAX_LOOKAHEAD_DIST_M = 1.35;
 const BOMB_CAM_VIS_RADIUS_M = 28;
 const DISTANT_OCCLUDED_M = 16;
-const DISTANT_RECHECK_MS = 120;
-const NEAR_STATIC_MOVE_SQ = 0.35 * 0.35;
+const STATIC_RECHECK_MS = 350;
+const DISTANT_RECHECK_MS = 80; // At most one skipped 15 Hz snapshot.
 const DISTANT_MOVE_SQ = 0.9 * 0.9;
+const MAX_VELOCITY_CHANGE_SQ = 0.6 ** 2;
 
 const NEVER_TRANSPARENT = () => false;
 
@@ -95,7 +93,7 @@ function pairCanSee(room, obsInfo, enInfo) {
   const dx = enInfo.p.x - obsEye.x;
   const dz = enInfo.p.z - obsEye.z;
   const horiz = Math.hypot(dx, dz);
-  if (horiz > 0.1 && horiz < 24) {
+  if (horiz > 0.1 && horiz < SHOULDER_RANGE_M) {
     const rx = (-dz / horiz) * SHOULDER_OFFSET_M;
     const rz = (dx / horiz) * SHOULDER_OFFSET_M;
     const sy = enInfo.shoulderY;
@@ -110,6 +108,27 @@ function pairCanSee(room, obsInfo, enInfo) {
 
 function pairCacheKey(aId, bId) {
   return aId < bId ? `${aId}|${bId}` : `${bId}|${aId}`;
+}
+
+function canReuseBlocked(memo, obs, en, now) {
+  const age = now - memo.at;
+  if (age < 0 || age > STATIC_RECHECK_MS ||
+      memo.viewer !== obs.lifeId || memo.life !== en.lifeId ||
+      memo.oc !== obs.crouch || memo.ec !== en.crouch ||
+      memo.oy !== obs.y || memo.ey !== en.y) return false;
+
+  const dObsSq = (obs.x - memo.ox) ** 2 + (obs.z - memo.oz) ** 2;
+  const dEnSq = (en.x - memo.ex) ** 2 + (en.z - memo.ez) ** 2;
+  if (!memo.predicting) return dObsSq === 0 && dEnSq === 0;
+
+  // Only a distant pair continuing the same movement can skip a snapshot.
+  // Retest on a change of direction, a new shoulder probe or an elevation change.
+  if (age > DISTANT_RECHECK_MS || dObsSq > DISTANT_MOVE_SQ || dEnSq > DISTANT_MOVE_SQ) return false;
+  const distSq = (en.x - obs.x) ** 2 + (en.z - obs.z) ** 2;
+  if (distSq < DISTANT_OCCLUDED_M ** 2 ||
+      (distSq < SHOULDER_RANGE_M ** 2) !== (memo.distSq < SHOULDER_RANGE_M ** 2)) return false;
+  return ((obs.vx || 0) - memo.ovx) ** 2 + ((obs.vz || 0) - memo.ovz) ** 2 <= MAX_VELOCITY_CHANGE_SQ &&
+    ((en.vx || 0) - memo.evx) ** 2 + ((en.vz || 0) - memo.evz) ** 2 <= MAX_VELOCITY_CHANGE_SQ;
 }
 
 /**
@@ -142,8 +161,16 @@ export function computeSideVisibleEnemies(room, side, now = Date.now()) {
     cache.frameTime = now;
     cache.frameSeenPairs.clear();
   }
+  room.privateMap?.activate?.(room);
   const sideSeen = cache[side];
   const hasActiveSmokes = Boolean(room.grenades?.smokes?.length);
+  const collisionKey = room.mapBreakables?.collisionKey?.();
+  if (cache.collisionKey !== collisionKey || cache.smoke !== hasActiveSmokes) {
+    cache.collisionKey = collisionKey;
+    cache.smoke = hasActiveSmokes;
+    cache.pairMemo.clear();
+    cache.frameSeenPairs.clear();
+  }
 
   const observers = [];
   const enemies = [];
@@ -167,7 +194,7 @@ export function computeSideVisibleEnemies(room, side, now = Date.now()) {
   // Precompute observer and enemy probe points ONCE per snapshot (not O(N^2)).
   const obsInfos = observers.map((p) => {
     const eye = eyePosition(p);
-    return { p, eye, pred: predictedPoint(room, eye, p.vx, p.vz) };
+    return { p, key: `${p.id}:${p.lifeId}`, eye, pred: predictedPoint(room, eye, p.vx, p.vz) };
   });
   const enInfos = livingEnemies.map((p) => {
     const h = p.crouch ? 1.1 : 1.8;
@@ -189,12 +216,14 @@ export function computeSideVisibleEnemies(room, side, now = Date.now()) {
     const enInfo = enInfos[ei];
     const en = enInfo.p;
     const visKey = `${en.id}:${en.lifeId}`;
+    const lastSeen = sideSeen.get(visKey);
+    const confirmingHide = lastSeen !== undefined && now - lastSeen > VISIBILITY_GRACE_MS;
     let seenNow = false;
 
     for (let oi = 0; oi < obsInfos.length; oi++) {
       const obsInfo = obsInfos[oi];
       const obs = obsInfo.p;
-      const pKey = pairCacheKey(obs.id, en.id);
+      const pKey = pairCacheKey(obsInfo.key, visKey);
 
       // Cross-team symmetry within the same snapshot tick: if opposite side already
       // proved this pair sees each other at `now`, skip all raycasts.
@@ -203,40 +232,39 @@ export function computeSideVisibleEnemies(room, side, now = Date.now()) {
         break;
       }
 
-      // Pair spatial memoization when neither player moved significantly and no smokes are active.
       const dirKey = `${obs.id}>${en.id}`;
-      if (!hasActiveSmokes) {
+      const predicting = (obsInfo.pred ? 1 : 0) | (enInfo.peek ? 2 : 0);
+      if (!hasActiveSmokes && !confirmingHide) {
         const memo = cache.pairMemo.get(dirKey);
-        if (memo) {
-          const age = now - memo.at;
-          const dObsSq = (obs.x - memo.ox) ** 2 + (obs.y - memo.oy) ** 2 + (obs.z - memo.oz) ** 2;
-          const dEnSq = (en.x - memo.ex) ** 2 + (en.y - memo.ey) ** 2 + (en.z - memo.ez) ** 2;
-          const pairDist = Math.hypot(en.x - obs.x, en.y - obs.y, en.z - obs.z);
-          const canReuseOccluded = !memo.vis && pairDist >= DISTANT_OCCLUDED_M && age <= DISTANT_RECHECK_MS && dObsSq <= DISTANT_MOVE_SQ && dEnSq <= DISTANT_MOVE_SQ;
-          const canReuseStaticOccluded = !memo.vis && age <= 350 && dObsSq <= NEAR_STATIC_MOVE_SQ && dEnSq <= NEAR_STATIC_MOVE_SQ;
-          if (canReuseOccluded || canReuseStaticOccluded) {
-            continue;
-          }
-        }
+        if (memo && memo.predicting === predicting && canReuseBlocked(memo, obs, en, now)) continue;
       }
 
-      const vis = pairCanSee(room, obsInfo, enInfo);
-      if (!hasActiveSmokes) {
-        cache.pairMemo.set(dirKey, {
-          ox: obs.x,
-          oy: obs.y,
-          oz: obs.z,
-          ex: en.x,
-          ey: en.y,
-          ez: en.z,
-          vis,
-          at: now,
-        });
-      }
-      if (vis) {
+      if (pairCanSee(room, obsInfo, enInfo)) {
+        cache.pairMemo.delete(dirKey);
         seenNow = true;
         cache.frameSeenPairs.add(pKey);
         break;
+      }
+      if (!hasActiveSmokes) {
+        cache.pairMemo.set(dirKey, {
+          viewer: obs.lifeId,
+          life: en.lifeId,
+          oc: obs.crouch,
+          ec: en.crouch,
+          ox: obs.x,
+          oy: obs.y,
+          oz: obs.z,
+          ovx: obs.vx || 0,
+          ovz: obs.vz || 0,
+          ex: en.x,
+          ey: en.y,
+          ez: en.z,
+          evx: en.vx || 0,
+          evz: en.vz || 0,
+          distSq: (en.x - obs.x) ** 2 + (en.z - obs.z) ** 2,
+          predicting,
+          at: now,
+        });
       }
     }
 
@@ -250,11 +278,10 @@ export function computeSideVisibleEnemies(room, side, now = Date.now()) {
     if (seenNow) {
       sideSeen.set(visKey, now);
       visibleIds.add(en.id);
-    } else {
-      const lastAt = sideSeen.get(visKey) || 0;
-      if (lastAt > 0 && now - lastAt <= VISIBILITY_GRACE_MS) {
-        visibleIds.add(en.id);
-      }
+    } else if (confirmingHide) {
+      sideSeen.delete(visKey);
+    } else if (lastSeen !== undefined) {
+      visibleIds.add(en.id);
     }
   }
 

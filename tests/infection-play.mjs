@@ -453,9 +453,10 @@ test('infection rooms feed the shared anti-cheat and player telemetry sessions',
   const peer = room.connect(
     ws,
     { version: protocol, weapon: 'ak47', snapshotDelta: 1, ackDelta: 1, playerUid: 'toy.security', touchMode: 1 },
-    { ipHash: 'aabbccddeeff', banIpHash: '00112233445566778899', transport: 'ws' }
+    { ipHash: 'aabbccddeeff', banIpHash: '00112233445566778899', transport: 'ws', verifiedUid: 'toy.security' }
   );
   assert.equal(antiCheat.summary().activeSessions, 1);
+  assert.equal(antiCheat.getSession(peer.securityId).verified, true);
   const actor = room.match.actors.get(peer.id);
   assert.equal(
     room.input(peer, { round: room.round, life: actor.state.life, seq: 1, yaw: 0, pitch: 0, forward: 0, right: 0 }),
@@ -467,6 +468,9 @@ test('infection rooms feed the shared anti-cheat and player telemetry sessions',
   room.disconnect(peer, ws, true);
   assert.equal(antiCheat.summary().activeSessions, 0);
   assert.equal(records.some((event) => event.k === 'sess' && event.md === 'infection'), true);
+  const other = room.connect(ws, { version: protocol, weapon: 'ak47', playerUid: 'toy.other', verifiedUid: 'toy.other' });
+  assert.equal(antiCheat.getSession(other.securityId).verified, false);
+  room.disconnect(other, ws, true);
 });
 
 test('infection neutralizes an anomalous fire edge before the match consumes ammo', async () => {

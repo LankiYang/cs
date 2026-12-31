@@ -5,7 +5,7 @@ import { socketHeartbeat } from '../engine/socket-heartbeat.js';
 import { newRoomCode, roomPassword, roomAdmissionError } from '../room-access.js';
 import { createWeaponMotionSlicer } from './motion.js';
 import { assetSender } from './assets.js';
-import { clusterIpHash, formatBanRemaining } from '../ban-store.js';
+import { clusterIpHash, banMessage } from '../ban-store.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -315,7 +315,7 @@ async function createHost({
             socket.send(JSON.stringify({
               type: 'error',
               code: 'ANTICHEAT_BANNED',
-              message: `检测到异常作弊行为，当前账号已被封禁（剩余${formatBanRemaining(ban.remainingSec)}）。`,
+              message: banMessage(ban),
             }));
             return;
           }
@@ -340,6 +340,7 @@ async function createHost({
             : hashIp(rawRemoteIp);
           const banIpHash = banIpHeader || clusterIpHash(rawRemoteIp);
           peer = room.connect(socket, join, {
+            verifiedUid,
             ipHash: clientIpHash,
             banIpHash,
             transport: gateway && request?.headers?.['x-cs2-transport'] === 'udp' ? 'udp' : 'ws',

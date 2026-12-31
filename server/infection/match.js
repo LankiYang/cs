@@ -92,7 +92,7 @@ export class InfectionMatch extends ArenaMatch {
       }
     }
     let hitIndex = 0;
-    for (const e of changes) {
+    for (const [index, e] of changes.entries()) {
       // Nearby defenders need a moment to react when a teammate turns.
       // Keep movement and shield available. No delay on human inputs or later infections.
       if (e.kind === 'origin') {
@@ -105,6 +105,11 @@ export class InfectionMatch extends ArenaMatch {
         const victim = this.actors.get(e.id);
         victim.lastCombat = now;
         const hit = this.hits[hitIndex++];
+        if (hit?.confirmGunHit && e.weapon === hit.weapon && victim.state.life === hit.targetLife && e.damage > 0) {
+          const next = changes[index + 1];
+          const killed = next?.kind === 'down' && next.by === e.by && next.id === e.id && next.weapon === e.weapon;
+          hit.confirmGunHit(victim, e, killed);
+        }
         applyHitImpulse(victim, hit, this.actors.get(e.by), now);
       }
     }

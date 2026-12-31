@@ -17,7 +17,7 @@ const fields = (obj, keys) => Object.fromEntries(keys.filter((key) => (
 )).map((key) => [key, typeof obj[key] === 'string' ? obj[key].slice(0, 60) : obj[key]]));
 
 function reviewMetrics(value) {
-  const metrics = fields(value, ['hits6s', 'hits15s', 'dYawDeg', 'errDeg', 'touch', 'banDays', 'ipBanned', 'dtMs', 'preDeg', 'postDeg', 'retDeg',
+  const metrics = fields(value, ['policy', 'verified', 'scope', 'reviewOnly', 'shotLife', 'shotSeq', 'hits6s', 'hits15s', 'dYawDeg', 'errDeg', 'touch', 'banDays', 'ipBanned', 'dtMs', 'preDeg', 'postDeg', 'retDeg',
     'meanErrDeg', 'stdDeg', 'headErrDeg', 'dist']);
   if (Number.isInteger(value?.det)) metrics.deterministicStrikes = value.det;
   if (Array.isArray(value?.rules)) {

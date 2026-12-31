@@ -1,6 +1,11 @@
 import { PlayerTimeline, INTERPOLATION_DELAY_MS } from '../shared/player-timeline.js';
 import { sampledView, tickTime } from '../shared/snapshot-view.js';
 
+function sameVisibleLife(player, pose) {
+  return pose?.alive && pose.visible !== false && player.lifeId === pose.lifeId &&
+    player.team === pose.team && player.role === pose.role;
+}
+
 export class RemotePlayers {
   constructor({ tickRate, snapshotTicks } = {}) {
     if (
@@ -25,50 +30,59 @@ export class RemotePlayers {
       // Do not invent a path through a lost baseline or an unsent pose.
       if (this.tick !== null && tick !== this.tick + this.stride) this.clear();
       this.tick = tick;
-      this.latest = players;
+    } else if (!Number.isFinite(snapshot.time) || (this.latest && snapshot.time < this.time)) {
+      return;
     }
+    this.latest = players;
     this.time = this.tickRate ? tickTime(tick, this.tickRate) : snapshot.time;
     this.timeline.push(this.time, players);
     this.receivedAt = now;
   }
   sample(now) {
+    return this.samplePoses(now, this.latest);
+  }
+  // Only interpolate geometry. Visibility, health and equipment always come
+  // from the latest snapshot, including for aim assist and actor shadows.
+  samplePoses(now, current) {
+    const frames = this.timeline.frames;
+    if (!frames.length) return current ?? [];
     const target = Math.min(
       this.time,
       this.time + Math.max(0, now - this.receivedAt) - INTERPOLATION_DELAY_MS
     );
+    // Never play the same motion backwards after a gap in arrival times.
+    const time = Math.max(frames[0].time, this.viewTime, target);
     if (this.tick === null) {
-      this.viewTime = target;
+      this.viewTime = time;
     } else {
-      // Never play the same motion backwards after a gap in arrival times.
-      const time = Math.max(this.timeline.frames[0].time, this.viewTime, target);
       const view = sampledView(this.tick, this.tickRate, this.stride, time);
       this.viewTime = view.time;
       this.reference = view.reference;
     }
-    return this.timeline.sample(this.viewTime);
-  }
-  // Only interpolate geometry. Current health, equipment and role changes
-  // must not wait for an older pose to catch up, especially on a new life.
-  samplePoses(now, current) {
-    const samples = this.sample(now);
-    if (!samples.length) return current;
+    const samples = this.timeline.sample(this.viewTime);
     // The common timeline already retains the later frame's non-pose fields
     // between two frames. Only need a merge when rendering an older pair.
-    const previous = this.timeline.frames.at(-2);
+    const previous = frames.at(-2);
     if (current === this.latest && (!previous || this.viewTime > previous.time)) return samples;
     const poses = new Map(samples.map((p) => [p.id, p]));
+    const checkGap = frames.length >= 3 && this.viewTime <= frames.at(-3).time;
     return current.map((p) => {
-      const pose = poses.get(p.id);
-      if (
-        !p.alive ||
-        p.visible === false ||
-        !pose?.alive ||
-        pose.visible === false ||
-        p.lifeId !== pose.lifeId ||
-        p.team !== pose.team ||
-        p.role !== pose.role
-      )
-        return p;
+      if (!p.alive || p.visible === false) return p;
+      let pose = poses.get(p.id);
+      // Bursts can contain an entire hide/reveal between two rendered frames.
+      // Hold the first visible pose after that gap until the timeline catches up.
+      if (checkGap) {
+        let anchor = p;
+        for (let i = frames.length - 2; i >= 0 && frames[i].time >= this.viewTime; i--) {
+          const prior = frames[i].players.find((q) => q.id === p.id);
+          if (!sameVisibleLife(p, prior)) {
+            pose = anchor;
+            break;
+          }
+          anchor = prior;
+        }
+      }
+      if (pose === p || !sameVisibleLife(p, pose)) return p;
       const { x, y, z, yaw, pitch, crouch, height } = pose;
       return { ...p, x, y, z, yaw, pitch, crouch, height };
     });
