@@ -1,6 +1,8 @@
 import { entityForm } from '../../shared/entity-forms.js';
 import { huntView } from './view.js';
 import { matchModes } from '../../shared/match-modes.js';
+import { huntRules as rules } from '../../shared/prophunt.js';
+import { createHuntHUD } from './hud.js';
 
 const { hideSeconds, searchSeconds } = matchModes.modes.prophunt;
 
@@ -17,44 +19,107 @@ export const disguiseAction = Object.freeze({
   label: '分身', ariaLabel: '放置分身', kind: 'skill', required: true,
 });
 
+const delay = (at, now) => at > now ? Math.ceil(at - now) : 0;
+
+export function huntControls(data, state) {
+  if (!data) return null;
+  return {
+    ...data, waiting: !!state.hunt?.waiting,
+    formDelay: data.rerolls ? delay(data.formReadyAt, state.time) : 0,
+    flashDelay: data.flashes ? delay(data.flashReady, state.time) : 0,
+    callDelay: delay(data.callReady, state.time),
+  };
+}
+
 export function huntPrompt(state, me, personal, touch, bind) {
   if (state.hunt?.waiting || !personal || me.status !== 'alive' || state.winner) return '';
+  const warm = state.phase === 'warmup';
+  const approach = delay(rules.switchAt, state.time);
+  const call = delay(personal.nextCall, state.time);
+  const key = (action, label) => touch ? label : bind(action) + ' ' + label;
   if (me.role === 'hunter') {
-    if (state.phase === 'warmup') return (touch ? '点击换点' : bind('interact') + ' 换出发点') + ' · 打空扣血';
+    if (personal.blind > 0) return '';
+    if (warm) {
+      if (state.remaining <= 5) return '准备出发　' + state.remaining;
+      if (state.time < 8) return '你是猎人 · 倒计时结束后出发';
+      const tip = Math.floor((state.time - 8) / 7) % 4;
+      if (tip === 1) return '仔细辨认 · 打空一次扣 ' + rules.missDamage + ' 点生命';
+      if (tip === 2) return '每分钟听声辨位 · 靠近才听得见';
+      return key('interact', '换出发点') + (tip === 3 ? ' · 和队友分路搜寻' : ' · 留意会移动的物品');
+    }
+    if (personal.miss) return '打空　−' + personal.miss.lost + ' 生命';
     if (personal.calls?.length) {
       const { x, z } = personal.calls.at(-1);
       const angle = Math.atan2(x - me.x, me.z - z) + me.yaw;
       return ['前方', '右侧', '后方', '左侧'][(Math.round(angle * 2 / Math.PI) + 4) % 4] + '有声响';
     }
-    return personal.scans ? (touch ? '点击扫描' : bind('utility') + ' 扫描附近物品') : '';
+    if (approach && approach <= 5) return '全员换形倒计时　' + approach;
+    if (personal.scanUntil > state.time) return '扫描中 · 标记不分真假　' + delay(personal.scanUntil, state.time) + 's';
+    if (state.time < hideSeconds + 4) return '开始搜寻 · 打空扣 ' + rules.missDamage + ' 点生命';
+    return personal.scans ? key('utility', '投掷扫描雷') + ' ×' + personal.scans : '';
   }
+  if (warm && state.remaining <= 5) return '猎人即将出发　' + state.remaining;
+  if (!warm && approach && approach <= 8) return '即将自动换形　' + approach;
+  if (personal.placing) return '移开留下分身 · ' + key('inspect', '取消');
   if (personal.formHint) return personal.formHint;
-  const delay = Math.ceil(personal.formReadyAt - state.time);
-  if (delay > 0) return '变形冷却 ' + delay + ' 秒';
-  if (touch) return personal.frozen ? '已固定 · 移动解除' : '';
-  return bind('reload') + ' 变形 ×' + personal.rerolls + ' · ' + bind('inspect') +
-    ' 分身 · ' + (personal.frozen ? '移动解锁' : bind('interact') + ' 固定') +
-    (state.phase === 'warmup' ? '' : ' · 左键闪光 / 右键鸣叫');
+  if (!warm && call && call < state.remaining && call <= 6) return '即将自动鸣叫　' + call;
+  if (!warm && state.time < hideSeconds + 4) return '猎人出发 · 闪光可掩护撤离';
+  if (!warm && state.time >= rules.switchAt && state.time < rules.switchAt + rules.blindSeconds)
+    return '猎人视野恢复前转移　' + delay(rules.switchAt + rules.blindSeconds, state.time);
+  const remaining = delay(personal.formReadyAt, state.time);
+  if (remaining && personal.rerolls) return '变形冷却 ' + remaining + ' 秒';
+  if (warm && state.time < 7 && state.remaining > 5 && !touch)
+    return '你是躲藏者 · 混入同类物品中　' + key('reload', '变形') + ' / ' + key('inspect', '分身');
+  if (touch) {
+    if (warm && state.time < 8) return '你是躲藏者 · 混入同类物品中';
+    if (warm && state.time < 15) return '静止 ' + rules.autoFreeze + ' 秒固定 · 移动解除';
+    return '';
+  }
+  const actions = [];
+  if (personal.rerolls) actions.push(key('reload', '变形 ×' + personal.rerolls));
+  if (!personal.clone) actions.push(key('inspect', '分身'));
+  if (!personal.frozen) actions.push(key('interact', '固定'));
+  if (!warm) {
+    if (personal.flashes) actions.push(key('fire', '闪光 ×' + personal.flashes));
+    actions.push(key('altFire', '鸣叫'));
+  }
+  return actions.join('  ·  ');
 }
 
-export function huntStatus(state, me, waiting, wins, totalRounds) {
-  const stage = state.winner ? '本局结束' : state.phase === 'warmup' ? '躲藏中' : '搜寻中';
+export function huntStatus(state, me, waiting, wins, totalRounds, personal) {
+  const warm = state.phase === 'warmup';
+  const stage = state.winner ? '本局结束' : state.hunt?.waiting ? '等待中' : warm ? '躲藏中' : '搜寻中';
   const phase = '第 ' + state.round + '/' + totalRounds + ' 局　' + stage +
     '　猎人 ' + wins.survivors + ' : ' + wins.infected + ' 躲藏';
   let message = '';
   if (state.winner) {
-    message = (state.winner === 'survivors' ? '猎人获胜' : '躲藏者获胜') +
-      (state.round === totalRounds ? ' · 即将返回大厅' : ' · 即将轮换');
+    message = state.winner === 'survivors' ? '猎人获胜' : '躲藏者获胜';
+    if (!waiting && personal?.results?.length) message = '本局' + message;
+    else message += state.round === totalRounds ? ' · 即将返回大厅' : ' · 即将轮换';
   } else if (waiting) message = '观战中 · 下局入场';
   else if (state.hunt?.waiting) message = '等待第二名玩家加入';
   else if (me.status === 'out') message = '已被发现 · 本局观战';
-  else if (me.down) message = me.down + ' 秒后复活';
-  return { phase, message };
+  else if (me.down) message = '打空耗尽生命 · ' + me.down + ' 秒后复活';
+  const playing = !waiting && !state.hunt?.waiting && me.status === 'alive' && !state.winner;
+  const hider = playing && me.role === 'hider';
+  const cue = !playing ? '' : personal?.miss ? 'miss' : personal?.calls?.length ? 'sound'
+    : ((warm && state.remaining <= 5) || (!warm && state.time < rules.switchAt && state.time >= rules.switchAt - 8)
+      || (hider && personal?.nextCall > state.time && personal.nextCall - state.time <= 6)) ? 'alert' : '';
+  return {
+    phase, message, cue, stage, round: state.round, totalRounds,
+    progress: state.winner ? 0 : Math.ceil((state.remaining ?? 0) / (warm ? hideSeconds : searchSeconds) * 100),
+    pin: hider && personal?.frozen ? '已固定' : '',
+    call: hider && !warm && personal?.nextCall < state.time + state.remaining ? delay(personal.nextCall, state.time) : 0,
+    intro: playing && warm && state.time < 7 && !state.hunt?.waiting,
+    results: !waiting && state.winner ? personal?.results : null,
+  };
 }
 
 export const huntPresentation = {
   intro: huntLoading,
   createView: huntView,
+  createHUD: createHuntHUD,
+  controls: huntControls,
   observerRole: 'hunter',
   privateRoster: true,
   preserveFormInput: true,

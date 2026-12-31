@@ -9,9 +9,11 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN,
   args: ['--enable-unsafe-swiftshader'],
 });
+const hunt = process.argv.includes('--prophunt');
+const mode = hunt ? 'prophunt' : 'infection';
 let host;
 try {
-  host = await launch({ port: 0 });
+  host = await launch({ port: 0, mode });
   const origin = 'http://127.0.0.1:' + host.port;
   const page = await browser.newPage({ viewport: {width: 844, height: 390}, isMobile: true, hasTouch: true });
   const errors = [];
@@ -24,18 +26,20 @@ try {
     await config.promise;
     await route.fulfill({ status: 503, body: 'Offline test' });
   });
-  await page.goto(origin + '/play.html?map=de_pyramid&matchMode=infection&autostart=1');
+  await page.goto(origin + '/play.html?map=' + (hunt ? 'de_hidedust2' : 'de_pyramid') + '&matchMode=' + mode + '&autostart=1');
   // Dispose all automation handles. A selector handle or logged Error can
   // otherwise keep the entire failed round reachable from the debugger.
   await (await page.waitForFunction(() => !!document.getElementById('pause-device-row'))).dispose();
-  await page.evaluate(() => {
+  const count = await page.evaluate(hunt => {
     document.querySelector('[data-pause-settings-tab=crosshair]').click();
     if (document.querySelector('#settings-menu').hidden) throw Error('Settings did not open');
     const targets = ['#crosshair svg', '#crosshair-preview-reticle svg', '#pause-device-row',
       '#touch-controls', '#dismiss-board', '#mouse-recovery', '#settings-menu', '#phase', '#identity',
       '#touch-layout-editor'];
+    if (hunt) targets.push('.hunt-progress', '.hunt-recap', '#hunt-blind');
     window.teardownTargets = targets.map(name => [name, new WeakRef(document.querySelector(name))]);
-  });
+    return targets.length;
+  }, hunt);
   config.resolve();
   await (await page.waitForFunction(() => !document.getElementById('loading-error').hidden)).dispose();
   await cdp.send('Runtime.discardConsoleEntries');
@@ -49,7 +53,7 @@ try {
   assert.deepEqual(retained, []);
   assert.equal(host.rooms.size, 0);
   assert.deepEqual(errors, []);
-  console.log('HTTP 503 after opening settings. All 10 UI objects collected on the error page, no active rooms.');
+  console.log(mode, 'HTTP 503 after opening settings. All', count, 'UI objects collected on the error page, no active rooms.');
 } finally {
   await browser.close();
   await host?.close();

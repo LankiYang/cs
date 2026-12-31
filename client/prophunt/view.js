@@ -1,6 +1,7 @@
 import { entityForm } from '../../shared/entity-forms.js';
 import { EntityViews } from '../entity-views.js';
 import { raycastWorld } from '../../shared/physics.js';
+import { huntRules as rules } from '../../shared/prophunt.js';
 
 // The local shape follows prediction. It is never inserted into the local collision list.
 export function huntView({ world, camera, tone, T }) {
@@ -16,9 +17,14 @@ export function huntView({ world, camera, tone, T }) {
     frame(state, me, data) {
       selfId = me.id;
       if (round !== state.round) { round = state.round; heard = -1; }
-      const blind = !state.winner && data?.blind > 0;
-      mask.hidden = !blind;
-      if (blind) mask.textContent = '视野恢复 · ' + Math.ceil(data.blind);
+      const blind = Math.ceil(data?.blind || state.hunt?.concealed || 0);
+      mask.hidden = !!state.winner || !blind;
+      if (!mask.hidden) {
+        const switching = state.time >= rules.switchAt && state.time < rules.switchAt + rules.blindSeconds;
+        const message = (switching ? '躲藏者换形中' : '受到闪光影响') + '　' + blind + ' 秒后恢复视野';
+        if (mask.textContent !== message) mask.textContent = message;
+        mask.classList.toggle('switching', switching);
+      }
       const points = data?.markers || [];
       for (let i = 0; i < Math.max(markers.length, points.length); i++) {
         let box = markers[i];

@@ -8,6 +8,11 @@ export function syncRoster(match) {
   const all = [...match.actors.values()];
   const humans = all.filter(a => !a.bot);
   const wanted = Math.min(all.length, match.botLimit + humans.length);
+  const restart = wanted < 2 && !match.lobby;
+  if (restart) {
+    match.frames = match.state.time = 0;
+    match.poseHistory.clear();
+  }
   const bots = all.filter(a => a.bot).sort((a,b) => Number(a.state.status === 'idle') - Number(b.state.status === 'idle'));
   const active = new Set([...humans, ...bots.slice(0, match.botLimit)]);
   const count = wanted > 1 ? Math.max(1, Math.round(wanted * .3)) : 0;
@@ -23,25 +28,17 @@ export function syncRoster(match) {
       }
       continue;
     }
-    if (role === a.state.role && a.state.status !== 'idle') continue;
+    if (!restart && role === a.state.role && a.state.status !== 'idle') continue;
     clearClone(match, a);
     match.entityViews.clear(a);
     const { life, disconnectedAt } = a.state;
     Object.assign(a.state, actorState(a.id, role, 100), { life: life + 1, disconnectedAt });
     match.reset(a);
+    a.misses = 0;
+    a.foundAt = null;
     match.relocate(a);
     match.prepareSeat(a);
     if (role === 'hider') prepareDisguise(match, a);
   }
   match.lobby = wanted < 2;
-  if (match.lobby) {
-    match.frames = match.state.time = 0;
-    match.poseHistory.clear();
-    for (const a of humans) {
-      a.input = {};
-      a.edges = {};
-      a.formReadyAt = a.formHintUntil = a.stillAt = 0;
-      clearClone(match, a);
-    }
-  }
 }

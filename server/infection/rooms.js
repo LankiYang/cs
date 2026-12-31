@@ -490,6 +490,12 @@ export class Room {
     if (this.match.state.winner && this.restart === null) {
       const winner = this.match.state.winner;
       this.wins[this.rules.winningSide?.(winner, this.round) ?? winner]++;
+      // Per-session recap, never keyed by a slot that a newcomer may inherit.
+      if (this.match.roundSummary) for (const peer of this.peers.values()) {
+        if (peer.waiting) continue;
+        const result = this.match.roundSummary(peer.id);
+        if (result) (peer.results ??= []).push(result);
+      }
       this.restart = this.frame + tickRate * 6;
     }
   }
@@ -539,7 +545,8 @@ export class Room {
       // Public matches keep one shared patch cache. Restricted views can
       // have identical current masks but different historical permissions.
       const batch = masked
-        ? arenaBatch(current, this.match.entityViews.eventsFor(events, viewer, key), masked, this.match.grenades)
+        ? arenaBatch(current, this.match.entityViews.eventsFor(events, viewer, key), masked, this.match.grenades,
+          this.match.concealSeconds?.(viewer))
         : (publicBatch ??= arenaBatch(current, events));
       const state = batch.encode(peer, now, peer.full || this.published % 45 === 0, this.match.serial);
       if (!state) continue;
@@ -547,7 +554,7 @@ export class Room {
         JSON.stringify({
           type: 'frame',
           state,
-          me: peer.waiting ? null : this.match.personal(peer.id),
+          me: peer.waiting ? null : this.match.personal(peer.id, peer.results),
           ...(this.rules.botLimit != null && this.peers.values().next().value === peer &&
             { desiredBots: this.options.bots }),
           totalRounds: this.totalRounds,

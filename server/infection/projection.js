@@ -31,7 +31,7 @@ function projectEvents(events, visible, hunt) {
 
 // This adapter knows the arena wire schema. The simulation, security observers
 // and pose history keep the complete frame. No mutation of an earlier baseline.
-export function arenaBatch(current, events, masked, projectiles) {
+export function arenaBatch(current, events, masked, projectiles, concealed = 0) {
   if (!masked?.size) return new SnapshotBatch(current, events);
   const { players, props } = projectEntities(current.players, masked, current.props);
   const visible = new Set(players.map(p => p.id));
@@ -44,7 +44,10 @@ export function arenaBatch(current, events, masked, projectiles) {
     const { hunters, hiders } = current.hunt;
     state.hunt = { hunters, hiders, ...(current.hunt.waiting && { waiting: true }) };
     // A seeker cannot compare the static object list with the search frame.
-    if (phase === 'warmup' && !players.some(p => p.role === 'hider')) state.props = [];
+    if (concealed > 0) {
+      state.hunt.concealed = Math.ceil(concealed);
+      state.props = [];
+    } else if (phase === 'warmup' && !players.some(p => p.role === 'hider')) state.props = [];
   }
   if (pve) {
     const { wave, waves, reason, remaining, objective: { x, y, z, hp, maxHp } } = pve;

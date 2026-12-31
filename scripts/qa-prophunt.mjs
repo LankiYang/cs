@@ -4,19 +4,21 @@ import { setImmediate } from 'node:timers/promises';
 import { launch } from '../server/infection/host.js';
 import { useMatchBuild } from './qa-match-page.mjs';
 
-const { chromium } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
-const browser = await chromium.launch({
+const { chromium, webkit } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
+const browser = process.argv.includes('--webkit') ? await webkit.launch() : await chromium.launch({
   executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'],
 });
 const pages = [], errors = [];
 let host;
 const evidence = process.env.PROPHUNT_EVIDENCE;
+const mobileViewport = process.argv.includes('--portrait') ? { width: 375, height: 667 }
+  : process.argv.includes('--compact') ? { width: 568, height: 320 } : { width: 844, height: 390 };
 async function screenshot(page, name) {
   if (evidence) await page.screenshot({ path: evidence + '/' + name + '.jpg', quality: 88 });
 }
 async function join(url, touch) {
   const page = await browser.newPage({
-    viewport: touch ? { width: 844, height: 390 } : { width: 1152, height: 648 },
+    viewport: touch ? mobileViewport : { width: 1152, height: 648 },
     isMobile: touch, hasTouch: touch,
   });
   pages.push(page);
@@ -59,11 +61,12 @@ try {
   await screenshot(pc, 'host-settings');
   await pc.click('#host-bot-controls [aria-label="减少"]');
   await pc.click('#host-bots-apply');
-  await pc.waitForTimeout(450);
+  await waitFor(() => [...host.rooms.values()][0].match.botLimit === 6);
+  await pc.waitForTimeout(600);
   assert.equal([...host.rooms.values()][0].match.botLimit, 6);
   await pc.click('#host-bot-controls [aria-label="增加"]');
   await pc.click('#host-bots-apply');
-  await pc.waitForTimeout(350);
+  await waitFor(() => [...host.rooms.values()][0].match.botLimit === 7);
   assert.equal([...host.rooms.values()][0].match.botLimit, 7);
   await pc.click('#resume-button');
   await pc.keyboard.down('ShiftLeft');
@@ -79,6 +82,8 @@ try {
   assert.equal(room.peers.size, 2);
   await screenshot(pc, 'hide-desktop');
   await screenshot(mobile, 'hunter-touch');
+  await until(room, () => room.match.state.time >= 55);
+  await mobile.waitForSelector('#interact-text:has-text("准备出发")');
   await until(room, () => room.match.state.phase === 'active');
   await mobile.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(mobile, 'seek-touch');
@@ -88,6 +93,9 @@ try {
   await screenshot(late, 'late-spectator');
   await until(room, () => room.match.state.winner);
   await pc.waitForSelector('#phase:has-text("本局结束")');
+  await pc.waitForSelector('#center-message .hunt-round');
+  await screenshot(pc, 'round-end');
+  assert.equal(await late.locator('.hunt-round').count(), 0);
   await until(room, () => room.round === 2);
   assert.equal([...room.peers.values()][2].waiting, false);
   await late.waitForSelector('#center-message', { state: 'hidden' });
@@ -110,14 +118,31 @@ try {
   await pc.waitForSelector('#buy-menu', { state: 'hidden' });
   await pc.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(pc, 'seek-desktop');
+  await mobile.waitForSelector('#identity[data-call]');
+  await screenshot(mobile, 'active-hider');
+  await until(room, () => room.match.state.time >= 115 || room.complete);
+  if (room.match.actors.get('2').state.status === 'alive' && !room.complete) {
+    await mobile.waitForSelector('#interact-text:has-text("鸣叫")');
+    await screenshot(mobile, 'sound-warning');
+  }
   await until(room, () => room.match.state.time >= 180 || room.complete);
   if (!room.complete) {
     await pc.waitForSelector('#hunt-blind:visible');
+    await screenshot(pc, 'switch');
     await until(room, () => room.match.state.time >= 191 || room.complete);
     await pc.waitForSelector('#hunt-blind', { state: 'hidden' });
   }
   await until(room, () => room.complete);
   await mobile.waitForSelector('#phase:has-text("本局结束")');
+  for (const page of [pc, mobile, late]) {
+    const count = page === late ? 1 : 2;
+    await page.locator('.hunt-round').nth(count - 1).waitFor();
+    assert.equal(await page.locator('.hunt-round').count(), count);
+    assert.equal(await page.locator('.hunt-recap').evaluate(node =>
+      node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().bottom < innerHeight), true);
+  }
+  await screenshot(pc, 'result-desktop');
+  await screenshot(mobile, 'result-touch');
   assert.equal(room.wins.survivors + room.wins.infected, 2);
   assert.deepEqual(errors, []);
   console.log('Two rounds, keyboard and touch, both sides, fixed weapons, no page or HTTP errors', room.wins);
@@ -135,4 +160,10 @@ try {
 } finally {
   await browser.close();
   await host?.close();
+}
+
+async function waitFor(ready) {
+  const deadline = Date.now() + 3000;
+  while (!ready() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(ready(), 'host setting was not applied');
 }

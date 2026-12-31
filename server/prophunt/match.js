@@ -36,6 +36,7 @@ function transfer(a, bot, disconnectedAt) {
   a.triggerWasDown = false;
   a.route = a.pending = a.botTarget = a.hunt = null;
   a.huntHit = null;
+  a.miss = null;
   a.changeNext = a.lastFlash = a.lastCall = a.toggleFreeze = false;
   a.lastInput = a.lastSeq = -1;
 }
@@ -106,6 +107,7 @@ export class PropHuntMatch extends ArenaMatch {
     a.hunt = null;
     a.anchored = a.spec.gun === true && this.state.phase === 'warmup';
     a.blindUntil = a.scans = 0;
+    a.miss = null;
     a.calls = [];
     a.deployAt = 0;
     if (a.spec.gun) {
@@ -244,7 +246,9 @@ export class PropHuntMatch extends ArenaMatch {
     for (const c of commands) {
       const a = this.actors.get(c.id), t = this.actors.get(c.target);
       if (c.type === 'miss' && c.round === this.round && a?.spec.gun && live(a) && c.life === a.state.life) {
-        damageHealth(a.state, rules.missDamage);
+        const lost = damageHealth(a.state, rules.missDamage);
+        a.misses = (a.misses ?? 0) + 1;
+        a.miss = { at: now, lost };
         if (!a.state.hp) {
           a.state.status = 'down';
           a.state.respawnAt = now + rules.respawnSeconds;
@@ -272,7 +276,10 @@ export class PropHuntMatch extends ArenaMatch {
         };
         this.onCombat?.(event);
       });
-      if (result === 'eliminate') clearClone(this, t);
+      if (result === 'eliminate') {
+        t.foundAt = now;
+        clearClone(this, t);
+      }
       if (result === 'hit') applyHitImpulse(t, c, a, now, false);
     }
   }
@@ -347,16 +354,36 @@ export class PropHuntMatch extends ArenaMatch {
     if (this.lobby) hunt.waiting = true;
     return view;
   }
-  personal(id) {
+  // Spectators waiting for a seat and downed hunters share the global
+  // blackout. A flash only conceals props from the hunter who was hit.
+  concealSeconds(viewer) {
+    if (this.state.phase !== 'active' || viewer?.state.role === 'hider') return 0;
+    const until = this.switched ? rules.switchAt + rules.blindSeconds : 0;
+    return Math.max(0, Math.max(until, viewer?.blindUntil || 0) - this.state.time);
+  }
+  roundSummary(id) {
+    const a = this.actors.get(id);
+    if (!this.state.winner || !a || a.bot || a.state.status === 'idle') return null;
+    const won = (this.state.winner === 'survivors') === !!a.spec.gun;
+    const stats = a.spec.gun ? { found: a.state.score, misses: a.misses ?? 0 }
+      : { survived: live(a), seconds: Math.min(searchSeconds, Math.max(0,
+        Math.floor((a.foundAt ?? this.state.time) - hideSeconds))) };
+    return { round: this.round, role: a.state.role, won, ...stats };
+  }
+  personal(id, results) {
     const view = super.personal(id);
     const a = this.actors.get(id);
     if (!a) return view;
     if (a.spec.gun) {
-      view.blind = Math.max(0, a.blindUntil - this.state.time);
+      view.blind = this.concealSeconds(a);
       view.scans = a.scans;
+      if (a.miss && this.state.time - a.miss.at < 0.8) view.miss = a.miss;
       if (!view.blind && live(a)) {
         if (a.calls.length) view.calls = a.calls;
-        if (this.scan?.until > this.state.time) view.markers = scanMarkers(this);
+        if (this.scan?.until > this.state.time) {
+          view.markers = scanMarkers(this);
+          view.scanUntil = this.scan.until;
+        }
       }
     }
     if (this.state.winner === 'infected') {
@@ -364,12 +391,19 @@ export class PropHuntMatch extends ArenaMatch {
         .map(p => [p.body.x, p.body.y + p.body.height / 2, p.body.z]);
     }
     if (a.huntHit && this.state.time - a.huntHit.at < 0.5) view.huntHit = a.huntHit;
+    if (this.state.winner && results?.length) view.results = results;
     if (a.state.role === 'hider') {
       view.form = a.form;
       view.rerolls = a.rerolls;
       view.frozen = a.anchored;
       view.flashes = a.flashes;
       view.clone = !!(a.clone || a.pendingClone);
+      if (a.pendingClone) view.placing = true;
+      if (this.state.phase === 'active') {
+        view.nextCall = a.nextCall;
+        if (a.callReady > this.state.time) view.callReady = a.callReady;
+        if (a.flashReady > this.state.time) view.flashReady = a.flashReady;
+      }
       view.formReadyAt = a.formReadyAt ?? 0;
       view.formHintUntil = a.formHintUntil ?? 0;
       view.formHint = view.formHintUntil > this.state.time ? a.formHint : '';

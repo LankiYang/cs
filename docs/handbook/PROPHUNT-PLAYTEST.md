@@ -42,10 +42,11 @@ node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 
 
 - 每局最长 6 分钟。前 60 秒用于躲藏，猎人可用交互键 E 或手机「换点」选择出发点。开搜后有 5 分钟。清空躲藏方即猎人胜，超时仍有躲藏者或猎人全部离场且无补位则躲藏方胜。
 - 躲藏者用第三人称查看自身，开局随机获得一种外形。街巷陶罐、芦苇编筐、双耳陶壶为 25 点生命，空调外机、绳捆木箱、煤气罐为 50 点，旧铁油桶、轮胎堆、板条货箱为 100 点。R 随机换形并恢复对应生命，每条命 3 次，冷却 2 秒。空间不足时保留原形，不扣次数。
-- 静止 3 秒自动固定，E 切换固定，正常移动解除。按住 Shift 可慢移，再按空格微调。F 放置分身，移开后生成，分身被击碎后可再次使用。换形和淘汰会清除分身。
+- 静止 3 秒自动固定，E 切换固定，正常移动解除。按住 Shift 可慢移，再按空格微调。F 在平地标记分身位置，移开 1.25 米后复查场地再生成。再按 F 或点取消可以放弃标记。分身被击碎后可再次使用。换形和淘汰会清除分身。
 - 开搜后左键闪光，右键鸣叫。每分钟自动鸣叫，主动鸣叫会重新计时。猎人收到近似方向和提示音。第 179 秒补一枚闪光，第 180 秒存活躲藏者强制换形，不消耗次数，猎人失去视野 10 秒。无法安全换形时保留原形。淘汰后可观战存活队友。
 - 猎人配发 M4A1-S，不开放商店。枪和刀打空扣 3 点生命，归零后等 30 秒复活。剩余 2 分钟、1 分钟时各随机给一名可行动猎人一枚扫描雷。用投掷键或扫描按钮投出，沿用现有手雷物理。爆开后标记半径 12 米内的静物、分身和伪装 5 秒，不造成伤害，不标注真假。
 - 变形次数、打空伤害、闪光和扫描范围等为本项目初始调参，见[规则参数](../../shared/prophunt.js)。闪光按所在位置和视线即时判定。暂未支持物件自由旋转、侧翻、工坊聊天指令及全部房主参数。
+- 顶部按身份统计猎人与躲藏者分别赢了几局。结算按实际参战者记录该局的阵营胜负、猎人找到人数与打空次数、躲藏者存活时长。仅在本房间保留，重连可恢复，观战不计入参战局数，不写入团队、生化战绩或云存档。
 
 ## 接入位置
 
@@ -63,6 +64,10 @@ node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 
 node --test tests/engine-prophunt-*.mjs tests/prophunt-gateway.mjs
 node scripts/bench-prophunt.mjs --seeds 24
 node scripts/qa-prophunt.mjs
+node scripts/qa-prophunt.mjs --webkit --portrait
+node scripts/qa-prophunt.mjs --compact
+node scripts/qa-fps-teardown.mjs --prophunt
+node scripts/infection-load.mjs --prophunt
 npm run test:engine
 npm run test:maps
 ```

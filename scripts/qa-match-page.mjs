@@ -80,12 +80,16 @@ export async function useMatchBuild(page, origin) {
   const dist = resolve(process.env.PERF_GAME_DIST || 'dist');
   const html = resolve(dist, 'private.html');
   if (!existsSync(html)) throw Error('Build the game before running browser tests');
-  const staticOrigin = await ensureLoopbackStaticOrigin(dist);
+  const useWebKit = page.context().browser()?.browserType().name() === 'webkit';
+  const staticOrigin = useWebKit ? null : await ensureLoopbackStaticOrigin(dist);
   const forwardToStatic = (route) => {
-    const pathname = new URL(route.request().url()).pathname;
-    return resolveMatchStaticFile(dist, pathname)
-      ? route.continue({ url: staticOrigin + pathname })
-      : route.fallback();
+    const { pathname, search } = new URL(route.request().url());
+    const file = resolveMatchStaticFile(dist, pathname);
+    if (!file) return route.fallback();
+    // WebKit treats a rewritten document as a navigation to the static port.
+    // The original host owns the relative /config and /ws routes.
+    return useWebKit ? route.fulfill({ path: file, contentType: MIME_BY_EXT[extname(file)] })
+      : route.continue({ url: staticOrigin + pathname + search });
   };
   await page.route(origin + '/play.html*', forwardToStatic);
   await page.route(origin + '/assets/*', forwardToStatic);

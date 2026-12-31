@@ -6,6 +6,10 @@ import { loadMap } from '../server/infection/maps.js';
 import { arenaProtocol, tickRate } from '../shared/arena.js';
 import { huntHp, huntRules } from '../shared/prophunt.js';
 import { matchModes } from '../shared/match-modes.js';
+import { huntControls, huntPrompt, huntStatus } from '../client/prophunt/presentation.js';
+import { recapLines } from '../client/prophunt/hud.js';
+import { arenaTouchActions } from '../client/arena/presentation.js';
+import { SnapshotReceiver } from '../shared/snapshot-delta.js';
 
 const map = await loadMap('depot');
 function connect(room) {
@@ -75,8 +79,17 @@ test('pure-human room stops on departure and surviving props win when the last h
   const r = new Room('TEST', { mode: 'prophunt', map, bots: 0 });
   const p = connect(r), q = connect(r);
   at(r.match, 55);
+  const actor = r.viewer(p);
+  actor.rerolls = 0;
+  actor.anchored = true;
+  const life = actor.state.life;
   r.disconnect(q, q.socket, true);
   assert.ok(r.match.lobby);
+  assert.equal(r.match.state.time, 0);
+  assert.equal(actor.rerolls, huntRules.rerolls);
+  assert.equal(actor.anchored, false);
+  assert.ok(actor.state.life > life);
+  assert.equal(r.input(p, { life, round: 1, seq: 6, reload: true }), false);
   const back = connect(r);
   assert.equal(r.match.remainingSeconds, 60);
   at(r.match, 60);
@@ -92,12 +105,15 @@ test('a real missed shot downs a hunter for 30 seconds, then a knife miss costs 
   press(m, '2', { fire: true, pitch: 1.4 });
   m.step();
   assert.equal(a.state.status, 'down');
+  assert.equal(m.personal(a.id).miss.lost, 1);
+  assert.equal(m.personal('1').miss, undefined);
   assert.equal(m.state.winner, null);
   const until = a.state.respawnAt;
   at(m, until - 1 / tickRate);
   assert.equal(a.state.status, 'down');
   at(m, until);
   assert.equal(a.state.life, 2);
+  assert.equal(m.personal(a.id).miss, undefined);
   assert.equal(a.state.hp, 100);
   assert.equal(a.kit.slots[0].id, 'm4a1');
   press(m, '2', { slot: 2 });
@@ -108,6 +124,138 @@ test('a real missed shot downs a hunter for 30 seconds, then a knife miss costs 
   press(m, '2', {});
   for (let i = 0; i < 10; i++) m.step();
   assert.equal(a.state.hp, 100 - huntRules.missDamage);
+  assert.equal(m.personal(a.id).miss.lost, huntRules.missDamage);
+  assert.match(huntPrompt(m.state, a.state, m.personal(a.id), true), /打空.*3/);
+  at(m, m.state.time + 1);
+  assert.equal(m.personal(a.id).miss, undefined);
+  m.finish('infected');
+  assert.equal(m.roundSummary(a.id).misses, 2);
+});
+
+test('decoy placement rejects reserved pads early, can be cancelled, and rechecks an occupied base', () => {
+  const m = players(), a = m.actors.get('1');
+  Object.assign(a.body, m.map.spawns[0], { grounded: true });
+  press(m, '1', { skill: true });
+  m.step();
+  assert.equal(m.personal('1').clone, false);
+  assert.match(m.personal('1').formHint, /平地/);
+  press(m, '1', {});
+  Object.assign(a.body, { x: 0, y: 0, z: 1, grounded: true });
+  press(m, '1', { skill: true });
+  m.step();
+  const pending = m.personal('1');
+  assert.ok(pending.placing);
+  const inspect = arenaTouchActions({ hunt: pending, alive: true, disguised: true }).inspect;
+  assert.equal(inspect.disabled, false);
+  assert.equal(inspect.label, '取消');
+  press(m, '1', {});
+  press(m, '1', { skill: true });
+  m.step();
+  assert.equal(m.personal('1').clone, false);
+  assert.match(m.personal('1').formHint, /取消/);
+  press(m, '1', {});
+  press(m, '1', { skill: true });
+  m.step();
+  assert.ok(a.pendingClone);
+  a.body.x = 2;
+  Object.assign(m.actors.get('3').body, { x: 0, y: 0, z: 1 });
+  m.step();
+  assert.equal(m.personal('1').clone, false);
+  assert.equal(m.sceneProps.items.length, 0);
+});
+
+test('mobile labels respect server cooldowns and use only the local call schedule', () => {
+  const m = players(), a = m.actors.get('1');
+  at(m, 65);
+  press(m, '1', { fire: true, alt: true, reload: true });
+  m.step();
+  const data = m.personal('1');
+  assert.equal(m.personal('2').nextCall, undefined);
+  const controls = huntControls(data, m.state);
+  assert.equal(controls.callDelay, 3);
+  assert.equal(controls.formDelay, 2);
+  const actions = arenaTouchActions({ hunt: controls, alive: true, disguised: true });
+  assert.ok(actions.altFire.disabled && actions.reload.disabled);
+  at(m, 69);
+  assert.equal(huntControls(m.personal('1'), m.state).callDelay, 0);
+  at(m, 120);
+  assert.match(huntPrompt(m.snapshot(), a.state, m.personal('1'), true), /自动鸣叫/);
+  at(m, 175);
+  assert.match(huntPrompt(m.state, a.state, m.personal('1'), true), /自动换形/);
+});
+
+test('private recaps follow a session across reconnect, not a spectator or a reused seat', () => {
+  const r = new Room('TEST', { mode: 'prophunt', map });
+  const p = connect(r), q = connect(r);
+  at(r.match, 60);
+  const late = connect(r);
+  r.match.finish('infected');
+  r.advance();
+  assert.equal(p.results.length, 1);
+  assert.equal(p.results[0].won, true);
+  assert.equal(q.results[0].won, false);
+  assert.equal(late.results, undefined);
+  r.disconnect(p, p.socket);
+  let last;
+  const resumed = r.connect({ readyState: 1, bufferedAmount: 0, send(s) { last = JSON.parse(s); } },
+    { version: arenaProtocol, mode: 'prophunt', resumeToken: p.secret });
+  assert.equal(p, resumed);
+  r.publish();
+  assert.deepEqual(last.me.results, p.results);
+  assert.equal(last.state.results, undefined);
+  r.disconnect(q, q.socket, true);
+  const newcomer = connect(r);
+  assert.equal(newcomer.id, q.id);
+  assert.equal(newcomer.results, undefined);
+  for (let i = 0; i < 6 * tickRate; i++) r.advance();
+  r.publish();
+  assert.equal(last.me.results, undefined);
+  r.match.finish('survivors');
+  r.advance();
+  r.publish();
+  assert.equal(p.results.length, 2);
+  assert.equal(late.results.length, 1);
+  assert.equal(newcomer.results.length, 1);
+  assert.equal(newcomer.results[0].round, 2);
+  assert.deepEqual(recapLines(last.me.results).map(line => line.role), ['躲藏者', '猎人']);
+  assert.deepEqual(last.me.results.map(line => line.won), [true, true]);
+  assert.equal(huntStatus(r.match.state, r.viewer(p).state, true, r.wins, 2, last.me).results, null);
+});
+
+test('blind hunters and late spectators receive no disguise positions, then recover across delta frames', () => {
+  const r = new Room('TEST', { mode: 'prophunt', map });
+  const receive = () => {
+    const receiver = new SnapshotReceiver();
+    const target = {};
+    target.peer = r.connect({ readyState: 1, bufferedAmount: 0, send(s) {
+      const msg = JSON.parse(s);
+      if (msg.type !== 'frame') return;
+      target.me = msg.me;
+      target.state = receiver.accept(msg.state);
+    } }, { version: arenaProtocol, mode: 'prophunt', snapshotDelta: 1 });
+    return target;
+  };
+  const hider = receive(), hunter = receive();
+  at(r.match, 60);
+  const late = receive();
+  r.publish();
+  assert.ok(hunter.state.props.length > 0 && late.state.props.length > 0);
+  r.viewer(hunter.peer).blindUntil = 65;
+  at(r.match, 62);
+  r.publish();
+  assert.equal(hunter.state.props.length, 0);
+  assert.ok(late.state.props.length > 0);
+  at(r.match, 180);
+  r.publish();
+  assert.equal(hunter.state.hunt.concealed, 10);
+  assert.equal(hunter.state.props.length, 0);
+  assert.equal(late.state.props.length, 0);
+  assert.equal(late.me, null);
+  assert.ok(hider.state.props.length > 0);
+  at(r.match, 190);
+  r.publish();
+  assert.equal(late.state.hunt.concealed, undefined);
+  assert.ok(hunter.state.props.length > 0 && late.state.props.length > 0);
 });
 
 test('stationary disguises lock, move off a decoy, reroll with health and regain the decoy', () => {

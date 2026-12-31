@@ -93,7 +93,16 @@ test('only a hunting player is held for hiding time, a disguised player gets abi
 
 test('repeated arena HUD mounts release their nodes and leave shared controls intact', t => {
   const shared = { id: 'shared' }, children = new Set([shared]);
-  const parent = { append: (...items) => items.forEach(item => children.add(item)) };
+  const recap = new Set();
+  const banner = {
+    append: (...items) => items.forEach(item => recap.add(item)),
+    classList: { remove() {} },
+  };
+  const parent = {
+    dataset: {}, classList: { remove() {} },
+    append: (...items) => items.forEach(item => children.add(item)),
+    querySelector: selector => selector === '#center-message' ? banner : [...children].find(item => '#' + item.id === selector),
+  };
   const original = globalThis.document;
   t.after(() => {
     if (original === undefined) delete globalThis.document;
@@ -102,12 +111,14 @@ test('repeated arena HUD mounts release their nodes and leave shared controls in
   globalThis.document = {
     querySelector: () => ({}), querySelectorAll: () => [],
     getElementById: id => id === 'hud' ? parent : undefined,
-    createElement: () => ({ remove() { children.delete(this); } }),
+    createElement: () => ({ dataset: {}, append() {}, remove() { children.delete(this); recap.delete(this); } }),
   };
   for (const mode of ['infection', 'prophunt', 'infection']) {
     const hud = mountArenaHUD({ mode, presentation: arenaPresentation(mode) });
     assert.deepEqual([...children].map(node => node.id), ['shared', 'phase', 'identity']);
+    assert.equal(recap.size, mode === 'prophunt' ? 1 : 0);
     hud.dispose();
+    assert.equal(recap.size, 0);
     assert.deepEqual([...children], [shared]);
   }
 });

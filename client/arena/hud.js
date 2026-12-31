@@ -40,7 +40,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       'round-time',
       Math.floor(state.remaining / 60) + ':' + String(state.remaining % 60).padStart(2, '0')
     );
-    const status = presentation.status(state, me, waiting, wins, totalRounds);
+    const status = presentation.status(state, me, waiting, wins, totalRounds, meData);
     const phaseText = overlay ? overlay.update(status) : status.phase;
     if (!overlay) text('phase', phaseText);
 
@@ -107,7 +107,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       winner: state.winner,
       action: skill,
       disguised,
-      hunt: state.hunt ? meData : null,
+      hunt: state.hunt ? presentation.controls?.(meData, state) ?? meData : null,
       near,
     };
   }

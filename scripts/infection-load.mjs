@@ -7,10 +7,17 @@ import { WebSocket } from 'ws';
 import { launch } from '../server/infection/host.js';
 import { protocol, tickRate, snapshotTicks, infectionRules } from '../shared/infection.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
+import { matchModes } from '../shared/match-modes.js';
 // Optional synchronized burst. Keep the original sustained-fire workload by default.
 const volley = process.argv.includes('--volley');
+const hunt = process.argv.includes('--prophunt');
+assert.ok(!hunt || !volley, 'Scan charges are not available at the start of a hunt');
+const mode = hunt ? 'prophunt' : 'infection';
+const seats = matchModes.modes[mode].capacity;
+const rooms = 64 / seats;
+const seconds = hunt ? matchModes.modes.prophunt.hideSeconds + 35 : 31;
 const volleyAt = infectionRules.warmup + 2;
-const h = await launch({ port: 0 });
+const h = await launch({ port: 0, mode, maxRooms: rooms });
 const all = [],
   intervals = [];
 let timer;
@@ -24,6 +31,7 @@ let errors = 0,
   blended = 0;
 async function join(room, idx) {
   const ws = new WebSocket('ws://127.0.0.1:' + h.port + '/ws');
+  all.push(ws);
   ws.on('error', () => errors++);
   if (volley) ws.utility = { owners: [], explosions: [], flights: new Set(), sent: false };
   const stream = (ws.stream = new SnapshotReceiver((ackSid) =>
@@ -39,6 +47,7 @@ async function join(room, idx) {
       ws.seat = d.id;
       return;
     }
+    if (d.type !== 'frame') { errors++; return; }
     const now = performance.now();
     if (last) intervals.push(now - last);
     last = now;
@@ -50,7 +59,8 @@ async function join(room, idx) {
     }
     if (Number.isSafeInteger(d.state.baseSid)) deltas++;
     if (state.round !== ws.snap?.round) ws.eventSeq = 0;
-    for (const event of state.events) {
+    const events = state.events ?? [];
+    for (const event of events) {
       if (event.seq <= ws.eventSeq) errors++;
       ws.eventSeq = event.seq;
       if (volley && event.kind === 'throw') ws.utility.owners.push(event.id);
@@ -72,16 +82,24 @@ async function join(room, idx) {
         previous.players.find((p) => p.id === ws.seat).life;
     ws.snap = state;
     if (ws.snap.phase !== 'warmup') active++;
-    shots += ws.snap.events.filter((e) => e.kind === 'shot').length;
-    changed += ws.snap.events.filter((e) => e.kind === 'infect').length;
-    if (ws.snap.players.length !== 16 || ws.snap.room !== room) errors++;
+    shots += events.filter((e) => e.kind === 'shot').length;
+    changed += events.filter((e) => e.kind === 'infect').length;
+    if (ws.snap.room !== room) errors++;
+    if (hunt) {
+      const me = state.players.find(p => p.id === ws.seat);
+      if (state.hunt?.hunters > 2 || state.hunt?.hiders > 6 ||
+          !me || !d.me || state.props.length > 72 ||
+          (me.role === 'hunter' && (state.players.some(p => p.role !== 'hunter') ||
+            ((state.phase === 'warmup' || d.me.blind) && state.props.length)))) errors++;
+    } else if (ws.snap.players.length !== seats) errors++;
   });
   await once(ws, 'open');
-  const ready = once(ws, 'message');
+  const ready = once(ws, 'message', { signal: AbortSignal.timeout(8000) });
   ws.send(
     JSON.stringify({
       type: 'join',
-      mode: 'infection',
+      mode,
+      ...(hunt && { propMoves: 1 }),
       version: protocol,
       room,
       weapon: 'p90',
@@ -90,15 +108,16 @@ async function join(room, idx) {
     })
   );
   ws.index = idx;
-  all.push(ws);
-  await ready;
+  const [first] = await ready;
+  const response = JSON.parse(first);
+  assert.equal(response.type, 'welcome', response.message ?? 'Missing room welcome');
   return room;
 }
 try {
   await Promise.all(
-    Array.from({ length: 4 }, async (_, group) => {
-      const room = await join('', group * 16);
-      await Promise.all(Array.from({ length: 15 }, (_, i) => join(room, group * 16 + i + 1)));
+    Array.from({ length: rooms }, async (_, group) => {
+      const room = await join('', group * seats);
+      await Promise.all(Array.from({ length: seats - 1 }, (_, i) => join(room, group * seats + i + 1)));
     })
   );
   const start = performance.now();
@@ -124,7 +143,8 @@ try {
           forward: 1,
           right: 0.3 * Math.sin(seq / 75),
           yaw: ws.index + seq / 100 - Math.round((ws.index + seq / 100) / 6.28) * 6.28,
-          fire: !volley || s.time >= volleyAt + infectionRules.throwRecovery,
+          fire: hunt ? seq % 18 === 1 : !volley || s.time >= volleyAt + infectionRules.throwRecovery,
+          ...(hunt && { alt: seq % 400 === 0, reload: seq % 240 === 0, use: seq % 239 === 1 }),
           ...(throwNow ? { throw: true } : {}),
           jump: seq % 38 === 1,
           skill: seq % 179 === 0,
@@ -132,7 +152,7 @@ try {
       );
     }
   }, 1000 / tickRate);
-  await wait(31000);
+  await wait(seconds * 1000);
   clearInterval(timer);
   intervals.sort((a, b) => a - b);
   const at = (q) => +intervals[Math.floor(intervals.length * q)].toFixed(2);
@@ -156,9 +176,10 @@ try {
       if (!volleys.has(room)) volleys.set(room, seen);
       else assert.deepEqual(seen, volleys.get(room), 'inconsistent events in ' + room);
     }
-    assert.equal(volleys.size, 4);
+    assert.equal(volleys.size, rooms);
   }
   const report = {
+    mode, seconds,
     map: h.map.key,
     rooms: h.rooms.size,
     alive: all.filter((s) => s.readyState === 1).length,
@@ -168,8 +189,8 @@ try {
     active,
     errors,
     ...(volley ? { confirmedThrows: [...volleys.values()].map((v) => v.owners.size) } : {}),
-    shots: shots / 16,
-    infections: changed / 16,
+    shots: shots / seats,
+    ...(hunt ? {} : { infections: changed / seats }),
     averagePayloadMbps: ((bytes * 8) / (performance.now() - start)) * 0.001,
     p50: at(0.5),
     p95: at(0.95),
@@ -179,12 +200,12 @@ try {
   };
   console.log(JSON.stringify(report));
   assert.equal(report.alive, 64);
-  assert.equal(report.rooms, 4);
+  assert.equal(report.rooms, rooms);
   assert.equal(errors, 0);
   assert.ok(deltas > 0 && blended > 0);
   assert.ok(active > 0 && shots > 0);
 } finally {
   clearInterval(timer);
   for (const ws of all) ws.terminate();
-  h.close();
+  await h.close();
 }

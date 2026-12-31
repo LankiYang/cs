@@ -89,15 +89,18 @@ export function arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, 
     ...(hunt && {
       buy: { hidden: true },
       interact: { hidden: !kit || !warm, label: '换点' },
-      utility: { hidden: !kit, label: '扫描 ×' + hunt.scans, disabled: !hunt.scans || warm },
+      utility: { hidden: !kit, label: '扫描 ×' + hunt.scans, disabled: !hunt.scans || warm || !!hunt.blind },
     }),
     ...(disguised && alive && {
       buy: { hidden: true },
-      fire: { label: '闪光 ×' + (hunt?.flashes ?? 0), disabled: warm || !hunt?.flashes },
-      altFire: { label: '鸣叫', disabled: warm },
-      reload: { label: '变形 ×' + (hunt?.rerolls ?? 0), disabled: !hunt?.rerolls, required: true },
+      fire: { label: hunt?.flashDelay ? '闪光 ' + hunt.flashDelay + 's' : '闪光 ×' + (hunt?.flashes ?? 0),
+        ariaLabel: '释放闪光', disabled: warm || !hunt?.flashes || !!hunt?.flashDelay },
+      altFire: { label: hunt?.callDelay ? '鸣叫 ' + hunt.callDelay + 's' : '鸣叫', disabled: warm || !!hunt?.callDelay },
+      reload: { label: hunt?.formDelay ? '变形 ' + hunt.formDelay + 's' : '变形 ×' + (hunt?.rerolls ?? 0),
+        disabled: !hunt?.rerolls || !!hunt?.formDelay, required: true },
       interact: { label: hunt?.frozen ? '解锁' : '固定' },
-      inspect: { ...action, disabled: !!hunt?.clone },
+      inspect: { ...action, ...(hunt?.placing && { label: '取消', ariaLabel: '取消分身' }),
+        disabled: !!hunt?.waiting || (!!hunt?.clone && !hunt?.placing) },
     }),
   };
 }

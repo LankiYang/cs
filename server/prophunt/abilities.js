@@ -17,10 +17,16 @@ export function disguiseActions(match, a, now, released) {
   const b = a.body, keys = a.input;
   if (a.clone && !match.sceneProps.isBreakable(a.clone)) a.clone = null;
   if (a.edges.skill) {
-    if (a.clone || a.pendingClone) hint(a, now, '分身已放置');
+    if (a.pendingClone) {
+      a.pendingClone = null;
+      hint(a, now, '已取消分身');
+    } else if (a.clone) hint(a, now, '分身已放置');
     else if (b.grounded) {
-      a.pendingClone = { x: b.x, y: b.y, z: b.z, form: a.form, hp: 1 };
-      hint(a, now, '移开以留下分身');
+      const point = { x: b.x, y: b.y, z: b.z, form: a.form, hp: 1 };
+      if (match.sceneProps.placement(point, match.actors.values(), match.reservedPositions, a)) {
+        a.pendingClone = point;
+        hint(a, now, '移开以留下分身');
+      } else hint(a, now, '换到平地，避开出生点和障碍');
     } else hint(a, now, '落地后放置分身');
   }
   // Never put a solid collider inside the caster.
@@ -41,7 +47,7 @@ export function disguiseActions(match, a, now, released) {
   a.toggleFreeze = false;
   if (!released) return;
   if (now >= a.nextCall || (a.edges.call && now >= a.callReady)) {
-    a.callReady = now + 3;
+    a.callReady = now + rules.callCooldown;
     a.nextCall = now + rules.tauntEvery;
     for (const hunter of match.actors.values()) {
       if (!hunter.spec.gun || hunter.state.status !== 'alive') continue;
@@ -54,7 +60,7 @@ export function disguiseActions(match, a, now, released) {
   }
   if (a.edges.flash && a.flashes && now >= a.flashReady) {
     a.flashes--;
-    a.flashReady = now + 1;
+    a.flashReady = now + rules.flashCooldown;
     const origin = eye(b);
     for (const h of match.actors.values()) {
       if (h.spec.gun && h.state.status === 'alive' && distance(origin, eye(h.body)) <= rules.flashRadius &&

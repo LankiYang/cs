@@ -31,22 +31,31 @@ export class SceneProps {
 
   get items() { return this.#items; }
 
-  spawn(spec, actors, reserved) {
+  // The caster may stand on a planned decoy. Always repeat every check,
+  // including the caster, before the final placement becomes solid.
+  placement(spec, actors, reserved, ignore = null) {
     const shape = entityForm(spec?.form);
     if (!shape || this.#entries.size >= maxSceneProps) return false;
     const { x, y, z, hp } = spec;
     if (![x, y, z].every(n => Number.isFinite(n) && Number.isSafeInteger(Math.round(n * 100)))) return false;
     if (hp !== undefined && !(Number.isSafeInteger(hp) && hp > 0)) return false;
-    const prop = propView(randomUUID(), shape.id, spec);
+    const prop = propView(null, shape.id, spec);
     if (!grounded(prop, shape) || overlapsProp(prop, shape.height, shape, this.#items)) return false;
     const placement = [prop];
     for (const a of actors) {
-      if (a.state.status === 'alive' && overlapsProp(a.body, a.body.height, entityForm(a.form), placement)) return false;
+      if (a !== ignore && a.state.status === 'alive' && overlapsProp(a.body, a.body.height, entityForm(a.form), placement)) return false;
     }
     for (const spawn of reserved) {
       if (overlapsProp(spawn, STAND_HEIGHT, null, placement)) return false;
     }
-    this.#entries.set(prop.id, { hp });
+    return prop;
+  }
+
+  spawn(spec, actors, reserved) {
+    const prop = this.placement(spec, actors, reserved);
+    if (!prop) return false;
+    prop.id = randomUUID();
+    this.#entries.set(prop.id, { hp: spec.hp });
     this.#items = Object.freeze([...this.#items, Object.freeze(prop)].sort(propOrder));
     return prop.id;
   }

@@ -1,30 +1,179 @@
 .prophunt #hud[data-side="hider"] #weapon-name {
   display: none;
 }
-.prophunt #hud #identity {
+.prophunt #hud {
   --role-accent: #99d8ff;
+  --hunt-panel: linear-gradient(105deg, #0f1924f7, #112031d9);
+}
+.prophunt #hud[data-side="hider"] {
+  --role-accent: #ffe095;
+}
+.prophunt #hud #phase,
+.prophunt #hud #identity {
+  background: var(--hunt-panel);
+  font-variant-numeric: tabular-nums;
+}
+.prophunt .hunt-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--role-accent);
+  transform-origin: left;
+}
+.prophunt #hud #identity {
+  display: flex;
+  align-items: center;
   border-inline-start: 3px solid var(--role-accent);
   color: var(--role-accent);
   letter-spacing: 0.04em;
 }
-.prophunt #hud[data-side="hider"] #identity {
-  --role-accent: #ffe095;
+.prophunt #identity[data-pin]::before,
+.prophunt #identity[data-call]::after {
+  font-size: .92em;
+  color: #e2edf6;
+  letter-spacing: 0;
 }
-.prophunt #hud[data-side="hider"] #interact-prompt {
-  top: max(120px, 22%);
+.prophunt #identity[data-pin]::before {
+  content: attr(data-pin);
+  margin-right: .75em;
+  padding-right: .75em;
+  border-right: 1px solid #ffffff40;
+  color: #91e5c1;
+}
+.prophunt #identity[data-call]::after {
+  content: attr(data-call);
+  margin-left: .75em;
+  padding-left: .75em;
+  border-left: 1px solid #ffffff40;
+}
+.prophunt #hud #interact-prompt {
+  top: max(133px, 21%);
   bottom: auto;
-}
-@media (max-height: 540px), (max-width: 900px) {
-  .prophunt #hud[data-side="hider"] #interact-prompt {
-    top: max(82px, 22%);
-  }
+  min-width: 0;
+  width: max-content;
+  max-width: 74vw;
 }
 .prophunt #hud #interact-text {
-  background: #101820d9;
-  border: 1px solid #ffe09542;
-  color: #fff3d6;
-  padding: 0.35em 0.75em;
-  white-space: nowrap;
+  display: block;
+  background: var(--hunt-panel);
+  border: 1px solid #ffffff24;
+  color: #fff;
+  padding: .42em .85em;
+  text-wrap: balance;
+  line-height: 1.4;
+}
+.prophunt #hud.hunt-intro #interact-text {
+  color: var(--role-accent);
+  font-weight: 700;
+  border-inline: 2px solid var(--role-accent);
+}
+.prophunt #hud[data-hunt-cue="miss"] #interact-text {
+  color: #ffbfb3;
+  background: #351a1af5;
+  border-color: #ff867288;
+}
+.prophunt #hud[data-hunt-cue="sound"] #interact-text,
+.prophunt #hud[data-hunt-cue="alert"] #interact-text {
+  color: #ffdf96;
+  border-color: #e9b65399;
+  font-weight: bold;
+}
+.prophunt .hunt-recap:empty {
+  display: none;
+}
+.prophunt:has(#center-message.hunt-ended) #touch-controls > :not(.touch-toolbar),
+.prophunt:has(#center-message.hunt-ended) #hud #identity {
+  visibility: hidden;
+}
+body.prophunt.arena-match #hud #center-message.hunt-ended {
+  --recap-gold: #f4ce83;
+  top: 46%;
+  box-sizing: border-box;
+  width: min(414px, 89vw);
+  gap: 10px;
+  padding: 16px 20px 14px;
+  border-top: 2px solid var(--recap-gold);
+  background: linear-gradient(120deg, #101e2cf7, #0e1721ef 80%);
+  box-shadow: 0 8px 30px #0005;
+  color: #f1f7ff;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+body.prophunt #hud #center-message.hunt-ended > b {
+  font-weight: 750;
+  letter-spacing: .07em;
+  color: var(--recap-gold);
+}
+.prophunt .hunt-round {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 3.7em 4.3em 1fr 1.7em;
+  text-align: left;
+  padding-block: .56em;
+  border-top: 1px solid #ffffff24;
+}
+.prophunt #hud #center-message .hunt-round > b {
+  font-size: 1em;
+  letter-spacing: .02em;
+  font-weight: 700;
+}
+.prophunt .hunt-round > span:first-child {
+  color: #a4b4c7;
+  font-size: .91em;
+}
+.prophunt .hunt-round .won,
+.prophunt .hunt-round .lost {
+  font-size: 1.05em;
+  color: #96f1d2;
+  text-align: center;
+  line-height: 1.5;
+  background: #65ffb51c;
+}
+.prophunt .hunt-round .lost {
+  color: #ffbaab;
+  background: #f88d781c;
+}
+.prophunt .hunt-total {
+  padding-top: .8em;
+  border-top: 1px solid #ffffff24;
+  font-size: .95em;
+  color: #c8d6e6;
+}
+@media (max-height: 540px), (max-width: 900px) {
+  .prophunt #hud #interact-prompt {
+    top: max(84px, 21%);
+    font-size: 12px;
+  }
+  body.prophunt.arena-match #hud #center-message.hunt-ended {
+    top: 49%;
+    width: min(354px, 90vw);
+    padding: 10px 12px;
+    font-size: clamp(10px, 3.2vw, 12px);
+    gap: 6px;
+  }
+}
+.prophunt.touch-device #hud #interact-prompt {
+  top: calc(64px + var(--safe-top, 0px));
+}
+@media (orientation: portrait) {
+  .prophunt.touch-device #hud #interact-prompt {
+    top: max(calc(144px + var(--safe-top, 0px)), 23%);
+    max-width: 85vw;
+  }
+  .prophunt.touch-device #hud #identity {
+    bottom: calc(94px + var(--safe-bottom, 0px));
+  }
+}
+@media (orientation: landscape) and (max-height: 340px) {
+  .prophunt #hud .hunt-round {
+    padding-block: .3em;
+  }
+  body.prophunt.arena-match #hud #center-message.hunt-ended {
+    gap: 4px;
+    padding-block: 6px;
+    width: min(310px, 63vw);
+    font-size: 10px;
+  }
 }
 #hunt-blind:not([hidden]) {
   position: fixed;
@@ -32,8 +181,14 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  background: #dce4ed;
+  background: #c7d4df;
   color: #152333;
-  font: bold 22px system-ui;
+  font: bold clamp(15px, 2.1vw, 22px) system-ui;
+  text-shadow: none;
   pointer-events: none;
+}
+#hunt-blind.switching {
+  background: radial-gradient(ellipse at center, #23384b, #0a121d);
+  color: #d7ebfa;
+  letter-spacing: .06em;
 }
