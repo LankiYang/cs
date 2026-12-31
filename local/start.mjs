@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hasPerf8Maps } from './perf8-maps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mapRoot = path.join(root, 'artifacts/performance-maps/maps-v1');
@@ -18,6 +19,10 @@ for (const file of [path.join(mapRoot, 'catalog.json'), path.join(root, 'dist/pr
     console.error('运行资源尚未安装，请先执行 npm run setup:local');
     process.exit(1);
   }
+}
+
+if (!hasPerf8Maps(mapRoot)) {
+  console.warn('Perf8 地图未装齐，可能显示简化画面。请运行 npm run setup:maps 后重启服务。');
 }
 
 const base = 'http://127.0.0.1:' + port + '/perf/';

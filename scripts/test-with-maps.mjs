@@ -5,8 +5,10 @@ import { accessSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
+import { syncPerf8Maps } from '../local/perf8-maps.mjs';
 
 const root = resolve('artifacts/performance-maps/maps-v1');
+await syncPerf8Maps({ root, cache: resolve('.downloads'), check: true });
 const mirage = join(root, 'de_mirage');
 for (const id of ['de_mirage', 'de_nuke']) {
   const file = join(root, id, 'compiled/map.json');

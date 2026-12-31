@@ -2,7 +2,13 @@
 
 > 首次安装九图环境请看[本地使用说明](../本地使用说明.md)。本页记录素材来源、独立下载工具和使用边界。
 
-这个仓库保存游戏代码、资源索引和项目截图。地图模型、纹理、武器、动作和声音等大文件由资源下载器恢复到 `public/assets/`，避免把数百 MB 二进制文件写进 Git 历史。
+这个仓库保存游戏代码、资源索引和项目截图。武器、动作和声音等大文件由资源下载器恢复到 `public/assets/`。九张常规地图放在 `artifacts/performance-maps/maps-v1/`。
+
+## 九图版本
+
+上游 `online-v1.4.0-perf.6.2` 的 `maps-v1.tgz` 提供基础数据。项目的 [Perf8 清单](../config/perf8-maps.json) 单独固定了 Toy `v150428` 的九份 P8B、九份 MGP 和九份 VIDX。九份导航校验文件由 [项目编码器](../shared/compact-nav-audit.js) 从基础包生成。发行包随附其中六份，另外三份供本地使用。
+
+升级清单时，核对每张图的来源和碰撞标识，并更新原始文件字节数及 SHA-256。执行 `npm run setup:maps` 和 `npm run maps:check` 后，在本地检查 `/perf/offline-maps.json` 中的九个 `perf8Render` 条目。不要提交下载缓存或编译后的地图。
 
 ## 已有 Toy 资源的电脑
 

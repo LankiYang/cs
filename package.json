@@ -6,6 +6,8 @@
   "description": "Dust2 inspired personal browser FPS with authoritative multiplayer and bots",
   "scripts": {
     "setup:local": "node local/install.mjs",
+    "setup:maps": "node local/install.mjs --maps-only --no-build",
+    "maps:check": "node local/install.mjs --check-maps",
     "play": "node local/start.mjs",
     "play:open": "node local/start.mjs --open",
     "play:lan": "node local/start.mjs --lan --open",

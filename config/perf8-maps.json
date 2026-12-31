@@ -1,0 +1,78 @@
+{
+  "release": "v150428",
+  "baseURL": "https://nb.lwjoffer.com/cs2-cdn/maps/",
+  "maps": {
+    "de_dust2": {
+      "sourceSha256": "51d6bb432b6553bfae6c38219a527c5de2464a2b107080f2b8be7d8427ebb885",
+      "physicsSha256": "83075b2101da704f69270df22f6ff03da561a5df26a5b556a5e43ef043abf21b",
+      "perf8": { "bytes": 19063636, "sha256": "41cf830679de974b1982b5e257d07d9cbdc3a12acfe9425969f7bce1161df693" },
+      "mesh": { "bytes": 5545317, "sha256": "eff72af618adbdf57b694741fef08036d3351bbcc5ef1af3163a092450f981f9" },
+      "physics": { "bytes": 4337809, "sha256": "80b361024e15b59007b354d3c11764e302f5470e9ca8c829803bc1adffbc88a5" },
+      "navAudit": { "bytes": 39149, "sha256": "6c84d24cf73a9261bf2486d9b408de538da035d50227c02bc1bf3e5140d3b7f9" }
+    },
+    "de_mirage": {
+      "sourceSha256": "e66cdf1ae6a976f6f6ba510a2addd04b25a4c1cfd811f51f1ef13f0954e6e350",
+      "physicsSha256": "f76f6fd83d4283e308ca89340dff8d5e7fc60d8c34ea21d13ab20eda23a51399",
+      "perf8": { "bytes": 14930652, "sha256": "a4736badc04b5bc4af02c1d1793c6f06dc8b46d36bde9cc24b8480bb459e1fb0" },
+      "mesh": { "bytes": 3904764, "sha256": "32e6a8bc713d2c13e42eff8d3c6947f1c14eb984b4561aa76dfbf46a233afd24" },
+      "physics": { "bytes": 1450916, "sha256": "7449d2863f16095e19e6e69afe0df4499a297908f4f0f09fb610952978a2f8be" },
+      "navAudit": { "bytes": 40892, "sha256": "3a2a2c03f5e1593d44dc8969a9ade8b1682332086b6655cae93edcc5566c6f24" }
+    },
+    "de_inferno": {
+      "sourceSha256": "bfe3d8a996feb43962b11a51acd76068fd001f793fa750f7df5cf7d9d23a9d89",
+      "physicsSha256": "c7905b9e0e97d8391feb7acf7d7e0e9bd9a63f090e2cce7fb1fa75a6cac05b4a",
+      "perf8": { "bytes": 22174618, "sha256": "758d7476f462237f81b5a8d9782a88eb6502802bc1bad907dec7379ef6c54179" },
+      "mesh": { "bytes": 8263147, "sha256": "163e1c5f619a1f7f7c8dd5383e9f4b7febf71c2f6f8f9d866f535c36bbc10eb7" },
+      "physics": { "bytes": 27377778, "sha256": "3287a31f394bb95a138dffeaaef5be1cd2dd6915b1fc0b3e908675f272a07af8" },
+      "navAudit": { "bytes": 46051, "sha256": "92c11b6edeb2021dcdbc2681f343381979c4fdc9b333c69f05e8b9c872342371" }
+    },
+    "de_nuke": {
+      "sourceSha256": "ab56860b13c86ead3f0f17f1488e4cec44ac0208dbfdda9f1fecb5d5e769d4a7",
+      "physicsSha256": "9daae8f8ecfb52c92edfc10d096701e51f3ea24897b050158826bca9136082ab",
+      "perf8": { "bytes": 14841170, "sha256": "eaf5486859a651dc80a4b7d169cda6f7f0875418103dd8551f9e4672c46a3d2d" },
+      "mesh": { "bytes": 5997652, "sha256": "3c315b73fe5f013e28fc14845719e49b99dccf8d66e66557748427f5c0b87a7a" },
+      "physics": { "bytes": 1913345, "sha256": "80583012b07ce798ec9ddaf706b489577bafbb6c7f134cc87476c532591eea82" },
+      "navAudit": { "bytes": 48157, "sha256": "8efe0383ed065ce8f5e93a977d513643caf3d503ad688a187c02b0c7469a3c49" }
+    },
+    "de_ancient": {
+      "sourceSha256": "6e54d22ff86709d71843b52febbfe6fcd48633a20b6a2b25c6ffbdf0b796d712",
+      "physicsSha256": "1a9a2ea9aa1b52929a48d3e3aad09e1d788feeba1a9945e134b08577129b9477",
+      "perf8": { "bytes": 19792930, "sha256": "62b822a0b5664be60c388b0ad16e860ea8de8644b720f01fba3b1e26a9fc9ae9" },
+      "mesh": { "bytes": 6734022, "sha256": "1ff36052a22a8e8cf38d525924e11e45ec91564c0806196056ce97381432c3ab" },
+      "physics": { "bytes": 9427516, "sha256": "45b0ab94187af8476dca44445f6ae14dab8ac8136b3643334dcecdff36a640c7" },
+      "navAudit": { "bytes": 32391, "sha256": "ffdfb379ded90b2ae5f2d6d48210be99a5f5ccbb8ba61133921e323ae97c0f3d" }
+    },
+    "de_anubis": {
+      "sourceSha256": "bca91cee11592c65c2869c599769232f29335458376ed90431a013b58c938e07",
+      "physicsSha256": "af7736429912911e1faeeebf5a077fcc7a628f91c9f3409fd19ad317ed6fb65a",
+      "perf8": { "bytes": 17274684, "sha256": "a7d7c296113abdb84d439790fc00894d8432f32334781405ef76f188f3c3a16b" },
+      "mesh": { "bytes": 5316942, "sha256": "09da078680e083a176c9442c6e74229e5fd18b65be1243489f192fdfa586c636" },
+      "physics": { "bytes": 7642584, "sha256": "5a34be8ab827bc13f2aab1e7c7b1931bd106dc41c29d26dfa83d3a3b0c0524d2" },
+      "navAudit": { "bytes": 42651, "sha256": "66712d94e19e968e67a171f925c903844943151869224c8560e9d544ab6e1146" }
+    },
+    "de_cache": {
+      "sourceSha256": "a53d4294883fb2c51025cfa3d4208fa396494f9492ebd51ea7138e8a231aefcd",
+      "physicsSha256": "e1b05ef5ad1428487581e25f2c05be654f56f43247bc4d113bcc3ad108d70e9a",
+      "perf8": { "bytes": 14755422, "sha256": "2a3d1a00637871eafde696c11ac38c429b672b276eafe8469be4f1eacccc796e" },
+      "mesh": { "bytes": 4808378, "sha256": "d0c9fd4330170d37da1b23f5207352fa63066dbeea939752c038a1cdf6feec03" },
+      "physics": { "bytes": 16367797, "sha256": "e2a016843501b24919ba3cec3582051b0a95bb7e1bddf0c0f5648751c81a99f8" },
+      "navAudit": { "bytes": 34422, "sha256": "18082b9f74bf7cc97c84fe3d55613ebbacec8c9fc22367702e1b0b2bcd3a4b75" }
+    },
+    "de_train": {
+      "sourceSha256": "25ce48e473486bd7057b297cc1b6bf9ff239dc08fd161ddb1fd7e5f7aab47732",
+      "physicsSha256": "7e6b775731c81ca571c3ac5e58095cb9f8fb4770fe9d3975eb60e01c8a8a0d75",
+      "perf8": { "bytes": 15915168, "sha256": "c6aec4d3d8677ace07f51b9c53ccf05a29e55111902e5c892cb83e0c17321f8b" },
+      "mesh": { "bytes": 9396407, "sha256": "d4270fd09c718eb6507616f37cac5d00a47ef6f85930b17138b8509236a8a684" },
+      "physics": { "bytes": 15433943, "sha256": "e766f89bdd13d64377bca47650f53218d319dd2773969c3abfaf3152f778a695" },
+      "navAudit": { "bytes": 32902, "sha256": "99c26ade2d5faf82f163c0ce35b67d3286192b49344fbb29be0449ca2af29d68" }
+    },
+    "de_vertigo": {
+      "sourceSha256": "77b0afd6d2f3332255cc5bceb9377e6ce8413ae0955106242ee2927e734cdac4",
+      "physicsSha256": "5dac5dca9a78e64f392df5f8d6e1a577f05538fe359da042fe6b1d3fa01d8171",
+      "perf8": { "bytes": 10813380, "sha256": "98cc585703eadd8c6fbcb0cd777dac0a28c2332d9d656562cc86e9cb89e35e2f" },
+      "mesh": { "bytes": 4059560, "sha256": "404ce04e7185ccb26afe2253362d24e2aa31b6a65c4f21dafd39eadb7a4837a6" },
+      "physics": { "bytes": 2123672, "sha256": "dfb804eaa0f6d073bc9ebf31941f316de844e5ab68a942aa617747c6684f9f7d" },
+      "navAudit": { "bytes": 34531, "sha256": "5d235d30437e45cd5a43b70a9cc5f098b9ec3ff8370b623a5c187963a3cfd041" }
+    }
+  }
+}

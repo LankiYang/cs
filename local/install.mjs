@@ -1,4 +1,5 @@
 import { repositoryAssets } from './repository-assets.mjs';
+import { hasBaseMaps, syncPerf8Maps } from './perf8-maps.mjs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
@@ -77,12 +78,19 @@ async function download(release) {
 }
 
 async function main() {
+  if (process.argv.includes('--check-maps')) {
+    await syncPerf8Maps({ root: mapRoot, cache, check: true });
+    return;
+  }
   await mkdir(cache, { recursive: true });
   const downloadsOnly = process.argv.includes('--download-only');
+  const keep = process.argv.includes('--keep-downloads');
   const selected = process.argv.includes('--maps-only') ? releases.slice(0, 1) : releases;
   await Promise.all(selected.map(async release => {
     const marker = path.join(cache, release.name + '.installed.json');
-    if (!downloadsOnly && existsSync(marker) && existsSync(path.join(release.destination, release.name === 'maps-v1.tgz' ? 'catalog.json' : 'assets'))) {
+    const installed = release.name === 'maps-v1.tgz'
+      ? hasBaseMaps(mapRoot) : existsSync(path.join(release.destination, 'assets'));
+    if (!downloadsOnly && existsSync(marker) && installed) {
       if (JSON.parse(await readFile(marker, 'utf8')).sha256 === release.sha256) return;
     }
     const archive = await download(release);
@@ -93,15 +101,17 @@ async function main() {
     await writeFile(marker, JSON.stringify({ sha256: release.sha256, installedAt: new Date().toISOString() }, null, 2));
     console.log(release.name + ': installed');
   }));
-  if (!downloadsOnly) {
+  // The upstream archive marker covers the base map only. Upgrade existing installs too.
+  await syncPerf8Maps({ root: mapRoot, cache, downloadOnly: downloadsOnly, keep });
+  if (!downloadsOnly && !process.argv.includes('--no-build')) {
     if (!existsSync(path.join(root, 'node_modules/vite'))) await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci']);
     // The local gateway serves public/ directly; avoid a second copy of the media.
     process.env.DUSTII_REVIEW_BUILD = '1';
     await run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'build']);
-    if (!process.argv.includes('--keep-downloads')) {
-      await Promise.all(selected.map(release => rm(path.join(cache, release.name), { force: true })));
-    }
     console.log('Ready. Run npm run play');
+  }
+  if (!downloadsOnly && !keep) {
+    await Promise.all(selected.map(release => rm(path.join(cache, release.name), { force: true })));
   }
 }
 

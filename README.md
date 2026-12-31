@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-准备 Node.js 22.12.0 或更高版本、npm、curl 和 tar。在项目根目录运行以下命令。首次安装约需下载 1.2 GB，之后只需运行第二行。
+准备 Node.js 22.12.0 或更高版本、npm、curl 和 tar。在项目根目录运行以下命令。首次安装约需下载 1.5 GB，之后只需运行第二行。
 
 ```sh
 npm run setup:local
@@ -14,6 +14,8 @@ npm run play
 ```
 
 打开[本机大厅](http://127.0.0.1:3240/perf/)。在启动服务的终端按 `Ctrl+C` 停止。macOS 也可以直接双击 [启动网页CS.command](启动网页CS.command)。
+
+旧环境只更新九张地图时，停止本地服务，运行 `npm run setup:maps` 后重新启动。可用 `npm run maps:check` 离线检查 Perf8 文件。
 
 ## 按任务查找文档
 
