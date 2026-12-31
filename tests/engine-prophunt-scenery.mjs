@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { dustTests } from './fixtures/dust-hunt.mjs';
+import { arenaMode } from '../server/arena-modes.js';
+import { cycleDisguise } from '../server/prophunt/disguise.js';
+import { navigation } from '../server/engine/arena-navigation.js';
+import { maxSceneProps } from '../server/engine/scene-props.js';
+import { disguiseActions } from '../server/prophunt/abilities.js';
+import { loadDustMap } from '../server/prophunt/dust-map.js';
+import { PropHuntMatch } from '../server/prophunt/match.js';
+import { MAP } from '../shared/map-data.js';
+import { entityForm, huntForms } from '../shared/entity-forms.js';
+import { createPlayerState, floorHeight, isHullClear, raycastWorld, stepPlayer } from '../shared/physics.js';
+
+const map = dustTests.skip ? null : loadDustMap();
+const nav = map && navigation(map);
+const match = (seed, round) => new PropHuntMatch({ map, nav, seed, round, shuffleSeats: true });
+const layout = m => m.sceneProps.items.map(p => [p.form, p.x, p.y, p.z]).sort();
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+test('Dust2 mixes cargo clusters and loose items near walls on walkable ground across both rotations', dustTests, () => {
+  const axes = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const spawns = Object.values(MAP.spawns).flat();
+  for (let seed = 0; seed < 16; seed++) {
+    const first = match(seed, 1), second = match(seed, 2);
+    assert.deepEqual(layout(first), layout(match(seed, 1)));
+    assert.notDeepEqual(layout(first), layout(second));
+    for (const m of [first, second]) {
+      const { items } = m.sceneProps;
+      let loose = 0, clusters = 0;
+      for (const p of items) {
+        const { width, depth } = entityForm(p.form);
+        for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+          const h = floorHeight(p.x + dx * (width / 2 - .001), p.z + dz * (depth / 2 - .001), p.y + .05, .1);
+          assert.ok(h !== null && Math.abs(h - p.y) < .02);
+        }
+        const origin = { x: p.x, y: p.y + .45, z: p.z };
+        assert.ok(axes.some(([x, z]) => raycastWorld(origin, { x, y: 0, z }, 2.15) != null &&
+          raycastWorld(origin, { x: -x, y: 0, z: -z }, 2.35) == null));
+        assert.ok(spawns.every(q => distance(p, q) > 2));
+        const neighbours = items.filter(q => p !== q && distance(p, q) < 1.4);
+        if (!neighbours.length) loose++;
+        if (neighbours.length > 1) clusters++;
+      }
+      assert.ok(loose >= 4 && clusters >= 1);
+      assert.ok(items.filter(p => p.x > 20 && p.z < -60 && p.y > 2).length >= 5);
+      assert.ok(items.filter(p => p.x < -30 && p.z < -45).length >= 5);
+      assert.ok(items.filter(p => Math.abs(p.x) < 14 && p.z < -30 && p.z > -39).length >= 5);
+    }
+  }
+});
+
+test('every Dust2 spawn retains an unobstructed bot route to A, B and mid', dustTests, () => {
+  const targets = [{ x: 25, y: 2.5, z: -64 }, { x: -39, y: .18, z: -68 }, { x: -2, y: .05, z: -36 }];
+  for (const target of targets) assert.ok(isHullClear(target));
+  for (const round of [1, 2]) {
+    const m = match(17, round);
+    for (const target of targets) for (const spawn of map.spawns) {
+      const path = m.nav.path(spawn, target);
+      assert.ok(path.length);
+      assert.ok(path.every((p, i) => !m.world.blocked(path[i - 1] ?? spawn, p, .08)));
+    }
+  }
+});
+
+test('a blocked Dust2 row uses spare space while preserving all forms and reserved pads', dustTests, () => {
+  const baseline = match(17, 1);
+  const pad = baseline.sceneProps.items.find(p =>
+    baseline.sceneProps.items.filter(q => p !== q && distance(p, q) < 1.4).length > 1);
+  class WithReservedPad extends PropHuntMatch {
+    get reservedPositions() { return [...super.reservedPositions, pad]; }
+  }
+  const m = new WithReservedPad({ map, nav, seed: 17, round: 1, shuffleSeats: true });
+  const forms = m => m.sceneProps.items.map(p => p.form).sort();
+  assert.deepEqual(forms(m), forms(baseline));
+  assert.ok(m.sceneProps.items.every(p => distance(p, pad) > 2));
+});
+
+test('all six hiders can leave a decoy alongside 54 Dust2 props', dustTests, () => {
+  const m = match(5, 1);
+  const hiders = [...m.actors.values()].filter(a => a.form);
+  assert.equal(hiders.length, 6);
+  // A different rotation supplies real, walkable positions unused this round.
+  const unused = match(5, 2).sceneProps.items.filter(p =>
+    m.sceneProps.items.every(q => distance(p, q) > .98));
+  for (const a of hiders) {
+    const { x, y, z } = unused.pop();
+    a.pendingClone = { x, y, z, form: a.form, hp: 1 };
+    disguiseActions(m, a, 0, false);
+    assert.ok(m.sceneProps.isBreakable(a.clone));
+  }
+  assert.equal(m.sceneProps.items.length, 60);
+  assert.ok(m.sceneProps.items.length < maxSceneProps);
+});
+
+test('hunters switch pads without blocking the hider camera on both sides', dustTests, () => {
+  for (const round of [1, 2]) for (let seed = 0; seed < 16; seed++) {
+    const m = match(seed, round);
+    m.step();
+    const hunters = m.snapshot().players.filter(p => p.role === 'hunter');
+    assert.equal(hunters.length, 2);
+    assert.ok(hunters.every(p => p.ground));
+    const players = [...m.actors.values()];
+    const hiders = players.filter(p => p.form);
+    for (const a of players.filter(p => !p.form)) {
+      for (const hider of hiders) assert.ok(distance(a.body, hider.body) > 30);
+      const before = a.start;
+      m.applyInput(a, { use: true, seq: 1 });
+      assert.notDeepEqual(a.start, before);
+      for (const hider of hiders) assert.ok(distance(a.start, hider.body) > 30);
+    }
+  }
+});
+
+test('new room seed cannot cancel the second round Dust2 side swap', dustTests, () => {
+  const first = match(12, 1);
+  const second = new PropHuntMatch({ map, nav, seed: 13, round: 2, ...arenaMode('prophunt').nextRound(first) });
+  assert.equal(second.pads.hunter, first.pads.hider);
+  assert.equal(second.pads.hider, first.pads.hunter);
+});
+
+test('grounded hiders can change between every pair of disguises on each Dust2 spawn', dustTests, () => {
+  const m = match(12, 1);
+  const a = m.actors.get('1');
+  for (const other of m.actors.values()) if (a !== other) other.state.status = 'idle';
+  for (const pad of map.spawns) for (const [i, from] of huntForms.entries()) {
+    const settled = createPlayerState(pad);
+    for (let t = 0; t < 30; t++) stepPlayer(settled, {}, 1 / 30, from);
+    assert.ok(settled.grounded);
+    for (let offset = 1; offset < huntForms.length; offset++) {
+      const to = huntForms[(i + offset) % huntForms.length];
+      m.entityViews.clear(a);
+      a.body = createPlayerState(pad);
+      assert.ok(m.setEntityView(a.id, { form: from.id }));
+      Object.assign(a.body, settled, { height: from.height });
+      a.rerolls = 3;
+      a.formReadyAt = 0;
+      m.roll = () => (offset - .5) / (huntForms.length - 1);
+      assert.ok(cycleDisguise(m, a, 4), [pad.x, pad.z, from.id, to.id].join(' '));
+      assert.equal(a.form, to.id);
+      assert.ok(isHullClear(a.body, to.height, to));
+      assert.ok(Math.abs(a.body.y - settled.y) <= .04);
+    }
+  }
+});

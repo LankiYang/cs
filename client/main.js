@@ -78,7 +78,7 @@ import { createWeaponLighting } from './weapon-lighting.js';
 import {entryRenderQuality, flatMapSelected, mountMapStyle} from './map-style.js';
 import { createMapScene } from './map-scene.js';
 import { initPhysics, createPlayerState, stepPlayer, raycastWorld } from '../shared/physics.js';
-import {PRIVATE_MOVEMENT_MODEL} from '../shared/ladder-movement.js';
+import {privatePhysicsOptions} from './private-map-bootstrap.js';
 import { MAP } from '../shared/map-data.js';
 import { getWeapon, canTeamUseWeapon, defaultPrimaryForTeam, weaponSpeedScale } from '../shared/weapons.js';
 import { UTILITY_IDS, EQUIPMENT } from '../shared/equipment.js';
@@ -1123,7 +1123,7 @@ async function loadGame(audioUnlocked, directoryNavigation=false){
   // A GPU retry reuses the same scene. Its arrays already belong to the
   // physics world; rebuilding from cleared fields would erase collision.
   if(!mapResult.physicsReady){
-    initPhysics(mapResult.positions,null,privateMap?{map:privateMap.movementModel===PRIVATE_MOVEMENT_MODEL?MAP:null,collisionKey:()=>mapResult.breakableCollision.collisionKey(),mapPatches:false,airMovement:'source',triangleEnabled:(channel,index)=>mapResult.breakableCollision.triangleEnabled(channel,index),copyPositions:false,sharedChannelMask:mapResult.sharedChannelMask||null,bulletPositions:mapResult.bulletPositions,grenadePositions:mapResult.grenadePositions}:undefined);
+    initPhysics(mapResult.positions,null,privateMap?privatePhysicsOptions(mapResult,privateMap):undefined);
     mapResult.physicsReady=true;
     if(privateMap){mapResult.positions=null;mapResult.bulletPositions=null;mapResult.grenadePositions=null;mapResult.sharedChannelMask=null;}
   }

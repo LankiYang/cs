@@ -1,25 +1,29 @@
-import { entityForm, huntForms } from '../../shared/entity-forms.js';
+import { entityForm } from '../../shared/entity-forms.js';
 import { clearLine, distance, eye } from '../engine/arena-world.js';
-import { follow, steer } from '../engine/arena-navigation.js';
+import { follow } from '../engine/arena-navigation.js';
 
 export const huntBotDefaults = Object.freeze({
   scanSeconds: 0.19,
   probeRange: 17,
 });
 
-// Ground-level circuits through Pyramid's courtyards, trench and side halls.
-// Each hunter joins near its spawn, then alternates directions by seat.
+// Dust II. Follow the streets through A, mid, the T market, tunnels and B.
+// Use real heights so the CT street below short isn't mistaken for the ledge.
 const circuit = [
-  [-3, -26], [15, -24], [19, -7, -1.375], [18, 9, -1.375], [22, 19],
-  [17, 37], [-3, 35], [-16, 34], [-16, 17], [-9, 5], [8, -6],
-  [-6, -10], [-17, -18], [-30, -9], [-30, 11], [-26, -7], [-17, -23],
-].map(([x, z, y = 0]) => ({ x, y, z }));
+  [7, -3.1, -55], [23, -1, -54], [35, 0, -57],
+  [28, 2.45, -65], [13, 2.45, -65], [10, 2.45, -51], [5, 0, -37],
+  [-4, 0, -20], [0, 0, -10], [15, 0, -12], [24, 0, -24], [37, 0, -37],
+  [32, 0, -24], [14, 0, -5], [3, 0, 11], [-18, 3, 20], [-32, 3.3, 11],
+  [-42, 0, -6], [-43, .8, -25], [-48, .8, -35],
+  [-48, 0, -52], [-41, 0, -66], [-34, 0, -54], [-19, -2.5, -53],
+  [-10, -3, -41], [-25, -2.8, -36], [-10, -3, -32], [-11, -3, -53],
+].map(([x, y, z]) => ({ x, y, z }));
 
 function memory(a, seed) {
   let state = seed >>> 0;
   for (const c of String(a.id)) state = (Math.imul(state, 31) + c.charCodeAt(0)) >>> 0;
   const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296;
-  const step = state & 2 ? 1 : -1;
+  const step = a.patrolStep ?? (state & 2 ? 1 : -1);
   state = Math.imul(state ^ (state >>> 16), 0x9e3779b9) >>> 0;
   const start = circuit.reduce((i, p, j) => distance(a.body, p) < distance(a.body, circuit[i]) ? j : i, 0);
   return {
@@ -34,8 +38,7 @@ function memory(a, seed) {
 function travel(a, m, nav, radius) {
   if (distance(a.body, m.goal) < radius) return 'arrived';
   if (a.now > m.deadline) return 'blocked';
-  // A disguise cannot climb a ladder, and the stacked-crate hop chain
-  // takes longer than the travel budget. Pick another cluster instead.
+  // Disguises cannot use ladders or chains of precision jumps.
   function path(from, goal) {
     const points = nav.path(from, goal);
     if (a.form && points.some(p => p.kind === 'hop' || p.kind === 'ladder')) return [];
@@ -100,7 +103,7 @@ function observe(a, m, items, origin, { scanSeconds, probeRange }) {
       best = { id, moving, score, yaw: aim.yaw };
     }
   }
-  if (best) m.lock = { ...best, ready: now + (best.moving ? 0.18 : 0.4), shots: a.shots ?? 0 };
+  if (best) m.lock = { ...best, hp: a.state.hp, ready: now + (best.moving ? 0.18 : 0.4), shots: a.shots ?? 0 };
 }
 
 function hunt(a, m, nav, items, behavior) {
@@ -114,7 +117,10 @@ function hunt(a, m, nav, items, behavior) {
     const aim = item && visible(origin, a.body, item, items);
     const sample = m.seen.get(lock.id);
     const moving = sample.motion > a.now;
-    if (aim && a.now < lock.ready + (moving ? 0.85 : 0.47) && (a.shots ?? 0) - lock.shots < (moving ? 8 : 4)) {
+    // Hunters see their own miss penalty. Stop probing still scenery once
+    // the first bullet costs health, but keep tracking a visibly moving target.
+    const missed = !moving && a.state.hp < lock.hp;
+    if (aim && !missed && a.now < lock.ready + (moving ? 0.85 : 0.47) && (a.shots ?? 0) - lock.shots < (moving ? 8 : 4)) {
       a.input.yaw = aim.yaw;
       a.input.pitch = aim.pitch;
       a.input.fire = a.now >= lock.ready;
@@ -122,7 +128,7 @@ function hunt(a, m, nav, items, behavior) {
     }
     if (a.shots > lock.shots) {
       sample.checked = true;
-      m.probeAt = a.now + 3 + m.random() * 2.4;
+      m.probeAt = a.now + 2.5 + m.random() * 2;
     }
     m.lock = null;
   }
@@ -130,12 +136,11 @@ function hunt(a, m, nav, items, behavior) {
   patrol(a, m, nav);
 }
 
-function settle(a, m, active) {
+function settle(a, m, active, remaining) {
   a.route = m.goal = null;
   m.fleeing = false;
-  // Once at rest, try to match a prop using the same limited rerolls as humans.
-  if (!active) m.disguise = huntForms[Math.floor(m.random() * huntForms.length)].id;
-  m.walkAt = a.now + 48 + m.random() * 45;
+  // A prop that settled early must not start another crossing just before release.
+  m.walkAt = a.now + (active ? 0 : remaining) + 48 + m.random() * 45;
 }
 
 function hide(a, m, nav, items, active, remaining) {
@@ -149,7 +154,7 @@ function hide(a, m, nav, items, active, remaining) {
   }
   if (!active && remaining < 1.75) {
     // Budget time for a last jump to land and horizontal velocity to decay.
-    if (a.now >= m.walkAt || m.goal) settle(a, m, active);
+    if (a.now >= m.walkAt || m.goal) settle(a, m, active, remaining);
     return;
   }
   if (a.now < m.walkAt) {
@@ -163,15 +168,9 @@ function hide(a, m, nav, items, active, remaining) {
     }
     return;
   }
-  // The rear balcony exit narrows beside a reserved spawn. Follow its
-  // inside edge until clear: the 0.8 m navigation grid misses this gap.
-  if (!active && a.body.y > 5 && a.body.z > 46 && a.body.x > 2) {
-    steer(a.body, a.input, { x: 2.64, z: 46 });
-    return;
-  }
   if (!m.goal) {
     // Settle alongside a cluster without occupying another object's hull.
-    const range = 8 + 15 * m.random();
+    const range = active ? 8 + 15 * m.random() : 13 + 37 * m.random();
     let cost = Infinity, anchor;
     for (const p of items) {
       const d = distance(a.body, p);
@@ -185,14 +184,15 @@ function hide(a, m, nav, items, active, remaining) {
     anchor ??= circuit[Math.floor(m.random() * circuit.length)];
     const angle = m.random() * 2 * Math.PI;
     const goal = nav.nearest({ x: anchor.x + 1.4 * Math.cos(angle), y: anchor.y, z: anchor.z + 1.4 * Math.sin(angle) });
-    // The west gallery's outermost column lies beneath stacked ledges.
-    // A standing navigation node there may require landing through a shelf.
-    if (!goal || goal.x < -35 || Math.abs(goal.y - anchor.y) > 0.3) {
+    if (!goal || Math.abs(goal.y - anchor.y) > 0.5) {
       m.walkAt = a.now + 0.5;
       return;
     }
     m.goal = { x: goal.x, y: goal.y, z: goal.z, fixed: true };
-    m.deadline = a.now + 8;
+    // Try to match the neighbouring prop after settling, with the same
+    // limited reroll budget and cooldown as human players.
+    if (!active) m.disguise = anchor.form;
+    m.deadline = a.now + (active ? 8 : 20);
     if (active && a.now >= (a.formReadyAt ?? 0)) a.input.skill = true;
   }
   const status = travel(a, m, nav, 0.48);
@@ -201,7 +201,7 @@ function hide(a, m, nav, items, active, remaining) {
     if (a.input.jump && a.route.points[a.route.index].y < a.body.y - 0.5) a.input.jump = false;
     return;
   }
-  if (status === 'arrived') settle(a, m, active);
+  if (status === 'arrived') settle(a, m, active, remaining);
   else {
     m.goal = null;
     m.walkAt = a.now + 0.5;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { dustTests } from './fixtures/dust-hunt.mjs';
 import { Box3, Scene } from 'three';
 import { EntityViews } from '../client/entity-views.js';
 import { entityForm, huntForms } from '../shared/entity-forms.js';
@@ -9,9 +9,10 @@ import { overlapsProp } from '../shared/prop-collision.js';
 import { ArenaMatch } from '../server/engine/arena-match.js';
 import { projectEntities } from '../server/engine/entity-views.js';
 import { loadMap } from '../server/infection/maps.js';
+import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { cycleDisguise, revealDisguises, setupDisguises } from '../server/prophunt/disguise.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
+const map = dustTests.skip ? await loadMap('depot') : loadDustMap();
 function round(seed = 1) {
   const players = Array.from({ length: 8 }, (_, i) =>
     ({ id: String(i), role: i < 4 ? 'hider' : 'hunter', status: 'alive' }));
@@ -27,9 +28,9 @@ function projected(match, viewer) {
   return projectEntities(players, match.entityViews.scope(viewer).masked, props);
 }
 
-test('Pyramid places varied scenery clear of spawn pads, passages and ladders', () => {
+test('Dust II places varied scenery clear of spawn pads and ladders', dustTests, () => {
   const layouts = new Set();
-  const protectedPoints = [...map.defense.passages.flatMap(p => p.points), ...map.ladders.map(l => l.bottom)];
+  const protectedPoints = map.ladders.map(l => l.bottom);
   for (let seed = 0; seed < 32; seed++) {
     const match = round(seed);
     for (const actor of match.actors.values()) if (actor.form) {
@@ -38,8 +39,8 @@ test('Pyramid places varied scenery clear of spawn pads, passages and ladders', 
       }
     }
     const { items } = match.sceneProps;
-    assert.equal(items.length, 30);
-    for (const form of huntForms) assert.equal(items.filter(p => p.form === form.id).length, 10);
+    assert.equal(items.length, 54);
+    for (const form of huntForms) assert.equal(items.filter(p => p.form === form.id).length, 6);
     for (const p of items) {
       const form = entityForm(p.form);
       assert.ok(isHullClear(p, form.height, form));
@@ -70,7 +71,7 @@ test('a hidden form change stays hidden, then only surviving anonymous props app
   revealDisguises(m);
   for (const viewer of [null, hunter, m.actors.get('1')]) {
     const { players, props } = projected(m, viewer);
-    assert.equal(props.length, viewer?.state.role === 'hider' ? 32 : 33);
+    assert.equal(props.length, m.sceneProps.items.length + (viewer?.state.role === 'hider' ? 2 : 3));
     assert.equal(new Set(props.map(p => p.id)).size, props.length);
     for (const p of props) {
       assert.ok(!m.actors.has(p.id));
@@ -80,9 +81,9 @@ test('a hidden form change stays hidden, then only surviving anonymous props app
   }
   assert.ok(cycleDisguise(m, a, 2));
   assert.equal(a.form, huntForms[2].id);
-  assert.equal(projected(m, hunter).props.length, 33);
+  assert.equal(projected(m, hunter).props.length, m.sceneProps.items.length + 3);
   assert.ok(cycleDisguise(m, a, 4));
-  assert.equal(a.form, huntForms[0].id);
+  assert.equal(a.form, huntForms[3].id);
 });
 
 test('a blocked expansion preserves the current identity, hull and cooldown', () => {
@@ -90,11 +91,14 @@ test('a blocked expansion preserves the current identity, hull and cooldown', ()
   const a = m.actors.get('0'), b = m.actors.get('1');
   m.state.phase = 'active';
   revealDisguises(m);
-  Object.assign(a.body, { x: -3, y: .02, z: -6 });
-  Object.assign(b.body, { x: -2.34, y: .02, z: -6 });
+  Object.assign(b.body, { x: a.body.x + .66, y: a.body.y, z: a.body.z });
   const before = projected(m, null).props;
   const revision = a.formRevision;
+  a.body.grounded = true;
+  const unchanged = () => [a.body.y, a.state.hp, a.rerolls, a.form];
+  const original = unchanged();
   assert.equal(cycleDisguise(m, a, 4), false);
+  assert.deepEqual(unchanged(), original);
   assert.equal(a.formRevision, revision);
   assert.equal(a.body.height, huntForms[0].height);
   assert.equal(a.formReadyAt, 0);
@@ -106,16 +110,19 @@ test('a blocked expansion preserves the current identity, hull and cooldown', ()
   assert.equal(a.body.height, huntForms[1].height);
 });
 
-test('three bounded instanced draws cover all props and release every shared resource exactly once', () => {
+test('bounded instanced draws cover all props and release every shared resource exactly once', () => {
   const scene = new Scene(), views = new EntityViews(scene);
   const props = huntForms.flatMap(({ id }) => Array.from({ length: 12 }, (_, i) =>
     ({ form: id, id: id + i, x: 0, y: 0, z: 0 })));
   views.sync([...props, props[0], { ...props[0], id: 'x', form: 'unknown' }]);
   assert.equal(scene.children.length, huntForms.length);
-  const resources = new Set();
+  const texture = scene.children[0].material.map;
+  assert.equal(texture.image.width, 128);
+  const resources = new Set([texture]);
   for (const [index, mesh] of scene.children.entries()) {
     const { width, height, depth } = huntForms[index];
     assert.ok(mesh.isInstancedMesh && mesh.count === 12);
+    assert.equal(mesh.material.map, texture);
     const bounds = new Box3().setFromObject(mesh);
     const want = [-width / 2, 0, -depth / 2, width / 2, height, depth / 2];
     [...bounds.min, ...bounds.max].forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-6));
@@ -136,4 +143,29 @@ test('three bounded instanced draws cover all props and release every shared res
   views.dispose();
   assert.equal(scene.children.length, 0);
   assert.equal(released, resources.size);
+});
+
+test('Dust II shares one contact pass and releases grounded, airborne and removed props', dustTests, () => {
+  const scene = new Scene(), views = new EntityViews(scene);
+  let attached = 0;
+  scene.userData.attachReceiver = () => attached++;
+  const props = round().sceneProps.items;
+  views.sync(props);
+  assert.equal(attached, 1);
+  assert.equal(scene.children.length, huntForms.length + 1);
+  const contact = scene.children.find(mesh => mesh.material.transparent);
+  assert.equal(contact.count, props.length);
+  let disposed = 0;
+  for (const asset of [contact, contact.geometry, contact.material])
+    asset.addEventListener('dispose', () => disposed++);
+  views.sync([{ ...props[0], y: props[0].y + 1 }]);
+  assert.equal(contact.parent, null);
+  views.sync([props[0]]);
+  assert.equal(contact.count, 1);
+  assert.equal(contact.parent, scene);
+  views.clear();
+  assert.equal(scene.children.length, 0);
+  views.dispose();
+  views.dispose();
+  assert.equal(disposed, 3);
 });

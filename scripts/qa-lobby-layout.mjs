@@ -61,6 +61,8 @@ async function checkLobby(extra) {
         )), mode + ' settings overflow at ' + width);
         await checkControls(page, '#customModal button:visible, #customRoomPassword');
         if (mode === 'prophunt') {
+          const maps = page.locator('#customMapGrid .cs-map-card:visible');
+          assert.deepEqual(await maps.evaluateAll(cards => cards.map(c => c.dataset.map)), ['de_hidedust2']);
           const count = page.locator('#customBotsReadout');
           assert.equal(await count.innerText(), '7');
           await page.click('[data-custom-bots="3"]');

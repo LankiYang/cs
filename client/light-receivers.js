@@ -77,7 +77,11 @@ export function attachReceiver(material,pack,controls,kind='matte') {
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nvarying vec3 atWorld;')
       .replace('#include <project_vertex>',`#include <project_vertex>
-        atWorld=(modelMatrix*vec4(transformed,1.)).xyz;`);
+        vec4 receiverPosition=vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+          receiverPosition=instanceMatrix*receiverPosition;
+        #endif
+        atWorld=(modelMatrix*receiverPosition).xyz;`);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\n#define AT_SUN\n'+receiverShader+
         (env?'uniform samplerCube atRadiance; uniform float atRoughness;\n':''))

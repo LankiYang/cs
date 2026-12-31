@@ -1,20 +1,21 @@
 import test from 'node:test';
+import { dustTests } from './fixtures/dust-hunt.mjs';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { navigation } from '../server/engine/arena-navigation.js';
-import { loadMap } from '../server/infection/maps.js';
+import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { huntBotInput } from '../server/prophunt/bots.js';
 import { PropHuntMatch } from '../server/prophunt/match.js';
 import { createPlayerState } from '../shared/physics.js';
+import { huntForms } from '../shared/entity-forms.js';
 import { tickRate } from '../shared/arena.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
-const nav = navigation(map);
-const prop = (id, x, z) => ({ id, x, y: 0, z, form: 'templeJar' });
+const map = dustTests.skip ? null : loadDustMap();
+const nav = map && navigation(map);
+const prop = (id, x, z) => ({ id, x, y: 0, z, form: 'streetJar' });
 function hunter() {
   return {
     id: '2', state: { role: 'hunter', life: 1 },
-    body: createPlayerState({ x: -3, y: 0.015, z: -6 }), shots: 0,
+    body: createPlayerState({ x: 34, y: 0.015, z: -40 }), shots: 0,
   };
 }
 function think(a, items, now, phase = 'active') {
@@ -27,7 +28,7 @@ function think(a, items, now, phase = 'active') {
 
 test('Hunters ignore warmup, rear objects and movement behind cover, and stop when sight is lost', () => {
   const a = hunter();
-  const rear = prop('rear', -3, -4), front = prop('front', -3, -12);
+  const rear = prop('rear', 34, -38), front = prop('front', 34, -46);
   for (let i = 0; i < 30; i++) {
     const input = think(a, [front], i / tickRate, 'warmup');
     assert.ok(!input.fire && !input.forward && !input.right);
@@ -36,16 +37,16 @@ test('Hunters ignore warmup, rear objects and movement behind cover, and stop wh
   think(a, [front], 2);
   assert.ok(think(a, [front], 2.5).fire);
   a.shots++;
-  const cover = prop('cover', -3, -11);
+  const cover = prop('cover', 34, -45);
   for (let i = 0; i < 15; i++) {
-    const hidden = { ...front, x: -3 + i * 0.01 };
+    const hidden = { ...front, x: 34 + i * 0.01 };
     assert.equal(think(a, [cover, hidden], 2.54 + i / tickRate).fire, false);
   }
 });
 
 test('Visible motion interrupts a routine check regardless of alias or array order', () => {
   function aim(reverse) {
-    const a = hunter(), left = prop(reverse ? 'z' : 'a', -4, -10), right = prop(reverse ? 'a' : 'z', -2, -10);
+    const a = hunter(), left = prop(reverse ? 'z' : 'a', 33, -44), right = prop(reverse ? 'a' : 'z', 35, -44);
     const view = () => reverse ? [right, left] : [left, right];
     const first = think(a, view(), 0).yaw;
     left.x -= 0.3;
@@ -58,7 +59,7 @@ test('Visible motion interrupts a routine check regardless of alias or array ord
 });
 
 test('A burst finishes once and an unchanged object is left alone until it moves', () => {
-  const a = hunter(), item = prop('opaque', -3, -12);
+  const a = hunter(), item = prop('opaque', 34, -46);
   for (let i = 0; i < 12 * tickRate; i++) {
     if (think(a, [{ ...item }], i / tickRate).fire) a.shots++;
   }
@@ -68,7 +69,21 @@ test('A burst finishes once and an unchanged object is left alone until it moves
   assert.ok(think(a, [item], 12.4).fire);
 });
 
-test('Pyramid bots hide before release, patrol, and land real weapon hits across both sides', () => {
+test('A miss penalty stops the routine burst but movement can trigger another inspection', () => {
+  const a = hunter(), item = prop('opaque', 34, -46);
+  a.state.hp = 100;
+  think(a, [item], 0);
+  assert.ok(think(a, [item], 0.5).fire);
+  a.shots++;
+  a.state.hp -= 3;
+  assert.equal(think(a, [item], 0.54).fire, false);
+  assert.equal(think(a, [item], 0.75).fire, false);
+  item.x += 0.4;
+  think(a, [item], 1);
+  assert.ok(think(a, [item], 1.2).fire);
+});
+
+test('Dust II bots hide before release, patrol, and land real weapon hits across both sides', dustTests, () => {
   for (const seed of [1, 42]) for (const round of [1, 2]) {
     const game = new PropHuntMatch({ map, nav, seed, round });
     const all = [...game.actors.values()];
@@ -80,46 +95,51 @@ test('Pyramid bots hide before release, patrol, and land real weapon hits across
     assert.ok(hunters.every(a => !a.shots && !travel(a)));
     assert.ok(hiders.every(a => travel(a) > 2 && Math.hypot(a.body.vx, a.body.vz) < 0.1));
     const walked = new Map(hunters.map(a => [a, 0]));
+    let split = false;
     while (!game.state.winner && game.frames < 360 * tickRate) {
       game.step();
+      const [left, right] = hunters.map(a => a.body);
+      if (game.state.time < 80 && Math.hypot(left.x - right.x, left.z - right.z) > 25) split = true;
       for (const a of hunters) {
         walked.set(a, walked.get(a) + travel(a));
         starts.set(a, { ...a.body });
       }
     }
     assert.ok(game.state.winner);
+    assert.ok(split, 'nearby hunters should cover different streets after release');
     assert.ok(hunters.every(a => a.shots > 0 && walked.get(a) > 25));
     assert.ok(hiders.some(a => a.state.hp === 0));
     assert.ok(hunters.some(a => a.state.score > 0));
   }
 });
 
-test('Hiders clear the west ledges, guarded balcony and crate jumps, then change shape at rest', () => {
+test('Dust II hiders reach cover from both spawns and stay still until release', dustTests, () => {
   const forms = new Set();
-  for (const [seed, round, id] of [[15, 2, '4'], [7, 2, '8'], [11, 1, '1'], [33, 2, '8']]) {
+  for (const [seed, round] of [[15, 2], [7, 2], [11, 1], [33, 2]]) {
     const game = new PropHuntMatch({ map, nav, seed, round });
-    const target = game.actors.get(id), start = { ...target.body };
     const hiders = [...game.actors.values()].filter(a => a.state.role === 'hider');
+    const starts = new Map(hiders.map(a => [a, { ...a.body }]));
     const previous = new Map(hiders.map(a => [a, { form: a.form, ready: 0 }]));
-    let jumps = 0;
     for (let i = 1; i < 60 * tickRate; i++) {
       game.step();
-      if (target.input.jump) jumps++;
       for (const a of hiders) {
+        forms.add(a.form);
+        if (i >= 55 * tickRate) {
+          assert.ok(a.body.grounded);
+          assert.ok(!a.input.jump && Math.hypot(a.body.vx, a.body.vz) < 0.1);
+        }
         const before = previous.get(a);
         if (before.form === a.form) continue;
         assert.ok(game.state.time >= before.ready, 'form change before cooldown');
         previous.set(a, { form: a.form, ready: a.formReadyAt });
       }
-      if (i >= 18 * tickRate) {
-        assert.ok(target.body.grounded);
-        assert.ok(Math.hypot(target.body.vx, target.body.vz) < 0.1);
-      }
     }
-    const b = target.body;
-    assert.ok(jumps < 3, 'repeated jumps at seed ' + seed);
-    assert.ok(Math.hypot(b.x - start.x, b.z - start.z) > 5 && Math.abs(b.y) < 0.1);
-    for (const a of hiders) forms.add(a.form);
+    for (const a of hiders) {
+      const b = a.body, start = starts.get(a);
+      assert.ok(Math.hypot(b.x - start.x, b.z - start.z) > 5);
+      assert.ok(game.sceneProps.items.some(p => Math.hypot(b.x - p.x, b.y - p.y, b.z - p.z) < 3),
+        'expected a nearby prop at seed ' + seed + ' seat ' + a.id);
+    }
   }
-  assert.deepEqual(forms, new Set(['templeJar', 'sunPlinth', 'lotusChest']));
+  assert.deepEqual(forms, new Set(huntForms.map(f => f.id)));
 });

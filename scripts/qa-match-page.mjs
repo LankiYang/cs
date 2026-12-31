@@ -29,6 +29,9 @@ function resolveMatchStaticFile(dist, pathname) {
     const file = arenaPreview(pathname.slice('/perf/mode-previews/'.length));
     return existsSync(file) ? file : null;
   }
+  if (pathname === '/perf/mode-previews/de_dust2-performance.webp') {
+    return resolve('scripts/maps/mode-previews/de_dust2-performance.webp');
+  }
   if (pathname === '/icons/icon-192.png') {
     const file = resolve('public/icons/icon-192.png');
     return existsSync(file) ? file : null;
@@ -86,7 +89,7 @@ export async function useMatchBuild(page, origin) {
   };
   await page.route(origin + '/play.html*', forwardToStatic);
   await page.route(origin + '/assets/*', forwardToStatic);
-  for (const file of ['de_pyramid-tile.webp', 'de_pyramid-sun.webp']) {
+  for (const file of ['de_pyramid-tile.webp', 'de_pyramid-sun.webp', 'de_dust2-performance.webp']) {
     await page.route(origin + '/perf/mode-previews/' + file, forwardToStatic);
   }
   await page.route(origin + '/icons/icon-192.png', forwardToStatic);

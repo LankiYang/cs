@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {privatePhysicsOptions} from '../client/private-map-bootstrap.js';
 import {GameAudio} from '../client/audio.js';
 import {startingPistolForTeam} from '../shared/weapon-loadout.js';
 
@@ -17,7 +18,7 @@ function fixture({download=async()=>{},privateMap=false,map=async()=>({positions
  const events=[],element={value:'T',textContent:''};
  const context=vm.createContext({
   AbortController,DOMException,setTimeout,clearTimeout,performance,Promise,
-  loaded:false,privateMap,PRIVATE_MOVEMENT_MODEL:'source-air-ladders-v2',downloadAbort:null,downloadProgress:()=>{},privateLoadProgress:()=>{},
+  loaded:false,privateMap,privatePhysicsOptions,downloadAbort:null,downloadProgress:()=>{},privateLoadProgress:()=>{},
   flatMapSelected:()=>false,downloadAssets:download,setLoadStage:()=>{},mobileDevice:()=>false,paint:async()=>{},
   modelsReady:true,mapResultCache:privateMap?null:{positions:[]},createMapScene:map,
   diagnostics:{event:()=>{}},audio:{start:async()=>events.push('audio-samples')},

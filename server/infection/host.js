@@ -52,7 +52,7 @@ async function createHost({
   port = 39731,
   mode = 'infection',
   root = resourceRoot(),
-  key = 'pyramid',
+  key,
   maxRooms = 4,
   catalog: availableRoles = infectionRoles,
   roster: configuredRoster = {},
@@ -61,6 +61,7 @@ async function createHost({
   sceneProps,
 } = {}) {
   const rules = arenaMode(mode);
+  key ??= rules.mapKey ?? 'pyramid';
   const behavior = rules.Match.resolveBehavior(configuredBehavior);
   if (rules.mapKey && rules.mapKey !== key) throw Error('Unsupported arena map');
   // Rooms created later must use the same roster that selected the model files.
@@ -69,10 +70,10 @@ async function createHost({
   const rooms = new Map(),
     files = new Map();
   const scene = mapRegistry.maps.find(m => m.key === key);
-  if (scene && !registry) verifyScene(root, scene.id, { logicOnly: process.env.INFECTION_LOGIC_ONLY === '1' });
+  if (scene?.format === 'glb' && !registry) verifyScene(root, scene.id, { logicOnly: process.env.INFECTION_LOGIC_ONLY === '1' });
   let map;
   try {
-    map = await loadMap(key, root, registry);
+    map = rules.loadMap && !registry ? await rules.loadMap() : await loadMap(key, root, registry);
   } catch (err) {
     if (err.code !== 'ENOENT' || key !== 'pyramid') throw err;
     if (process.env.DUSTII_PRIVATE_MAP_ID || rules.mapKey) throw err;
@@ -87,13 +88,15 @@ async function createHost({
     const models = await registerRoleModels(files, catalog, (role, view) =>
       readFile(actorFile(root, role, view))
     );
+    const clientMap = publicMapConfig(map, nav.radar);
+    if (map.clientAssets) Object.assign(clientMap, map.clientAssets(prefix, files));
     files.set('/config', [
       'application/json',
       JSON.stringify({
         mode,
         catalog,
         models,
-        map: publicMapConfig(map, nav.radar),
+        map: clientMap,
       }),
     ]);
     for (const [key, value] of [
@@ -246,7 +249,7 @@ async function createHost({
       res,
       path,
       file[0],
-      () => file[1],
+      typeof file[1] === 'function' ? file[1] : () => file[1],
       file[0] === 'model/gltf-binary' ? 'private, max-age=120' : 'no-store'
     );
   });
@@ -454,7 +457,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const host = await launch({
     port: Number(process.env.PORT ?? process.env.INFECTION_PORT ?? 39731),
     maxRooms: Number(process.env.DUST2_PRIVATE_MAX_ROOMS || 4),
-    key: process.env.INFECTION_MAP || 'pyramid',
+    key: process.env.INFECTION_MAP || undefined,
     mode: process.env.ARENA_MODE || 'infection',
   });
   // Install before announcing readiness. A second drain must leave existing matches running.

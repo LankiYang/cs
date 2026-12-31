@@ -47,8 +47,12 @@ function appendWalls(groups, walls, parent) {
   }
 }
 
-export async function arena(scene, renderer, map, touch, signal) {
+export async function arena(scene, renderer, map, touch, signal, onProgress) {
   if (signal?.aborted) return;
+  if (map.perf8) {
+    const { mountPerf8Arena } = await import('./perf8.js');
+    return mountPerf8Arena(scene, map, signal, onProgress);
+  }
   const previousBackground = scene.background, previousFog = scene.fog;
   const background = scene.background = new T.Color(0x40362b);
   const fog = scene.fog = new T.FogExp2(0x726253, 0.009);
@@ -411,9 +415,9 @@ const flashMaterial = new T.MeshBasicMaterial({
 });
 const infectionMaterial = fieldMaterial.clone();
 infectionMaterial.color.setHex(0xff492b);
-function remote(spec, sources, weaponGeometry) {
+function remote(spec, sources, weaponGeometry, lighting) {
   if (spec.team === 'human' && sources.squad) {
-    const member = squadMember(sources.squad, spec.base === 'guardian', shape, blade, weaponGeometry);
+    const member = squadMember(sources.squad, spec.base === 'guardian', shape, blade, weaponGeometry, lighting);
     return {
       ...member,
       role: spec,
@@ -484,7 +488,7 @@ export function nearestWeapons(players, viewer, catalog, eye, frustum, bounds, a
   candidates.sort((a, b) => a.score - b.score);
   return new Set(candidates.slice(0, limit).map((c) => c.id));
 }
-export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, viewScene, viewCam) {
+export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, viewScene, viewCam, lighting) {
   let disposed = false;
   const traces = new Effects(scene);
   const flight = new ProjectileEffects(scene);
@@ -715,7 +719,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
         const spec = catalog[p.role];
         if (!r || r.role !== spec) {
           r?.dispose();
-          r = remote(spec, sources, weaponGeometry);
+          r = remote(spec, sources, weaponGeometry, lighting);
           remoteById.set(p.id, r);
           scene.add(r.node);
         }
@@ -739,6 +743,11 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
           r.elapsed = 0;
           r.drawn = true;
         }
+      }
+      if (lighting) {
+        // Never cast a human silhouette for a disguise or invisible spectator.
+        for (const actor of remoteById.values()) actor.occluded = !actor.node.visible;
+        lighting.update(remoteById, null, null, camera.rotation.y, t * 1000);
       }
       const seen = new Set();
       for (const item of state.drops) {

@@ -10,6 +10,15 @@
 .prophunt #hud[data-side="hider"] #identity {
   --role-accent: #ffe095;
 }
+.prophunt #hud[data-side="hider"] #interact-prompt {
+  top: max(120px, 22%);
+  bottom: auto;
+}
+@media (max-height: 540px), (max-width: 900px) {
+  .prophunt #hud[data-side="hider"] #interact-prompt {
+    top: max(82px, 22%);
+  }
+}
 .prophunt #hud #interact-text {
   background: #101820d9;
   border: 1px solid #ffe09542;

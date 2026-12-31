@@ -181,7 +181,12 @@ export const arenaScenes = Object.freeze([
   Object.freeze({
     id: 'de_pyramid', key: 'pyramid', name: 'Pyramid', nameZh: '日轮石室',
     preview: 'de_pyramid-tile.webp', cover: 'de_pyramid-sun.webp',
-    routes: Object.freeze({ infection: 'de_pyramid', pve: 'de_pvepyramid', prophunt: 'de_hidepyramid' }),
+    routes: Object.freeze({ infection: 'de_pyramid', pve: 'de_pvepyramid' }),
+  }),
+  Object.freeze({
+    id: 'de_dust2', key: 'dust2', format: 'perf8', name: 'Dust II', nameZh: '炙热沙城 II',
+    preview: 'de_dust2-thumb.webp', cover: 'de_dust2-performance.webp',
+    routes: Object.freeze({ prophunt: 'de_hidedust2' }),
   }),
 ]);
 

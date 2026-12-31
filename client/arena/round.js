@@ -11,6 +11,7 @@ import { mountArenaHUD } from './hud.js';
 import { handleArenaNotice, itemName, localViewer, arenaUtilityEvent } from './presentation.js';
 import { arenaPresentation, exclusiveEvents } from './modes.js';
 import { matchModes } from '../../shared/match-modes.js';
+import { mapRegistry } from '../../shared/map-registry.js';
 import { hydrateHomeImages } from '../image-asset-url.js';
 import { shotKick, decayKick } from '../shot-prediction.js';
 import { aimPitch, eyePosition, accuracyForShot } from '../../shared/aim.js';
@@ -728,6 +729,10 @@ export function createArenaRound({
     if (!response.ok) throw Error('HTTP ' + response.status);
     const data = await response.json();
     if (signal.aborted) return;
+    const record = mapRegistry.lookup(mapId);
+    if ((data.mode && data.mode !== mode) || (record &&
+        (record.key !== data.map?.key || (record.format === 'perf8') !== !!data.map?.perf8)))
+      throw Error('房间玩法与资源不一致，请返回大厅重新选择');
     config = data;
     $('loading-screen').querySelector('.loading-location').textContent = config.map.name;
     $('loading-screen').querySelector('h1').textContent = config.map.key.toUpperCase();
@@ -736,14 +741,19 @@ export function createArenaRound({
     loading(1, '正在准备场景与武器');
     resize();
     window.addEventListener('resize', resize);
-    const [, sources] = await Promise.all([
-      arena(world, renderer, config.map, touch, signal),
+    const [lighting, sources] = await Promise.all([
+      arena(world, renderer, config.map, touch, signal, (label, progress) => {
+        if (signal.aborted) return;
+        const percent = progress?.total && Math.round(progress.bytes / progress.total * 100);
+        text('load-label', progress?.phase === 'map-download' && percent
+          ? '正在载入' + config.map.name + ' · ' + percent + '%' : '正在准备场景与武器');
+      }),
       prepareAssets(config.models, signal),
     ]);
     if (signal.aborted) return;
     sight = raycastWorld;
     const weaponGeometry = new RemoteWeaponGeometry(() => new WeaponWorker());
-    models = actors(world, camera, config.catalog, sources, touch, weaponGeometry, gunScene, gunCamera);
+    models = actors(world, camera, config.catalog, sources, touch, weaponGeometry, gunScene, gunCamera, lighting);
 
     playing = true;
     crosshair.refreshLayout();

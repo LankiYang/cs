@@ -1,27 +1,23 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { on, once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
+import { dustTests } from './fixtures/dust-hunt.mjs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { WebSocket } from 'ws';
 import { protocol } from '../shared/infection.js';
 import { huntForms } from '../shared/entity-forms.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
 
-const mapId = 'de_hidepyramid';
+const mapId = 'de_hidedust2';
 const play = 'play/' + mapId + '/';
 const quick = 'quick-join.json?mode=prophunt';
 
 async function gateway(t, enabled) {
-  const root = await mkdtemp(join(tmpdir(), 'prophunt-gateway-'));
-  await writeFile(join(root, 'catalog.json'), JSON.stringify({ maps: [] }));
   const child = spawn(process.execPath, ['server/performance-maps.js'], {
     stdio: ['ignore', 'pipe', 'inherit'],
     env: {
-      ...process.env, PERF_MAP_ROOT: root, PERF_HOST: '127.0.0.1', PORT: '0',
+      ...process.env, PERF_HOST: '127.0.0.1', PORT: '0',
       PERF_PROPHUNT: enabled ? '1' : '0', PERF_INFECTION: '1', PERF_PVE: '1',
       PERF_ROOMS_CACHE_MS: '0', PERF_CONTROL_PLANE_URL: '', PERF_CLUSTER_PEERS: '', PERF_CLUSTER_CONFIG: '',
       PERF_TOY_JWKS_URL: 'data:application/json,%7B%22keys%22%3A%5B%5D%7D',
@@ -33,7 +29,6 @@ async function gateway(t, enabled) {
     for (const ws of sockets) ws.terminate();
     child.kill();
     await exited;
-    await rm(root, { recursive: true, force: true });
   });
   let output = '';
   const signal = AbortSignal.timeout(15000);
@@ -70,7 +65,7 @@ async function gateway(t, enabled) {
   return { get, json, enter };
 }
 
-test('Prop Hunt requires its own map opt-in even with both other Pyramid modes enabled', async t => {
+test('Prop Hunt requires its own map opt-in even with both Pyramid modes enabled', async t => {
   const { get, json } = await gateway(t, false);
   const { maps } = await json('catalog.json');
   assert.ok(!maps.some(map => map.id === mapId));
@@ -82,10 +77,20 @@ test('Prop Hunt requires its own map opt-in even with both other Pyramid modes e
 });
 
 test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding through search and resume',
-  { timeout: 100000 }, async t => {
+  { ...dustTests, timeout: 100000 }, async t => {
     const { get, json, enter } = await gateway(t, true);
     const { maps } = await json('catalog.json');
     assert.deepEqual(maps.find(map => map.id === mapId).modes, ['prophunt']);
+    const huntMap = maps.find(map => map.id === mapId);
+    assert.equal(huntMap.preview, 'de_dust2-thumb.webp');
+    assert.equal((await get('mode-previews/' + huntMap.cover)).status, 200);
+    assert.ok(!maps.some(map => map.id === 'de_hidepyramid'));
+    assert.equal((await get('play/de_dust2/?matchMode=prophunt')).status, 400);
+    assert.equal((await get(play + '?matchMode=defuse')).status, 302);
+    for (const mode of ['defuse', 'deathmatch']) {
+      const normal = await json('quick-join.json?mode=' + mode + '&sameMap=1&preferredMap=de_dust2');
+      assert.equal(normal.mapId, 'de_dust2');
+    }
     const create = await json(quick);
     assert.equal(create.action, 'create');
     assert.equal(create.mapId, mapId);
@@ -97,6 +102,10 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     assert.equal((await json('health')).workers.length, 0);
     const config = await json(play + 'config');
     assert.equal(config.mode, 'prophunt');
+    assert.equal(config.map.key, 'dust2');
+    assert.equal(config.map.perf8.mapId, 'de_dust2');
+    assert.match(config.map.perf8.perf8Render.url, /^\/perf\/maps\/de_dust2\/render\/map\.p8b\?v=[a-f0-9]{64}$/);
+    assert.equal((await get(play + 'arena.glb')).status, 404);
     assert.deepEqual(Object.keys(config.catalog).sort(), ['hider', 'hunter']);
     assert.deepEqual(config.models, {});
     assert.equal((await get(play + 'room-directory.json')).status, 404);
@@ -111,6 +120,7 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     const { packet: own, state: hidden } = await hider.next((_, state) => state);
     const self = hidden.players.find(p => p.id === id);
     assert.equal(own.totalRounds, 2);
+    assert.equal(hidden.props.length, 54);
     assert.equal(own.me.kit, null);
     assert.ok(huntForms.some(form => form.id === own.me.form));
     assert.equal(self.role, 'hider');

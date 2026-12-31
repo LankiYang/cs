@@ -5,7 +5,7 @@ import { matchModes } from '../../shared/match-modes.js';
 const { hideSeconds, searchSeconds } = matchModes.modes.prophunt;
 
 export const huntLoading = {
-  description: '躲进日轮石室的陈设里，或从静物中找出对手。',
+  description: '混进沙城街巷的杂物堆，或从油桶和木箱中找出对手。',
   team: '猎人 / 躲藏者',
   equipment: '两局轮换',
   wordmark: '随时随地CS',

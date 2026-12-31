@@ -1,5 +1,6 @@
 /** Loopback nine-map gateway. Start and retire game workers on demand. */
 import { arenaPreview } from './map-resources.js';
+import { mapRegistry } from '../shared/map-registry.js';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -765,7 +766,7 @@ async function spawnWorker(id){
     ...modeWorkers.get(id)?.env,
     ...(modeWorkers.has(id) && (logicGatewayOnly || disableLocalAssets || host!=='127.0.0.1')
       ? {INFECTION_LOGIC_ONLY:'1'} : {}),
-    DUSTII_PRIVATE_MAP_DIRECTORY:path.join(root,id),
+    DUSTII_PRIVATE_MAP_DIRECTORY:path.join(root,mapRegistry.lookup(id)?.id ?? id),
     DUSTII_PRIVATE_LIBRARY_URL:'/perf',
     ...(server.address()?.port?{
       PERF_TELEMETRY_URL:'http://127.0.0.1:'+server.address().port+'/internal/telemetry',
@@ -1785,7 +1786,7 @@ const server=http.createServer(async(req,res)=>{
     const allowed=kind==='ui'?/\.(?:css|js|mjs|woff2|ttf|svg|png|webp|jpe?g|avif)$/i:/\.(?:webp|png|jpe?g|avif)$/i;
     const directory=path.join(reviewAssets,kind==='ui'?'mode-ui':'mode-previews');
     const isPreviewManifest=kind==='mode-previews'&&name==='previews.json';
-    if(kind==='mode-previews' && [...modeMaps.values()].some(map=>map.preview===name || map.cover===name)){
+    if(kind==='mode-previews' && [...modeMaps.values()].some(map=>mapRegistry.lookup(map.id)?.format==='glb' && (map.preview===name || map.cover===name))){
       file(req,res,arenaPreview(name));return;
     }
     const location=allowed.test(name)||isPreviewManifest?safePath(directory,name):null;

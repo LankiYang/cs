@@ -5,7 +5,7 @@ import { huntBotInput } from '../server/prophunt/bots.js';
 import { PropHuntMatch } from '../server/prophunt/match.js';
 
 const map = await loadMap('depot');
-const world = { items: [{ id: 'jar', form: 'templeJar', x: 10, y: 0, z: -8 }] };
+const world = { items: [{ id: 'jar', form: 'streetJar', x: 10, y: 0, z: -8 }] };
 
 function fixture(behavior) {
   const match = new PropHuntMatch({ map, behavior });

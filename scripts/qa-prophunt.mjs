@@ -1,5 +1,6 @@
 // Three real browser contexts. Only fast-forward the local simulation between checks.
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
 import { launch } from '../server/infection/host.js';
 import { useMatchBuild } from './qa-match-page.mjs';
 
@@ -21,7 +22,11 @@ async function join(url, touch) {
   pages.push(page);
   page.setDefaultTimeout(11000);
   page.on('pageerror', error => errors.push(error.message));
-  page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); });
+  const loaded = new Set();
+  page.on('response', r => {
+    if (r.status() >= 400) errors.push(r.status() + ' ' + r.url());
+    if (r.ok()) loaded.add(new URL(r.url()).pathname);
+  });
   await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
     ? route.continue() : route.abort());
   await useMatchBuild(page, new URL(url).origin);
@@ -29,19 +34,26 @@ async function join(url, touch) {
   if (touch) await page.tap('#resume-button');
   else await page.click('#resume-button');
   await page.waitForSelector('#identity:not(:empty)');
+  assert.ok(loaded.has('/maps/de_dust2/render/map.p8b'), 'Expected the shared Perf.8 Dust2 map');
+  assert.ok(![...loaded].some(path => path.includes('arena.glb')));
   console.log(await page.locator('#identity').innerText(), await page.locator('#phase').innerText());
   return page;
 }
-function until(room, ready) {
+async function until(room, ready) {
   const limit = room.frame + 12500;
-  while (!ready() && room.frame < limit) room.advance();
+  // Real clients continue sending 30 Hz inputs while the test skips ahead.
+  // Drain sockets between slices so the host never sees a synthetic burst.
+  while (!ready() && room.frame < limit) {
+    room.advance();
+    if (room.frame % 120 === 0 && !ready()) await setImmediate();
+  }
   assert(ready(), 'Room did not advance to the expected stage');
   room.publish();
 }
 try {
   host = await launch({ mode: 'prophunt', port: 0 });
   const pc = await join('http://127.0.0.1:' + host.port +
-    '/play.html?map=de_hidepyramid&matchMode=prophunt&autostart=1', false);
+    '/play.html?map=de_hidedust2&matchMode=prophunt&autostart=1', false);
   await pc.keyboard.press('Escape');
   await pc.waitForSelector('#host-bot-controls:visible');
   await screenshot(pc, 'host-settings');
@@ -67,16 +79,16 @@ try {
   assert.equal(room.peers.size, 2);
   await screenshot(pc, 'hide-desktop');
   await screenshot(mobile, 'hunter-touch');
-  until(room, () => room.match.state.phase === 'active');
+  await until(room, () => room.match.state.phase === 'active');
   await mobile.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(mobile, 'seek-touch');
   const late = await join(pc.url(), false);
   await late.waitForSelector('#center-message:has-text("下局入场")');
   assert.ok([...room.peers.values()][2].waiting);
   await screenshot(late, 'late-spectator');
-  until(room, () => room.match.state.winner);
+  await until(room, () => room.match.state.winner);
   await pc.waitForSelector('#phase:has-text("本局结束")');
-  until(room, () => room.round === 2);
+  await until(room, () => room.round === 2);
   assert.equal([...room.peers.values()][2].waiting, false);
   await late.waitForSelector('#center-message', { state: 'hidden' });
   assert.ok(await late.isHidden('#host-bot-controls'));
@@ -94,17 +106,17 @@ try {
   assert.notDeepEqual(room.match.actors.get('1').start, from);
   await pc.keyboard.press('KeyB');
   assert.equal(await pc.isVisible('#buy-menu'), false);
-  until(room, () => room.match.state.phase === 'active');
+  await until(room, () => room.match.state.phase === 'active');
   await pc.waitForSelector('#buy-menu', { state: 'hidden' });
   await pc.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(pc, 'seek-desktop');
-  until(room, () => room.match.state.time >= 180 || room.complete);
+  await until(room, () => room.match.state.time >= 180 || room.complete);
   if (!room.complete) {
     await pc.waitForSelector('#hunt-blind:visible');
-    until(room, () => room.match.state.time >= 191 || room.complete);
+    await until(room, () => room.match.state.time >= 191 || room.complete);
     await pc.waitForSelector('#hunt-blind', { state: 'hidden' });
   }
-  until(room, () => room.complete);
+  await until(room, () => room.complete);
   await mobile.waitForSelector('#phase:has-text("本局结束")');
   assert.equal(room.wins.survivors + room.wins.infected, 2);
   assert.deepEqual(errors, []);

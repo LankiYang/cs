@@ -188,8 +188,8 @@ export async function swapPrivateMapRender(scene,existingResult,{highQuality=fal
 
 /** The private route keeps original scene geometry/UVs/textures and uses the
  * exact same hash-bound player, bullet and grenade channels as its server. */
-export async function createPrivateMapScene(scene,{onProgress=()=>{},signal,flat=false,highQuality=false}={}){
- const config=globalThis.__DUST2_PRIVATE_MAP__;if(!config||!MAP.private)throw Error('私有地图尚未初始化');
+export async function createPrivateMapScene(scene,{onProgress=()=>{},signal,flat=false,highQuality=false,config=globalThis.__DUST2_PRIVATE_MAP__}={}){
+ if(!config||!MAP.private)throw Error('私有地图尚未初始化');
  const useTexturedHigh=Boolean(highQuality&&config.texturedRender);
  flat = useTexturedHigh ? false : (flat || config.flatOnly === true);
  const fetcher=privateMapFetcher(config);
@@ -422,7 +422,7 @@ export async function createPrivateMapScene(scene,{onProgress=()=>{},signal,flat
     meshCount,triangles,outlineSegments,inactiveLayoutMeshes,materials:materials.size,textures:textures.size,originalCS2Materials:!flat,style:atelier?'perf8':(flat?'flat':'original'),lightingParityValidated:false,
   };
   committed=true;onProgress(MAP.name+(atelier?' 光影场景已就绪':(flat?' 标准场景已就绪':' 原始场景已就绪')));
-  return {mapData:MAP,positions:collision.sharedPositions,sharedChannelMask:collision.sharedChannelMask,bulletPositions:null,grenadePositions:null,mapPatches:false,group,sunTarget:null,finishAtlas,atelier,lighting,highQualityTextured:false,breakables,breakableCollision,lights,spawn:MAP.spawns.T[0],physicsSha256:collision.physicsSha256,loadStats:{...progress.snapshot(),duplicateImages,transport:transport?.stats||null}};
+  return {mapData:MAP,positions:collision.sharedPositions,sharedChannelMask:collision.sharedChannelMask,bulletPositions:null,grenadePositions:null,mapPatches:false,group,sunTarget:null,finishAtlas,atelier,lighting,sky,highQualityTextured:false,breakables,breakableCollision,lights,spawn:MAP.spawns.T[0],physicsSha256:collision.physicsSha256,loadStats:{...progress.snapshot(),duplicateImages,transport:transport?.stats||null}};
  }finally{
   parentSignal?.removeEventListener('abort',abort);
   if(!committed){controller.abort();manager.abort();loader?.disposePrivateTextures();breakables?.dispose();disposeScene(group||loadedRoot);atelier?.dispose();sky?.dispose();if(finishAtlas?.userData.mapTiles)finishAtlas.dispose();}

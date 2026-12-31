@@ -15,6 +15,11 @@ export function navigation(map) {
     columns = new Map();
   const key = (i, j) => i * 10000 + j;
   const raw = map.defense ?? { posts: [], passages: [] };
+  const terrain = map.navBounds;
+  // A slope can rise under the edges of a standing hull. Probe clearance
+  // above that lip, but keep path points at true foot height.
+  const lift = terrain ? 0.26 : 0;
+  const channel = terrain ? 'player' : 'bullet';
   const samples = [
     ...map.spawns,
     ...raw.posts.flatMap((post) => post.slots.map(point)),
@@ -22,17 +27,18 @@ export function navigation(map) {
   ];
   const bounds = (k) => samples.map((p) => p[k]);
   const [xmin, xmax, zmin, zmax] = ['x', 'z'].flatMap((k) => [
-    Math.floor((Math.min(...bounds(k)) - 9) / step),
-    Math.ceil((Math.max(...bounds(k)) + 9) / step),
+    Math.floor((terrain ? terrain.min[k] : Math.min(...bounds(k)) - 9) / step),
+    Math.ceil((terrain ? terrain.max[k] : Math.max(...bounds(k)) + 9) / step),
   ]);
   for (let i = xmin; i <= xmax; i++)
     for (let j = zmin; j <= zmax; j++) {
       const x = i * step,
         z = j * step,
         column = [];
-      for (const hit of raycastWorldSurfaces({ x, y: 14, z }, { x: 0, y: -1, z: 0 }, 20)) {
+      for (const hit of raycastWorldSurfaces({ x, y: 14, z }, { x: 0, y: -1, z: 0 }, 20, channel)) {
         const y = hit.point.y + 0.035;
-        if (hit.normal.y < 0.6 || !isHullClear({ x, y, z })) continue;
+        if (terrain && (y > terrain.max.y + 0.5 || y < terrain.min.y - 0.5)) continue;
+        if (hit.normal.y < 0.6 || !isHullClear({ x, y: y + lift, z })) continue;
         const node = { x, y, z, i, j, index: nodes.length, edges: [], incoming: [] };
         column.push(node);
         nodes.push(node);
@@ -46,8 +52,8 @@ export function navigation(map) {
   }
   function link(a, b) {
     const dy = b.y - a.y;
-    if (dy > climbLimit || dy < -5.6) return;
-    const y = Math.max(a.y, b.y);
+    if (dy > (terrain ? STEP_HEIGHT : climbLimit) || dy < -5.6) return;
+    const y = Math.max(a.y, b.y) + lift;
     if (!clearLine(at(a, y + 0.56), at(b, y + 0.56)) || !clearLine(at(a, y + 1.55), at(b, y + 1.55))) return;
     if (!isHullClear({ x: (a.x + b.x) * 0.5, z: (a.z + b.z) * 0.5, y })) return;
     connect(a, b, null, distance(a, b) + (dy > STEP_HEIGHT ? 3 : dy < -0.6 ? 0.7 : 0));
@@ -100,6 +106,23 @@ export function navigation(map) {
     const cost = distance(a, b) * (kind === 'stairs' ? 1 : 1.8);
     connect(a, b, route, cost);
     if (both) connect(b, a, [...route].reverse(), cost);
+  }
+  // Multi-layer streets may have enclosed roofs and ground underneath
+  // buildings. Keep only traversable floors for path snapping and the radar.
+  if (terrain) {
+    const open = new Set(map.spawns.map(p => nearest(p)).filter(Boolean));
+    if (!open.size) throw Error('No walkable start on ' + map.key);
+    for (const node of open) for (const edge of node.edges)
+      if (edge.b.y >= node.y - STEP_HEIGHT) open.add(edge.b);
+    let count = 0;
+    for (const node of nodes) if (open.has(node)) {
+      node.index = count;
+      node.edges = node.edges.filter(edge => open.has(edge.b));
+      node.incoming = node.incoming.filter(edge => open.has(edge.a));
+      nodes[count++] = node;
+    }
+    nodes.length = count;
+    for (const [k, column] of columns) columns.set(k, column.filter(n => open.has(n)));
   }
   // One reverse shortest-path tree per firing position, reused across rounds/rooms.
   // Dynamic fields use a non-negative edge penalty. Infinity excludes an

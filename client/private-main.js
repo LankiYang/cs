@@ -2,14 +2,11 @@ import { matchRuntime } from './match-runtime.js';
 import '../shared/compat-polyfill.js';
 import {replaceRoomUrl} from './room-history.js';
 import './style.css';
-import {laddersForMap,PRIVATE_MOVEMENT_MODEL} from '../shared/ladder-movement.js';
-import {configurePrivateMap} from '../shared/private-map-context.js';
 import {privateConfig,routeSockets} from './private-game-config.js';
-import {MIRAGE_JUMP_LINKS} from '../shared/private-map-jump-links.js';
-import {sha256Hex} from '../shared/sha256.js';
 import {initDownloadOrigin} from './download-origin.js';
 import {hydrateHomeImages} from './image-asset-url.js';
-import {privateMapDownloads,privateMapFetcher} from './private-map-download.js';
+import { bootstrapPrivateMap } from './private-map-bootstrap.js';
+import {privateMapDownloads} from './private-map-download.js';
 import {mountPortalRoom} from './portal-room.js';
 import {consumeDirectoryJoin} from '../scripts/maps/mode-ui/room-directory.js';
 import {getStaticRuntime,getGameServerOrigins,fetchGameApi,lobbyHref,parseMatchRoute,setDynamicCdnConfig,getEffectiveCdnBases} from '../shared/static-runtime.js';
@@ -116,19 +113,8 @@ async function configureMatch(){
   delivery=await initDownloadOrigin({configURL:new URL('../../../download-config.json',originalConfig.renderUrl),pageURL:location.href});
  }
  hydrateHomeImages();
- const config=privateMapDownloads(originalConfig,delivery),mapFetch=privateMapFetcher(config);
- const jumpLinks=config.id==='de_mirage'?MIRAGE_JUMP_LINKS:[];
- const jumpDigest=await sha256Hex(JSON.stringify(jumpLinks));
- if(config.jumpLinksSha256!==jumpDigest)throw Error('私有地图跳点与服务器版本不同');
- const verifiedJSON=async(url,expected,label)=>{const r=await mapFetch(url,{cache:'no-store'});if(!r.ok)throw Error(label+'暂不可用');const bytes=await r.arrayBuffer();const hash=await sha256Hex(bytes);if(hash!==expected)throw Error(label+'与服务器版本不同');return JSON.parse(new TextDecoder().decode(bytes));};
- const navAuditPromise=isOfflineMode&&config.navAudit?.url?verifiedJSON(config.navAudit.url,config.navAudit.sha256,'导航校验数据').catch(()=>null):Promise.resolve(null);
- const [meta,nav,navAudit]=await Promise.all([verifiedJSON(config.metadataUrl,config.metadataSha256,'出生与包点信息'),verifiedJSON(config.navUrl,config.navigationSha256,'导航'),navAuditPromise]);
- if(meta.id!==config.id||meta.public!==false||meta.sourceSha256!==config.sourceSha256)throw Error('原始地图版本与服务器不一致');
- if(config.movementModel===PRIVATE_MOVEMENT_MODEL){
-  const ladderHash=await sha256Hex(JSON.stringify(laddersForMap(meta)));
-  if(ladderHash!==config.laddersSha256)throw Error('梯子数据与服务器版本不同');
- }
- const map=configurePrivateMap(meta,nav,config);
+ const config=privateMapDownloads(originalConfig,delivery);
+ const {map,meta,nav,navAudit}=await bootstrapPrivateMap(config,{offline:isOfflineMode});
  if(isOfflineMode)globalThis.__DUST2_OFFLINE_MAP_DATA__={meta,nav,navAudit};
  // Resolve radars & covers from Toy-local static dir (or CDN mapBaseURL) so zero static bytes hit the game server!
  const radarBase=rt

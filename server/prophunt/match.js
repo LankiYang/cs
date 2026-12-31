@@ -8,7 +8,7 @@ import { propOrder } from '../engine/scene-props.js';
 import { arenaRules, tickRate } from '../../shared/arena.js';
 import { entityForm, huntForms } from '../../shared/entity-forms.js';
 import { matchModes } from '../../shared/match-modes.js';
-import { createPlayerState, isHullClear } from '../../shared/physics.js';
+import { createPlayerState, isHullClear, supportedFootY } from '../../shared/physics.js';
 import { huntBotDefaults, huntBotInput } from './bots.js';
 import { setupDisguises, cycleDisguise, revealDisguises } from './disguise.js';
 
@@ -75,9 +75,31 @@ export class PropHuntMatch extends ArenaMatch {
     this.roll = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
     this.onCombat = onCombat;
     this.botViews = new WeakMap();
+    // Keep frozen hunters out of the third-person camera at spawn. Swap ends
+    // on rotation. Both sides always retain the same set of safe spawn pads.
+    if (this.map.spawnGroups) {
+      const side = this.hunterSide = options.hunterSide ?? ((seed + round) & 1);
+      this.pads = { hunter: this.map.spawnGroups[side], hider: this.map.spawnGroups[1 - side] };
+      const next = { hunter: seed >>> 0, hider: seed >>> 0 };
+      for (const a of this.actors.values()) {
+        const role = a.state.role, pads = this.pads[role];
+        a.body = createPlayerState(pads[next[role]++ % pads.length]);
+      }
+    }
     setupDisguises(this);
     for (const a of this.actors.values()) this.prepareSeat(a);
     if (this.botLimit < capacity) syncRoster(this);
+  }
+  hunterStart(a) {
+    const b = a.body;
+    // The hunter stays frozen during setup. Snap its feet to the actual
+    // support once so resetting velocity each tick cannot hold it in midair.
+    const y = supportedFootY(b, b.height, null, .08);
+    if (y !== null) {
+      b.y = y;
+      b.grounded = true;
+    }
+    a.start = { x: b.x, y: b.y, z: b.z };
   }
   prepareSeat(a) {
     a.changeNext = a.lastFlash = a.lastCall = a.toggleFreeze = false;
@@ -88,7 +110,7 @@ export class PropHuntMatch extends ArenaMatch {
     a.deployAt = 0;
     if (a.spec.gun) {
       a.kit.grenades = 0;
-      a.start = { x: a.body.x, y: a.body.y, z: a.body.z };
+      this.hunterStart(a);
     }
   }
   get remainingSeconds() {
@@ -103,14 +125,14 @@ export class PropHuntMatch extends ArenaMatch {
     if (a.spec.gun && (this.state.phase === 'warmup' || a.blindUntil > this.state.time)) {
       if (this.state.phase === 'warmup' && i.use && !a.input.use && this.state.time >= a.deployAt) {
         a.deployAt = this.state.time + 0.4;
-        const points = this.map.spawns;
+        const points = this.pads?.hunter ?? this.map.spawns;
         const start = points.findIndex(p => p.x === a.start.x && p.z === a.start.z);
         for (let offset = 1; offset < points.length; offset++) {
           const p = points[(start + offset) % points.length];
           const previous = a.body;
           a.body = createPlayerState(p);
           if (this.fitsForm(a, null)) {
-            a.start = { x: p.x, y: p.y, z: p.z };
+            this.hunterStart(a);
             break;
           }
           a.body = previous;
@@ -169,6 +191,15 @@ export class PropHuntMatch extends ArenaMatch {
     if (a.state.role !== 'hider' || !a.form) super.resetEntityView(a);
   }
   relocate(a) {
+    if (this.pads && this.state.phase === 'warmup') {
+      // A roster change may turn a waiting seat into either role.
+      const shape = entityForm(a.form);
+      for (const p of this.pads[a.state.role]) {
+        a.body = createPlayerState(p);
+        if (shape) a.body.height = shape.height;
+        if (this.fitsForm(a, shape)) return;
+      }
+    }
     if (a.state.role !== 'hider') return super.relocate(a);
     // Falling out of bounds must never revert a disguise to a player model.
     const shape = entityForm(a.form) ?? huntForms[0];
@@ -192,6 +223,11 @@ export class PropHuntMatch extends ArenaMatch {
     if (!view) {
       view = { items: world.items.slice().sort(propOrder) };
       this.botViews.set(world.items, view);
+    }
+    if (a.spec.gun && !a.hunt) {
+      // Hunters often start on adjacent pads. Split the sweep using the public
+      // hunter roster only, including when a bot takes over a player's seat.
+      a.patrolStep = this.state.players.find(p => p.role === 'hunter' && p.status !== 'idle')?.id === a.id ? 1 : -1;
     }
     huntBotInput(a, {
       nav, world: view, phase: this.state.phase, remaining: this.state.deadline - a.now,

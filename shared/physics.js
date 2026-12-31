@@ -420,8 +420,8 @@ function raycastChannel(collision,origin,direction,maxDistance){
 }
 
 /** Sorted physical crossings, retaining source triangle material after BVH reordering. */
-export function raycastWorldSurfaces(origin,direction,maxDistance=300) {
-  const collision=bulletWorld||world;if(!collision)return [];
+export function raycastWorldSurfaces(origin,direction,maxDistance=300,channel='bullet') {
+  const collision=channel==='player'?world:bulletWorld||world;if(!collision)return [];
   const r=new Ray(new Vector3(origin.x,origin.y,origin.z),new Vector3(direction.x,direction.y,direction.z).normalize());
   const hits=collision.bvh.raycast(r,DoubleSide).filter(h=>h.distance<=maxDistance&&collision.hitEnabled(h)).sort((a,b)=>a.distance-b.distance);
   const result=[];
@@ -474,6 +474,16 @@ function sweepDown(hull,maxDrop){
   stepSupportHull.copy(hull);
   stepSupportHull.min.y+=dy;stepSupportHull.max.y+=dy;
   return stepSupportHull;
+}
+
+// A wider hull can touch a sloping floor even when its centre is at the
+// correct height. Return only walkable support directly under the full hull.
+export function supportedFootY(p, height, shape, margin) {
+  if (!world) return null;
+  const raised = { x: p.x, y: p.y + margin, z: p.z };
+  const hull = hullFor(raised, height, shape);
+  if (world.hullIntersect(hull, true).contacts.length) return null;
+  return sweepDown(hull, margin * 2)?.min.y ?? null;
 }
 
 /** First collision with an outward-facing surface normal for projectile reflection. */

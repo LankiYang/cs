@@ -60,8 +60,9 @@ function heldGun(shape, id) {
   });
 }
 
-export function squadMember(source, guard, shape, blade, geometry) {
+export function squadMember(source, guard, shape, blade, geometry, lighting) {
   const actor = new PlayerModel('CT', null, 'ct-sas', { source, weaponId: null });
+  lighting?.bindActor(actor.model, actor.ownedResources);
   actor.ring.removeFromParent();
   const node = actor.model;
   const pivot = node.getObjectByName('wpn');
@@ -108,7 +109,7 @@ export function squadMember(source, guard, shape, blade, geometry) {
     return knife;
   }
   return {
-    node: actor.group,
+    node: actor.group, group: actor.group, model: actor.model,
     headingOffset: 0,
     animate(p, dt, until, t, detailed, serverTime) {
       const throwing = !guard && p.throwUntil > serverTime;

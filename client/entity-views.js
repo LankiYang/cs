@@ -1,5 +1,6 @@
-import { templeGeometry } from './temple-geometry.js';
-import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial } from 'three';
+import { streetGeometry, streetTexture } from './street-geometry.js';
+import { floorHeight } from '../shared/physics.js';
+import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { entityForm } from '../shared/entity-forms.js';
 
@@ -38,6 +39,30 @@ function crateGeometry({ width, height, depth }) {
   return geometry;
 }
 
+// One soft contact pass for all silhouettes. Only stamp surfaces immediately
+// below the feet. A jumping player gets no floating shadow or mark downstairs.
+function contactBatch() {
+  const geometry = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const material = new ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    vertexShader: `
+      varying vec2 offset;
+      void main() {
+        offset = uv * 2. - 1.;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 offset;
+      void main() {
+        float fade = 1. - smoothstep(.16, 1., dot(offset,offset));
+        gl_FragColor = vec4(.09,.055,.035,.52 * fade * fade);
+      }`,
+  });
+  const batch = new InstancedMesh(geometry, material, 72);
+  batch.count = 0;
+  return batch;
+}
+
 // Props have their own opaque IDs. Never resolve them against the player roster.
 export class EntityViews {
   constructor(scene) {
@@ -46,6 +71,21 @@ export class EntityViews {
     this.seen = new Set();
     this.batches = new Map();
     this.matrix = new Matrix4();
+    this.feet = new Map();
+  }
+
+  contact(id, form, x, y, z) {
+    const batch = this.contacts;
+    if (!batch || batch.count >= batch.instanceMatrix.count) return;
+    let point = this.feet.get(id);
+    if (!point || point.x !== x || point.y !== y || point.z !== z) {
+      point = { x, y, z, floor: floorHeight(x, z, y + .045, .12) };
+      this.feet.set(id, point);
+    }
+    if (point.floor === null) return;
+    this.matrix.makeScale(form.width * 1.78, 1, form.depth * 1.78);
+    this.matrix.setPosition(x, point.floor + .006, z);
+    batch.setMatrixAt(batch.count++, this.matrix);
   }
 
   sync(props) {
@@ -58,18 +98,27 @@ export class EntityViews {
       const form = entityForm(prop.form);
       if (!form || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
       this.seen.add(id);
-      this.material ??= new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
       if (form.id !== 'crate') {
         // One instanced draw per silhouette, mixing scene and player props.
         let batch = this.batches.get(form.id);
         if (!batch) {
           // 64 pieces of scenery plus eight seats, allocated once per form.
-          batch = new InstancedMesh(templeGeometry(form), this.material, 72);
+          if (!this.streetMaterial) {
+            this.streetMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: .88, map: streetTexture() });
+            if (this.scene.userData.attachReceiver) {
+              this.scene.userData.attachReceiver(this.streetMaterial);
+              this.contacts = contactBatch();
+              this.batches.set('contacts', this.contacts);
+            }
+          }
+          batch = new InstancedMesh(streetGeometry(form), this.streetMaterial, 72);
           batch.count = 0;
           this.batches.set(form.id, batch);
         }
-        if (batch.count < batch.instanceMatrix.count)
+        if (batch.count < batch.instanceMatrix.count) {
           batch.setMatrixAt(batch.count++, this.matrix.makeTranslation(x, y, z));
+          this.contact(id, form, x, y, z);
+        }
         const previous = this.nodes.get(id);
         if (previous) {
           previous.removeFromParent();
@@ -79,6 +128,7 @@ export class EntityViews {
       }
       let mesh = this.nodes.get(id);
       if (!mesh) {
+        this.material ??= new MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
         this.geometry ??= crateGeometry(form);
         mesh = new Mesh(this.geometry, this.material);
         this.nodes.set(id, mesh);
@@ -100,12 +150,14 @@ export class EntityViews {
         if (!batch.parent) this.scene.add(batch);
       }
     }
+    for (const id of this.feet.keys()) if (!this.seen.has(id)) this.feet.delete(id);
     this.seen.clear();
   }
 
   clear() {
     for (const mesh of this.nodes.values()) mesh.removeFromParent();
     this.nodes.clear();
+    this.feet.clear();
     for (const batch of this.batches.values()) batch.removeFromParent();
   }
 
@@ -119,6 +171,10 @@ export class EntityViews {
     this.batches.clear();
     this.geometry?.dispose();
     this.material?.dispose();
-    this.geometry = this.material = this.scene = null;
+    this.contacts?.material.dispose();
+    this.contacts = null;
+    this.streetMaterial?.map.dispose();
+    this.streetMaterial?.dispose();
+    this.geometry = this.material = this.streetMaterial = this.scene = null;
   }
 }

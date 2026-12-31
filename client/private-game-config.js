@@ -10,11 +10,15 @@ export function privateConfig(config,pageURL,{apiOrigin=null}={}){
  const mapId=parsedRoute?.mapId||pathMatch?.[1]||null;
  const isPerfOrStatic=Boolean(parsedRoute && isPerformanceMap(parsedRoute.mapId));
  const allowed=Boolean(mapId) && (PRIVATE_MAP_IDS.includes(mapId) || (config?.flatOnly===true && isPerfOrStatic));
- if(!allowed||config?.private!==true||config.id!==mapId||config.mapId!==mapId)throw Error('私有地图入口与服务器配置不一致');
+ if(!allowed)throw Error('私有地图入口与服务器配置不一致');
+ const apiBase=apiOrigin?new URL('/perf/play/'+mapId+'/',apiOrigin):page;
+ return resolvePrivateConfig(config,mapId,apiBase);
+}
+export function resolvePrivateConfig(config,mapId,apiBase){
+ if(config?.private!==true||config.id!==mapId||config.mapId!==mapId)throw Error('私有地图入口与服务器配置不一致');
  for(const key of ['mapSignature','sourceSha256','physicsSha256','maskSha256','policySha256','navigationSha256','metadataSha256','jumpLinksSha256'])if(!hash(config[key]))throw Error('私有地图缺少有效签名：'+key);
  if(config.movementModel===PRIVATE_MOVEMENT_MODEL&&!hash(config.laddersSha256))throw Error('私有地图缺少梯子签名');
  if(![PRIVATE_MOVEMENT_MODEL,'source-air-private-v1'].includes(config.movementModel))throw Error('私有地图移动模型与客户端不一致');
- const apiBase=apiOrigin?new URL('/perf/play/'+mapId+'/',apiOrigin):page;
  const result={...config};
  for(const key of ['metadataUrl','navUrl','physicsUrl','maskUrl','groupsUrl','policyUrl','renderUrl']){
   const url=new URL(config[key],apiBase);

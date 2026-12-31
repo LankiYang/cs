@@ -2,17 +2,16 @@
 // Time only match.step(), including preparation. Map loading, path baking,
 // match construction, snapshots, rendering and networking are outside the timer.
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { navigation } from '../server/engine/arena-navigation.js';
-import { loadMap } from '../server/infection/maps.js';
+import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { PropHuntMatch } from '../server/prophunt/match.js';
 import { tickRate } from '../shared/arena.js';
 
 const { values } = parseArgs({ options: { seeds: { type: 'string', default: '24' } } });
 const seeds = Number(values.seeds);
 assert.ok(Number.isSafeInteger(seeds) && seeds > 0, '--seeds expects a positive integer');
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
+const map = loadDustMap();
 const nav = navigation(map);
 const rounds = [], ticks = [];
 
