@@ -827,62 +827,9 @@ body.toy-host.toy-landscape .cs-modal-overlay {
 .cs-modal-col h3 { display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--col-accent); }
 .cs-modal-col h3::before { content: ""; display: block; width: 3px; height: 15px; background: var(--col-accent); }
 
-.cs-map-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.cs-map-card {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  aspect-ratio: 16 / 10;
-  padding: 8px 9px;
-  border: 1px solid var(--portal-line);
-  background: radial-gradient(ellipse at 50% 75%, #40535f, #19262e 82%);
-  color: var(--portal-ink);
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  transition: border-color 0.16s, box-shadow 0.16s;
-}
-.cs-map-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; filter: brightness(0.68) saturate(0.92); transition: transform 0.35s var(--ease-ui), filter 0.2s; }
-.cs-map-card img.is-radar { object-fit: contain; padding: 6px; }
-.cs-map-card::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(16, 25, 30, 0.08) 15%, rgba(16, 25, 30, 0.90) 96%); }
-.cs-map-card:hover { border-color: var(--portal-blue); }
-.cs-map-card:hover img, .cs-map-card.active img { transform: scale(1.06); filter: brightness(0.88) saturate(1.05); }
-.cs-map-card.active { border-color: var(--portal-blue); box-shadow: inset 0 -2px var(--portal-blue); }
-.cs-map-card strong { font-size: 12px; font-weight: 600; line-height: 1.25; }
-.cs-map-card small { font-size: 9.5px; color: var(--portal-muted); text-transform: uppercase; letter-spacing: 0.05em; }
-.cs-map-live { position: absolute; top: 6px; right: 6px; padding: 2px 6px; background: rgba(16, 32, 41, 0.85); border: 1px solid rgba(133, 191, 217, 0.45); color: var(--portal-blue); font-size: 10px; }
-
 .cs-field { display: grid; gap: 7px; }
 .cs-field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .cs-field-label { font-size: 12px; color: var(--portal-muted); }
-.cs-bot-readout { font-size: 12.5px; font-weight: 600; color: var(--portal-gold); font-variant-numeric: tabular-nums; }
-.cs-choice-row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-.cs-choice { padding: 11px 12px; border: 1px solid var(--portal-line); background: var(--portal-card); text-align: left; display: grid; gap: 2px; transition: border-color 0.15s, background 0.15s; }
-.cs-choice strong { font-size: 13px; font-weight: 600; color: var(--portal-ink); }
-.cs-choice small { font-size: 11px; color: var(--portal-muted); }
-.cs-choice:hover { border-color: var(--portal-gold); background: var(--portal-card-hover); }
-.cs-choice.active { border-color: var(--portal-gold); background: radial-gradient(ellipse at 50% 80%, rgba(90, 80, 55, 0.52), rgba(29, 43, 50, 0.92) 85%); box-shadow: inset 0 -2px var(--portal-gold); }
-.cs-choice.active strong { color: #f5dfac; }
-
-.cs-team-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
-.cs-seg { padding: 9px 7px; border: 1px solid var(--portal-line); background: var(--portal-card); color: var(--portal-muted); font-size: 12px; font-weight: 600; text-align: center; transition: background 0.14s, border-color 0.14s, color 0.14s; }
-.cs-seg:hover { background: var(--portal-card-hover); border-color: rgba(255, 255, 255, 0.34); color: var(--portal-ink); }
-.cs-seg.active { border-color: var(--portal-gold); background: rgba(227, 189, 107, 0.14); color: #f5dfac; box-shadow: inset 0 -2px var(--portal-gold); }
-.cs-seg.cs-seg-ct.active { border-color: var(--portal-blue); background: var(--portal-blue-bg); color: #cbe7f4; box-shadow: inset 0 -2px var(--portal-blue); }
-.cs-seg.cs-seg-target { display: grid; gap: 2px; padding: 8px 6px; }
-.cs-seg.cs-seg-target strong { font-size: 12.5px; font-weight: 700; color: inherit; line-height: 1.2; }
-.cs-seg.cs-seg-target small { font-size: 10px; font-weight: 500; color: #8da1a8; line-height: 1.2; }
-.cs-seg.cs-seg-target.active small { color: #e9d198; }
-
-.cs-bot-bar { display: grid; grid-template-columns: 36px minmax(0, 1fr) 36px; gap: 7px; align-items: center; }
-.cs-step-btn { height: 34px; border: 1px solid var(--portal-line-strong); background: var(--portal-btn); color: var(--portal-ink); font-size: 16px; font-weight: 600; }
-.cs-step-btn:hover:not(:disabled) { background: var(--portal-btn-hover); border-color: var(--portal-gold); color: var(--portal-gold); }
-.cs-step-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.cs-bot-pips { display: grid; grid-template-columns: repeat(9, minmax(0,1fr)); gap: 4px; padding: 5px; border: 1px solid var(--portal-line); background: var(--portal-inset); }
-.cs-bot-pips button { padding:0; height: 22px; border: 1px solid rgba(255, 255, 255, 0.10); background: rgba(255, 255, 255, 0.04); transition: background 0.14s; }
-.cs-bot-pips button.filled { background: var(--portal-gold); border-color: var(--portal-gold-hover); }
-.cs-bot-presets { display: flex; flex-wrap: wrap; gap: 7px; }
 .cs-chip { padding: 5px 10px; border: 1px solid var(--portal-line); background: var(--portal-card); color: var(--portal-muted); font-size: 11.5px; }
 .cs-chip:hover { border-color: var(--portal-gold); color: var(--portal-ink); }
 .cs-chip.active { border-color: var(--portal-gold); background: var(--portal-gold-bg); color: #f5dfac; box-shadow: inset 0 -2px var(--portal-gold); }
@@ -1443,12 +1390,6 @@ body.toy-host.toy-landscape .cs-modal-overlay {
   .cs-modal-card { padding: 14px; width: 100%; max-height: 100%; }
   .cs-modal-header h2 { font-size: 20px; }
   .cs-modal-desc { margin: 6px 0 12px; font-size: 11.5px; }
-  .cs-map-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-  .cs-map-card { padding: 5px 6px; }
-  .cs-map-card strong { font-size: 10.5px; }
-  .cs-map-card small { display: none; }
-  .cs-choice-row { grid-template-columns: 1fr 1fr; gap: 6px; }
-  .cs-choice { padding: 8px 9px; }
   .cs-modal-footer { margin-top: 12px; padding-top: 10px; }
   .cs-modal-actions { width: 100%; }
   .cs-btn-gold { width: 100%; min-height: 38px; }
@@ -1793,9 +1734,6 @@ html.arena-theme {
   .cs-modal-columns { margin-top:10px; }
   .cs-modal-footer { gap:6px; }
   .cs-modal-summary { font-size:11px; flex:1 1 180px; }
-  .cs-map-card { padding:5px; min-height:58px; }
-  .cs-map-card small { display:none; }
-  .cs-map-card strong { font-size:10px; white-space:nowrap; }
 }
 @media (max-height:380px) {
   .lobby-sidebar { margin-block:6px; }
@@ -1803,12 +1741,6 @@ html.arena-theme {
   .lobby-sidebar-dir { padding-top:4px; }
   .lobby-action-head { white-space:nowrap; }
   .stage-map-zh { font-size:13px; }
-}
-.cs-map-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
-.cs-map-card { width:100%; min-width:0; }
-@media (max-width:720px) {
-  .cs-map-grid { gap:5px; }
-  .cs-map-card { aspect-ratio:auto; }
 }
 
 /* Tablet windows: use the available shape, including Split View, not a device name. */
@@ -1906,149 +1838,13 @@ html.arena-theme {
 
 .command-mode-pills.has-extra-mode { grid-template-columns: repeat(var(--mode-count), minmax(4.6em, 1fr)); overflow-x: auto; }
 .command-mode-pills.has-extra-mode .cmd-pill { padding-inline: clamp(3px, .55vw, 10px); white-space: nowrap; }
-.cs-choice-row.has-extra-mode { grid-template-columns: repeat(var(--mode-count), minmax(0, 1fr)); }
-.cs-choice-row.has-extra-mode .cs-choice { min-width: 0; padding-inline: 6px; }
-#primaryChoices { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
-#primaryChoices .cs-seg { padding-inline: 3px; }
 .cs-modal-overlay [hidden], .command-mode-pills [hidden], .stage-map-tile[hidden],
 #quickOfflineBtn[hidden], #quickOfflineMobile[hidden] { display: none !important; }
 
-.cs-map-grid.single-map { grid-template-columns: 1fr; }
-.cs-map-grid.single-map .cs-map-card { aspect-ratio: 16/9; max-height: 42dvh; padding: 12px; }
-.cs-map-grid.single-map .cs-map-card strong { font-size: clamp(14px, 1.35vw, 20px); }
-/* Keep the password and launch controls in view as the arsenal grows. */
-#customModal.auto-roster .cs-modal-col { gap: 11px; }
-#customModal.auto-roster #primaryChoices {
-  overflow-y: auto;
-  max-height: clamp(74px, 18dvh, 174px);
-  grid-auto-rows: minmax(34px, auto);
-  overscroll-behavior: contain;
-}
-/* Keep the bot presets and password above the footer on short laptops. */
-@media (min-width: 901px) and (min-height: 501px) and (max-height: 860px) {
-  #customModal .cs-modal-card { max-height: 100%; padding-block: 12px; }
-  #customModal .cs-modal-desc { margin: 4px 0 8px; }
-  #customModal .cs-modal-col { gap: 8px; }
-  #customModal .cs-field { gap: 4px; }
-  #customModal .cs-choice { padding-block: 5px; }
-  #customModal .cs-seg { padding-block: 6px; }
-  #customModal .cs-modal-footer { margin-top: 10px; padding-top: 8px; }
-}
-@media (min-width: 901px) and (min-height: 501px) and (max-height: 740px) {
-  #customModal .cs-modal-desc { display: none; }
-  #customModal .cs-modal-columns { margin-top: 8px; }
-}
-@media (min-width: 901px) and (min-height: 501px) and (max-height: 680px) {
-  #customModal .cs-modal-col { gap: 5px; }
-  #customModal .cs-modal-col h3, #customModal .cs-choice small { display: none; }
-}
-/* Five rows of weapons fit without scrolling on desktop. */
-@media (min-width: 901px) and (min-height: 640px) {
-  #customModal.auto-roster #primaryChoices { max-height: 210px; }
-}
-@media (max-width: 900px) and (min-height: 501px) {
-  #customModal.auto-roster .cs-modal-columns { gap: 12px; }
-  #customModal.auto-roster .cs-modal-col { gap: 10px; }
-  #customModal.auto-roster .cs-field { gap: 5px; }
-  #customModal.auto-roster .cs-map-grid.single-map .cs-map-card {
-    aspect-ratio: 2.6 / 1;
-    max-height: 124px;
-    padding: 10px 12px;
-  }
-}
-@media (max-width: 600px) and (min-height: 501px) {
-  #customModal.auto-roster .cs-modal-col[data-accent="gold"] > h3 { display: none; }
-  #customModal.auto-roster .cs-choice { padding: 8px 6px; text-align: center; align-items: center; }
-  #customModal.auto-roster .cs-choice small { display: none; }
-  #customModal.auto-roster .cs-modal-footer { margin-top: 10px; padding-top: 8px; }
-}
-@media (max-width: 600px) and (min-height: 501px) and (max-height: 740px) {
-  #customModal.auto-roster .cs-modal-card { padding: 10px 12px; }
-  #customModal.auto-roster .cs-modal-columns { gap: 8px; margin-top: 6px; }
-  #customModal.auto-roster .cs-modal-col { gap: 6px; }
-  #customModal.auto-roster .cs-field { gap: 3px; }
-  #customModal.auto-roster .cs-map-grid.single-map .cs-map-card {
-    aspect-ratio: 3.4 / 1;
-    max-height: 86px;
-    padding: 6px 10px;
-  }
-  #customModal.auto-roster .cs-choice { min-height: 32px; padding: 5px 6px; }
-  #customModal.auto-roster .cs-seg.cs-seg-target { min-height: 32px; padding: 5px 6px; align-items: center; }
-  #customModal.auto-roster .cs-seg.cs-seg-target small,
-  #customModal.auto-roster .cs-field-note { display: none; }
-  #customModal.auto-roster #primaryChoices { max-height: 76px; grid-auto-rows: minmax(30px, auto); }
-  #customModal.auto-roster .cs-input { height: 34px; padding-block: 5px; }
-  #customModal.auto-roster .cs-modal-footer { margin-top: 8px; padding-top: 6px; }
-  #customModal.auto-roster .cs-btn-gold { min-height: 34px; }
-}
-@media (max-height: 490px) {
-  #customModal.auto-roster .cs-modal-card { padding: 8px 14px; }
-  #customModal.auto-roster .cs-modal-close { padding: 5px 12px; }
-  #customModal.auto-roster .cs-modal-columns { margin-top: 6px; gap: 12px; }
-  #customModal.auto-roster .cs-modal-col { gap: 5px; }
-  #customModal.auto-roster .cs-field { gap: 2px; }
-  #customModal.auto-roster .cs-choice { min-height: 30px; padding-block: 4px; text-align: center; align-items: center; }
-  #customModal.auto-roster .cs-choice small,
-  #customModal.auto-roster .cs-seg.cs-seg-target small,
-  #customModal.auto-roster .cs-field-note,
-  #customModal.auto-roster .cs-modal-col[data-accent="gold"] > h3 { display: none; }
-  #customModal.auto-roster .cs-seg.cs-seg-target { min-height: 30px; padding: 4px 6px; align-items: center; }
-  #customModal.auto-roster .cs-input { height: 30px; padding-block: 4px; }
-  #customModal.auto-roster #primaryChoices {
-    max-height: clamp(58px, 16dvh, 190px);
-    grid-auto-rows: minmax(28px, auto);
-  }
-  #primaryChoices .cs-seg { padding-block: 4px; }
-  #customModal.auto-roster .cs-modal-footer { margin-top: 6px; padding-top: 6px; flex-wrap: nowrap; }
-  #customModal.auto-roster .cs-modal-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #customModal.auto-roster .cs-modal-actions { width: auto; flex: none; }
-  #customModal.auto-roster .cs-btn-gold { width: auto; min-width: 124px; min-height: 32px; padding: 0 14px; }
-
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-card { padding: 6px 12px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-header h2 { font-size: 16px; margin-top: 0; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-close { padding: 3px 10px; font-size: 11px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-columns { margin-top: 4px; gap: 10px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-col { gap: 3px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-field { gap: 1px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-field-label { font-size: 10.5px; line-height: 1.15; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-choice,
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-seg.cs-seg-target { min-height: 26px; padding: 2px 6px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-choice strong,
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-seg.cs-seg-target strong { font-size: 11.5px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-input { height: 26px; padding: 2px 8px; font-size: 11.5px; }
-  body.toy-host.toy-landscape #customModal.auto-roster #primaryChoices {
-    max-height: 53px;
-    grid-auto-rows: 24px;
-    gap: 3px;
-  }
-  body.toy-host.toy-landscape #customModal.auto-roster #primaryChoices .cs-seg { padding-block: 2px; font-size: 11px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-modal-footer { margin-top: 4px; padding-top: 4px; }
-  body.toy-host.toy-landscape #customModal.auto-roster .cs-btn-gold { min-height: 28px; font-size: 12px; }
-}
-
 /* Keep the last mode accessible when all five rulesets are enabled locally. */
 .command-mode-pills.many-modes { min-width: 0; }
-.cs-choice-row.many-modes { gap: 5px; }
-.cs-choice-row.many-modes .cs-choice { padding-inline: 3px; align-content: start; }
-.cs-choice-row.many-modes .cs-choice small { text-wrap: balance; }
 #quickOfflineBtn[hidden] + #openCustomModal,
 #quickOfflineMobile[hidden] + #openCustomFromBar { grid-column: 1 / -1; }
-.hunt-brief {
-  display: grid;
-  gap: 6px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--portal-muted);
-}
-.hunt-brief strong { color: var(--portal-gold); font-size: 14px; }
-.hunt-brief p { margin: 0; }
-.hunt-brief b { color: var(--portal-ink); margin-right: .5em; }
-@media (max-width: 1080px) {
-  .cs-choice-row.many-modes .cs-choice strong { font-size: 11px; white-space: nowrap; }
-  .cs-choice-row.many-modes .cs-choice small { display: none; }
-  .hunt-brief { gap: 3px; font-size: 11.5px; }
-  .hunt-brief strong { font-size: 12px; }
-}
 @media (max-width: 620px) and (max-height: 500px) {
   /* Reserve room for the six preferences before sizing the join button. */
   .lobby-command-bar:has(.many-modes) {
@@ -2065,9 +1861,384 @@ html.arena-theme {
   .command-mode-pills.many-modes .cmd-pill { font-size: 11px; padding-inline: 1px; }
 }
 @media (max-width: 360px) {
-  .command-mode-pills.many-modes .cmd-pill,
-  .cs-choice-row.many-modes .cs-choice strong { font-size: 10px; }
+  .command-mode-pills.many-modes .cmd-pill { font-size: 10px; }
+}
+
+/* Custom room: a map and a loadout, with one action anchored below the settings. */
+#customModal {
+  --gold: #ffcd69;
+  --line: #afc8e122;
+  --muted: #a5b3c4;
+  --pad: 26px;
+  --gap: 16px;
+  --tile-gap: 7px;
+  --header: 76px;
+  --row: 44px;
+  --launch: 52px;
+  --label: 80px;
+  --caption: 26px;
+  background: #040910af;
+  backdrop-filter: blur(16px);
+  font: 500 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+}
+#customModal .cs-modal-card {
+  width: min(1032px, 100%);
+  height: min(588px, 100%);
+  max-height: 100%;
+  padding: 0 var(--pad) var(--pad);
+  background: linear-gradient(125deg, #1b2531, #101823 75%);
+  border: 1px solid #bfd7f62e;
+  border-radius: 12px;
+  box-shadow: 0 28px 80px #0009;
+}
+#customModal button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .5em;
+  padding: 0;
+  min-width: 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: 6px;
+  transition: color .14s, background-color .14s, box-shadow .14s;
+}
+#customModal button:focus-visible { outline-offset: -2px; }
+#customModal button:disabled { opacity: .32; cursor: default; }
+#customModal button:hover:not(:disabled) { color: white; background-color: #ffffff0d; }
+#customModal button.active { color: var(--gold); }
+#customModal svg {
+  width: 1.28em;
+  height: 1.28em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.room-header {
+  flex: none;
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+#customModalTitle {
+  display: flex;
+  align-items: center;
+  gap: .72em;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: .035em;
+  white-space: nowrap;
+}
+#customModalTitle::before {
+  content: '';
+  width: .21em;
+  height: .87em;
+  background: var(--gold);
+  box-shadow: .31em 0 #ffcd6960;
+  transform: skew(-14deg);
+  margin-left: .14em;
+}
+#customModeChoices {
+  display: grid;
+  grid-template-columns: repeat(var(--mode-count), minmax(0, 1fr));
+  width: min(100%, calc(135px * var(--mode-count)));
+  justify-self: center;
+  height: var(--header);
+}
+#customModal #customModeChoices button {
+  position: relative;
+  white-space: nowrap;
+  border-radius: 0;
+  font-weight: 600;
+}
+#customModal #customModeChoices button.active {
+  color: var(--gold);
+  background: linear-gradient(transparent 10%, #ffcb6410);
+}
+#customModeChoices button.active::after {
+  content: '';
+  position: absolute;
+  inset: auto 6% -1px;
+  height: 3px;
+  background: var(--gold);
+}
+#customModal #closeCustomModal { height: 38px; width: 38px; font-size: 17px; }
+#customModal .cs-modal-columns {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--launch);
+  gap: var(--gap) var(--pad);
+  margin-top: var(--pad);
+  padding: 0;
+  overflow: visible;
+}
+.room-maps { grid-row: 1 / 3; position: relative; min-height: 0; }
+#customMapGrid {
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--tile-gap);
+  overflow-y: auto;
+}
+#customMapGrid.single-map { grid-template-columns: 1fr; }
+#customModal .cs-map-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  justify-content: flex-start;
+  align-items: flex-end;
+  padding: .85em;
+  background-color: #26374a;
+  color: #fff;
+  text-align: left;
+  text-shadow: 0 1px 4px #000a;
+}
+.cs-map-card img {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .25s var(--ease-ui);
+}
+.cs-map-card img.is-radar { object-fit: contain; }
+.cs-map-card::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(0deg, #060d19eb, #060d1924 70%);
+}
+#customMapGrid:not(.single-map) .cs-map-card.active::before { box-shadow: inset 0 0 0 2px var(--gold); }
+#customMapGrid:not(.single-map) .cs-map-card.active::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  background: var(--gold);
+  clip-path: polygon(0 0,100% 0,100% 100%);
+}
+#customMapGrid:not(.single-map) .cs-map-card:hover img { transform: scale(1.06); }
+.cs-map-card strong { font-weight: 600; font-size: .96em; white-space: nowrap; }
+.cs-map-live { position: absolute; top: 8px; left: 8px; padding: 3px 6px; border-radius: 4px; background: #08101ecc; color: #fff; font-size: 11px; }
+#customMapGrid.single-map .cs-map-card {
+  border-radius: 8px;
+  padding: var(--caption);
+  color: #fff;
+  cursor: default;
+}
+.single-map .cs-map-card img { object-position: 65% center; }
+.single-map .cs-map-card::before { background: linear-gradient(0deg, #060d19fa, #080c1385 23%, transparent 56%); }
+.single-map .cs-map-card strong { font-size: 2em; letter-spacing: .05em; font-weight: 700; }
+.auto-roster .single-map .cs-map-card strong { margin-bottom: 1.12em; }
+#arenaCaption {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  bottom: var(--caption);
+  left: var(--caption);
+  color: #dee6f0;
+  gap: .48em;
+  font-size: .93em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#arenaCaption svg { color: var(--gold); }
+#arenaRule:not(:empty) { border-left: 1px solid #ffffff52; margin-left: .5em; padding-left: .95em; }
+.room-settings {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  justify-content: space-between;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.room-settings .cs-field {
+  flex: none;
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--label) minmax(0,1fr);
+  gap: var(--tile-gap);
+}
+.room-label { display: flex; gap: .55em; align-items: center; color: #e3e9f0; font-weight: 600; }
+.room-label strong { color: var(--gold); font-variant-numeric: tabular-nums; }
+.room-options, .room-presets, .room-stepper {
+  display: flex;
+  height: var(--row);
+  background: #080f19a6;
+  border-radius: 7px;
+  padding: 3px;
+  gap: 3px;
+}
+.room-options button, .room-presets button { flex: 1; white-space: nowrap; font-weight: 600; }
+#customModal :is(.room-options, .room-presets) button.active {
+  color: var(--gold);
+  background-color: #ffcc6419;
+  box-shadow: inset 0 0 0 1px #ffcd696b;
+}
+#customWinTargetField .room-label { flex-direction: column; align-items: flex-start; gap: 0; }
+#customTimeLimitNote { color: var(--muted); font-size: .8em; font-weight: 500; white-space: nowrap; }
+.room-stepper { background: none; padding: 0; gap: var(--tile-gap); }
+#customModal .room-stepper > button { width: var(--row); font-size: 1.3em; background: #ffffff0b; }
+#customBotPips { flex: 1; display: flex; gap: 4px; }
+#customBotPips button { flex: 1; }
+#customBotPips button::before { content: ''; border-radius: 2px; width: 100%; height: 27%; background: #ffffff20; }
+#customBotPips button.filled::before { background: var(--gold); }
+.room-presets { grid-column: 2; background: transparent; padding: 0; height: calc(var(--row) * .8); gap: var(--tile-gap); }
+#customModal .room-presets button { background: #ffffff0b; font-size: .9em; }
+#customPasswordField {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .75em;
+  height: var(--row);
+  color: var(--muted);
+  border: 1px solid #b8cce32b;
+  border-radius: 6px;
+  background: #080f1966;
+  padding: 0 1em;
+}
+#customPasswordField:focus-within { color: var(--gold); border-color: var(--gold); }
+#customRoomPassword { background: none; border: none; outline: 0; padding: 0; color: #fff; font: inherit; min-width: 0; height: 100%; flex: 1; }
+#customRoomPassword::placeholder { color: #93a3b7; }
+#customModal #customLaunchBtn {
+  grid-column: 2;
+  background: var(--gold);
+  color: #241b0c;
+  font-size: 1.13em;
+  font-weight: 700;
+  letter-spacing: .06em;
+  gap: .8em;
+}
+#customModal #customLaunchBtn:hover { background: #ffdc91; }
+#customLaunchBtn:active { transform: translateY(1px); }
+#primaryField {
+  flex: 1 0 auto;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto 1fr;
+  align-items: stretch;
+  gap: .75em;
+}
+#primaryField .room-label { justify-content: space-between; }
+#primaryName { letter-spacing: .03em; }
+#primaryChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tile-gap);
+}
+#customModal [data-primary] {
+  flex: 1 0 calc((100% - 4 * var(--tile-gap)) / 5);
+  position: relative;
+  min-height: 38px;
+  background: #adcaff0f;
+  font-size: .8em;
+}
+#customModal [data-primary].active {
+  background: linear-gradient(135deg, #ffc75d30, #ffc75d12);
+  box-shadow: inset 0 0 0 1.5px var(--gold);
+}
+#primaryChoices img { position: absolute; width: min(78%, 74px); height: 58%; object-fit: contain; opacity: .76; }
+#primaryChoices :is([data-primary="p90"], [data-primary="mag7"], [data-primary="mac10"], [data-primary="mp7"], [data-primary="mp9"]) img {
+  width: min(64%, 55px);
+  height: 52%;
+}
+#primaryChoices button:hover img { opacity: 1; }
+#primaryChoices button.active img { filter: brightness(0) saturate(100%) invert(84%) sepia(49%) saturate(684%) hue-rotate(333deg); opacity: 1; }
+
+@media (max-width: 960px), (max-height: 610px) {
+  #customModal {
+    --pad: 16px; --gap: 12px; --header: 58px; --tile-gap: 5px;
+    --row: 38px; --launch: 44px; --label: 68px; --caption: 18px;
+    font-size: 13px;
+  }
+  #customModalTitle { font-size: 18px; }
+  #customModal #closeCustomModal { width: 30px; height: 30px; }
+}
+@media (max-width: 760px) {
+  #customModal { --label: 56px; font-size: 12px; }
+  #customModal .cs-map-card { padding: 6px; }
+  #customModal #customModeChoices button { gap: .32em; }
+  #customModeChoices svg { width: 1.12em; height: 1.12em; }
 }
 @media (max-height: 500px) {
-  #customModal .cs-map-grid.single-map .cs-map-card[data-map="de_hidepyramid"] { max-height: 31dvh; }
+  #customModal {
+    --pad: 10px; --gap: 8px; --tile-gap: 4px; --header: 42px;
+    --row: 32px; --launch: 36px; --caption: 14px;
+  }
+  #customModal .cs-modal-columns { grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); }
+  #customModalTitle { font-size: 16px; }
+  #customModal [data-primary] { min-height: 28px; }
+  #primaryField { gap: 4px; }
+}
+@media (max-height: 360px), (max-height: 410px) and (max-width: 615px) {
+  #customModal {
+    --pad: 8px; --gap: 5px; --tile-gap: 3px; --header: 34px; --caption: 10px;
+    --row: 28px; --launch: 32px; --label: 52px;
+    font-size: 11px;
+  }
+  #customModalTitle { font-size: 14px; }
+  #customModal [data-primary] { min-height: 24px; }
+  #customModal .cs-map-card { padding: 4px; }
+  .single-map .cs-map-card strong { font-size: 1.65em; }
+  .room-options { padding: 2px; }
+  #customModal .room-stepper > button { width: 24px; }
+}
+/* The host toolbar and the home indicator share the landscape viewport. */
+@media (max-height: 410px) {
+  body.toy-host.toy-landscape #customModal {
+    --pad: 8px; --header: 36px; --row: 29px; --launch: 32px; --gap: 6px;
+  }
+  body.toy-host.toy-landscape #customModal [data-primary] { min-height: 24px; }
+}
+@media (max-height: 340px) {
+  body.toy-host.toy-landscape #customModal {
+    --pad: 6px; --header: 31px; --gap: 4px; --tile-gap: 2px;
+    --row: 26px; --launch: 28px;
+  }
+  body.toy-host.toy-landscape #primaryField { gap: 1px; }
+}
+@media (max-width: 660px) and (min-height: 501px) {
+  #customModal {
+    --pad: 16px; --header: 48px; --row: 38px; --launch: 44px;
+    --caption: 16px; --label: 66px; --gap: 12px;
+    font-size: 13px;
+  }
+  #customModal .cs-modal-card { height: min(776px, 100%); }
+  .room-header { grid-template-columns: 1fr auto; gap: 0; padding-top: 8px; }
+  #customModeChoices { grid-column: 1 / -1; grid-row: 2; }
+  #customModeChoices svg { display: none; }
+  #customModal .cs-modal-columns {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(0,1fr) auto var(--launch);
+    row-gap: var(--gap);
+  }
+  #customModal #customLaunchBtn { grid-column: 1; }
+  .room-maps { grid-row: 1; }
+  .room-settings { gap: var(--gap); }
+  #customModal [data-primary] { min-height: 42px; }
+  .single-map .cs-map-card strong { font-size: 1.75em; }
+  #customModal #customModeChoices button { font-size: clamp(11px, 3.45vw, 14px); }
+  #customModal .cs-map-card { font-size: 12px; }
+}
+@media (max-width: 660px) and (min-height: 501px) and (max-height: 705px) {
+  #customModal {
+    --pad: 10px; --header: 35px; --gap: 7px; --row: 32px;
+    --launch: 36px; --tile-gap: 4px; --caption: 12px; font-size: 12px;
+  }
+  .room-header { padding-top: 4px; }
+  #customModalTitle { font-size: 16px; }
+  #customModal [data-primary] { min-height: clamp(26px, 5.6dvh, 36px); }
+  #primaryField { gap: 5px; }
+  #customModal .cs-map-card { padding: 4px 6px; font-size: 11px; }
 }

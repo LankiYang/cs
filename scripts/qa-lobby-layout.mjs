@@ -51,15 +51,47 @@ async function checkLobby(extra) {
         await last.tap();
         assert.ok(await last.evaluate(el => el.classList.contains('active')));
         assert.equal(await pills.evaluate(el => el.scrollLeft), 0);
-      } else {
-        await page.click('#openCustomModal');
-        for (const mode of modes) {
-          await page.click('[data-custom-mode=' + mode + ']');
-          const columns = page.locator('#customModal .cs-modal-columns');
-          assert.ok(await columns.evaluate(el => !el.scrollTop && el.scrollHeight <= el.clientHeight),
-            mode + ' settings overflow at ' + width);
-          await checkControls(page, '#customRoomPassword, #customLaunchBtn, [data-custom-bots]:visible, #primaryChoices button:visible');
+      }
+      await page.locator('#openCustomModal:visible, #openCustomFromBar:visible').first().click();
+      for (const mode of modes) {
+        await page.click('[data-custom-mode=' + mode + ']');
+        const panels = page.locator('#customModal .cs-modal-columns, #customMapGrid, .room-settings');
+        assert.ok(await panels.evaluateAll(elements => elements.every(el =>
+          !el.scrollTop && el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth
+        )), mode + ' settings overflow at ' + width);
+        await checkControls(page, '#customModal button:visible, #customRoomPassword');
+        if (mode === 'infection') {
+          const weapons = page.locator('#primaryChoices button');
+          const icons = weapons.locator('img');
+          assert.equal(await icons.count(), await weapons.count());
+          await icons.evaluateAll(images => Promise.all(images.map(image => image.decode())));
+          await page.getByRole('button', { name: 'P90', exact: true }).click();
+          assert.equal(await page.locator('#primaryName').textContent(), 'P90');
+          assert.equal(await page.locator('#primaryChoices [aria-pressed=true]').getAttribute('data-primary'), 'p90');
+          await page.fill('#customRoomPassword', 'local-test');
+          assert.equal(await page.locator('#primaryName').textContent(), 'P90');
         }
+      }
+      if (extra === '1' && width === 1280) {
+        // A missing cover or icon must still leave a playable, named choice.
+        const missingRadars = [];
+        page.on('request', request => {
+          if (request.url().includes('/radars/de_pyramid.png')) missingRadars.push(request.url());
+        });
+        await page.route('**/mode-previews/de_pyramid-sun.webp*', r => r.abort());
+        await page.route('**/ui-cs2/p90.svg', r => r.abort());
+        await page.goto(origin + '/perf/?mode=infection#custom');
+        await page.waitForSelector('#customModeChoices [data-custom-mode=infection].active');
+        await page.waitForFunction(() => {
+          const image = document.querySelector('#customMapGrid .active img');
+          return image?.naturalWidth && image.src.includes('de_pyramid-tile.webp');
+        });
+        const p90 = page.locator('[data-primary=p90]');
+        await p90.locator('img').waitFor({ state: 'detached' });
+        assert.equal(await p90.innerText(), 'P90');
+        await p90.click();
+        assert.equal(await p90.getAttribute('aria-pressed'), 'true');
+        assert.deepEqual(missingRadars, []);
       }
       await page.close();
       console.log(modes.length + ' modes', width + 'x' + height, 'ok');

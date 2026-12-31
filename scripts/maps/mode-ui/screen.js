@@ -631,7 +631,7 @@ const directory = mountRoomDirectory($('onlineRooms'), {
   },
 });
 
-/* 4. Folded Custom Room Modal Controls */
+/* 4. Custom room */
 const customModal = $('customModal');
 let lastFocusedBeforeModal = null;
 
@@ -1124,7 +1124,6 @@ document.addEventListener('keydown', (event) => {
     }
   }
 });
-if (location.hash === '#custom' || location.hash === '#maps') openCustomModal();
 
 /* 5. Lazy-Loaded Armory, Agents, Skins & Settings Modals right on Homepage */
 let hubLoader = null;
@@ -1188,6 +1187,34 @@ function imageURL(file) {
   return RT ? base : base + '?v=pbr3';
 }
 
+// Arena maps ship their own cover and thumbnail, but have no radar file.
+function mapArtwork(map, large) {
+  const photo = images[map.id];
+  const file = [large && photo?.performance, photo?.thumbnail].find(name => imageURL(name));
+  if (file) return { file, url: imageURL(file) };
+  return { url: map.preview ? null : staticUrl('radars/' + map.id + '.png') };
+}
+
+function mapThumbnail(map, large = false) {
+  const img = new Image();
+  img.alt = '';
+  img.decoding = 'async';
+  img.loading = 'lazy';
+  function loadNext() {
+    const { file, url } = mapArtwork(map, large);
+    if (!url) { img.hidden = true; return; }
+    img.classList.toggle('is-radar', !file);
+    img.onerror = () => {
+      if (!file) { img.hidden = true; return; }
+      failedFiles.add(file);
+      loadNext();
+    };
+    img.src = url;
+  }
+  loadNext();
+  return img;
+}
+
 /* 6. Dual-Layer Crossfade Living Map Stage */
 function setStageMapVisual(map) {
   if (!map) return;
@@ -1200,9 +1227,8 @@ function setStageMapVisual(map) {
       ? `极速加载 · ${(map.gzipBytes / 1e6).toFixed(1)} MB`
       : '5v5 经典地图';
   }
-  const file = images[map.id]?.performance;
-  const url = imageURL(file) || staticUrl('radars/' + map.id + '.png');
-  if (url === currentBackdropSrc) return;
+  const { file, url } = mapArtwork(map, true);
+  if (!url || url === currentBackdropSrc) return;
   currentBackdropSrc = url;
 
   const nextLayer = !hasActiveBackdrop ? 'A' : (activeBackdropLayer === 'A' ? 'B' : 'A');
@@ -1237,9 +1263,8 @@ function setStageMapVisual(map) {
     settled = true;
     incoming.onload = null;
     incoming.onerror = null;
-    if (file) failedFiles.add(file);
-    const fallbackUrl = staticUrl('radars/' + map.id + '.png');
-    if (url !== fallbackUrl) {
+    if (file) {
+      failedFiles.add(file);
       currentBackdropSrc = '';
       setStageMapVisual(map);
     }
@@ -1349,15 +1374,12 @@ async function refreshMapActivity() {
   } catch {}
 }
 
-/* 8. Custom Room Modal Controls (Zero Dropdowns) */
+/* 8. Custom room controls */
 function renderCustomBotPips() {
   const container = $('customBotPips');
-  if (!container) return;
-  container.innerHTML = '';
-  for (let i = 1; i <= 9; i++) {
+  for (let i = container.childElementCount + 1; i <= 9; i++) {
     const pip = document.createElement('button');
     pip.type = 'button';
-    pip.className = i <= customBots ? 'filled' : '';
     pip.setAttribute('aria-label', `${i} 名人机`);
     pip.onclick = () => {
       customBots = customBots === i ? i - 1 : i;
@@ -1366,85 +1388,116 @@ function renderCustomBotPips() {
     };
     container.append(pip);
   }
+  Array.from(container.children).forEach((pip, index) => {
+    pip.classList.toggle('filled', index < customBots);
+    pip.setAttribute('aria-pressed', String(index + 1 === customBots));
+  });
 }
 
-function syncCustomUI() {
-  document.querySelectorAll('[data-custom-match-type]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.customMatchType === customMatchType);
+function setChoice(button, active) {
+  button.classList.toggle('active', active);
+  button.setAttribute('aria-pressed', String(active));
+}
+
+function syncGroup(name, value) {
+  const attribute = 'data-custom-' + name;
+  customModal.querySelectorAll('[' + attribute + ']').forEach(button => {
+    setChoice(button, button.getAttribute(attribute) === String(value));
   });
-  document.querySelectorAll('[data-custom-mode]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.customMode === customMode);
-  });
-  document.querySelectorAll('[data-custom-team]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.customTeam === customTeam);
-  });
-  document.querySelectorAll('[data-custom-bots]').forEach(btn => {
-    btn.classList.toggle('active', Number(btn.dataset.customBots) === customBots);
-  });
-  document.querySelectorAll('[data-custom-difficulty]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.customDifficulty === customDifficulty);
-  });
-  const map = mapForMode(customMode);
-  const rule = rules[customMode];
-  const automatic = !!rule.autoRoster;
-  $('customModal').classList.toggle('auto-roster', automatic);
-  syncModeMaps(modalMapCards, customMode);
-  $('customMapGrid').classList.toggle('single-map', modalMapCards.filter(card => !card.hidden).length === 1);
-  document.querySelector('[data-custom-match-type="offline"]').closest('.cs-field').hidden = !rule.offline;
-  $('customWinTargetField').hidden = !rule.options.length;
-  for (const field of [ $('customBotMinus').closest('.cs-field'), document.querySelector('[data-custom-team]').closest('.cs-field')]) field.hidden = automatic;
-  const hunt = customMode === 'prophunt';
-  if ($('huntBrief')) {
-    $('huntBrief').hidden = !hunt;
-    if (hunt) {
-      $('huntHideTime').textContent = rule.hideSeconds;
-      $('huntSearchTime').textContent = rule.searchSeconds;
-    }
-  }
-  $('primaryField').hidden = !map?.primaryWeapons?.length;
-  if (map?.primaryWeapons?.length) {
-    const label = hunt ? '猎人主武器' : '初始主武器';
-    $('primaryField').querySelector('.cs-field-label').textContent = label;
-    $('primaryChoices').setAttribute('aria-label', '选择' + label);
-    $('primaryField').querySelector('.cs-field-note').textContent =
-      customMode === 'infection' ? '随机感染 · 空位由人机补齐' : rule.hint || '';
-    if (!map.primaryWeapons.includes(primary)) primary=map.primaryWeapons[0];
-    $('primaryChoices').replaceChildren(...map.primaryWeapons.map(id => {
+}
+
+function weaponName(id) {
+  return ({ak47:'AK-47', m4a1:'M4A1-S', mac10:'MAC-10', mag7:'MAG-7', sawedoff:'Sawed-Off',
+    scar20:'SCAR-20', sg553:'SG 553', ssg08:'SSG 08', galilar:'Galil AR', bizon:'PP-Bizon'})[id] || id.toUpperCase();
+}
+
+function syncPrimaryChoices(weapons) {
+  const row = $('primaryChoices');
+  if (!weapons.includes(primary)) primary = weapons[0];
+  // Retain the focused button and decoded images when changing a room setting.
+  if (row.children.length !== weapons.length ||
+      weapons.some((id, i) => row.children[i].dataset.primary !== id)) {
+    row.replaceChildren(...weapons.map(id => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'cs-seg' + (id === primary ? ' active' : '');
-      button.textContent = id.toUpperCase();
+      button.dataset.primary = id;
+      const label = document.createElement('span');
+      label.textContent = weaponName(id);
+      button.append(label);
+      if (/^[a-z0-9]+$/.test(id)) {
+        const image = new Image();
+        image.alt = '';
+        image.loading = 'lazy';
+        image.onload = () => { label.className = 'sr'; };
+        image.onerror = () => image.remove();
+        image.src = assetUrl('assets/ui-cs2/' + id + '.svg');
+        button.prepend(image);
+      }
+      button.onmouseenter = button.onfocus = () => { $('primaryName').textContent = label.textContent; };
+      button.onmouseleave = button.onblur = () => { $('primaryName').textContent = weaponName(primary); };
       button.onclick = () => { primary = id; syncCustomUI(); remember(); };
       return button;
     }));
   }
+  for (const button of row.children) setChoice(button, button.dataset.primary === primary);
+  $('primaryName').textContent = weaponName(primary);
+}
+
+function syncCustomUI() {
+  syncGroup('match-type', customMatchType);
+  syncGroup('mode', customMode);
+  syncGroup('team', customTeam);
+  syncGroup('bots', customBots);
+  syncGroup('difficulty', customDifficulty);
+  const map = mapForMode(customMode);
+  const rule = rules[customMode];
+  const automatic = !!rule.autoRoster;
+  customModal.classList.toggle('auto-roster', automatic);
+  syncModeMaps(modalMapCards, customMode);
+  const singleMap = modalMapCards.filter(card => !card.hidden).length === 1;
+  $('customMapGrid').classList.toggle('single-map', singleMap);
+  $('arenaCaption').hidden = !singleMap || !automatic;
+  if (automatic && singleMap) {
+    $('arenaCapacity').textContent = customMode === 'prophunt' ? '4v4'
+      : (customMode === 'pve' ? '1–' : '') + rule.capacity + ' 人';
+    $('arenaRule').textContent = customMode === 'prophunt' ? `躲藏 ${rule.hideSeconds}s · 搜寻 ${rule.searchSeconds}s`
+      : customMode === 'infection' ? '随机感染 · 人机补位'
+      : customMode === 'pve' ? `${rule.waves} 波防守 · 波间可买枪` : rule.hint || '';
+  }
+  document.querySelector('[data-custom-match-type="offline"]').closest('.cs-field').hidden = !rule.offline;
+  $('customWinTargetField').hidden = !rule.options.length;
+  for (const field of [ $('customBotMinus').closest('.cs-field'), document.querySelector('[data-custom-team]').closest('.cs-field')]) field.hidden = automatic;
+  $('primaryField').hidden = !map?.primaryWeapons?.length;
+  if (map?.primaryWeapons?.length) {
+    $('primaryLabel').textContent = customMode === 'prophunt' ? '猎人武器' : '初始武器';
+    syncPrimaryChoices(map.primaryWeapons);
+  }
   const targetOpts = rule.options;
   const curTarget = activeCustomTarget();
   const curOpt = targetOptionFor(customMode, curTarget);
-  const targetLabel = $('customWinTargetLabel');
-  if (targetLabel) targetLabel.textContent = rule.targetLabel || '';
-  const timeNote = $('customTimeLimitNote');
-  if (timeNote && targetOpts.length) timeNote.textContent = rule.fixedRounds ? `打满 ${curTarget} 回合 · 平局计入总回合数` : `房间上限 ${curOpt.timeMinutes} 分钟 · 超时按比分结算`;
+  $('customWinTargetLabel').textContent = rule.fixedRounds ? '回合数'
+    : customMode === 'defuse' ? '胜局数' : customMode === 'deathmatch' ? '击杀数' : rule.targetLabel || '';
+  $('customTimeLimitNote').hidden = !curOpt.timeMinutes;
+  $('customTimeLimitNote').textContent = curOpt.timeMinutes ? curOpt.timeMinutes + ' 分钟' : '';
   const targetRow = $('customWinTargetRow');
-  if (targetRow) {
+  if (targetRow.dataset.mode !== customMode) {
+    targetRow.dataset.mode = customMode;
     targetRow.replaceChildren(...targetOpts.map(opt => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'cs-seg cs-seg-target' + (opt.value === curTarget ? ' active' : '');
       btn.dataset.customTarget = String(opt.value);
-      const st = document.createElement('strong');
-      st.textContent = opt.label;
-      const sm = document.createElement('small');
-      sm.textContent = opt.sub;
-      btn.append(st, sm);
-      btn.addEventListener('click', () => {
+      btn.textContent = String(opt.value);
+      btn.setAttribute('aria-label', opt.label + '，' + opt.sub);
+      btn.title = opt.sub;
+      btn.onclick = () => {
         customTargets[customMode] = opt.value;
         syncCustomUI();
         remember();
-      });
+      };
       return btn;
     }));
   }
+  syncGroup('target', curTarget);
   const diffField = $('customDifficultyField');
   if (diffField) diffField.hidden = customMatchType !== 'offline';
   const pwField = $('customPasswordField');
@@ -1453,18 +1506,8 @@ function syncCustomUI() {
   if (minus) minus.disabled = customBots <= 0;
   if (plus) plus.disabled = customBots >= 9;
   renderCustomBotPips();
-  const readout = $('customBotsReadout');
-  if (readout) {
-    readout.textContent = customBots === 0
-      ? '0 名 · 1v1 单挑'
-      : customBots === 9
-        ? '9 名 · 5v5 满员'
-        : `${customBots} 名人机`;
-  }
-  const launchBtn = $('customLaunchBtn');
-  if (launchBtn) {
-    launchBtn.textContent = customMatchType === 'offline' ? '开始人机练习 →' : '创建并进入 →';
-  }
+  $('customBotsReadout').textContent = customBots;
+  $('customLaunchBtn').querySelector('span').textContent = customMatchType === 'offline' ? '开始练习' : '创建并进入';
   if (map) {
     const modeTag = customMatchType === 'offline'
       ? `离线人机 (${difficultyLabels[customDifficulty] || '普通'})`
@@ -1524,13 +1567,7 @@ function buildMapUI() {
     btn.className = 'stage-map-tile';
     btn.type = 'button';
     btn.dataset.map = map.id;
-    const img = new Image();
-    img.alt = '';
-    img.decoding = 'async';
-    img.loading = 'lazy';
-    const thumb = imageURL(images[map.id]?.thumbnail);
-    const useRadar = () => { img.onerror = null; img.src = staticUrl('radars/' + map.id + '.png'); };
-    if (thumb) { img.onerror = useRadar; img.src = thumb; } else useRadar();
+    const img = mapThumbnail(map);
     const live = document.createElement('span');
     live.className = 'tile-live';
     live.hidden = true;
@@ -1556,22 +1593,13 @@ function buildMapUI() {
     btn.className = 'cs-map-card';
     btn.type = 'button';
     btn.dataset.map = map.id;
-    const img = new Image();
-    img.alt = '';
-    img.decoding = 'async';
-    img.loading = 'lazy';
-    const thumb = imageURL(images[map.id]?.thumbnail);
-    const useRadar = () => { img.onerror = null; img.className = 'is-radar'; img.src = staticUrl('radars/' + map.id + '.png'); };
-    if (thumb) { img.onerror = useRadar; img.src = thumb; } else useRadar();
+    const img = mapThumbnail(map, Boolean(map.cover));
     const live = document.createElement('span');
     live.className = 'cs-map-live';
     live.hidden = true;
     const name = document.createElement('strong');
     name.textContent = map.nameZh;
-    const en = document.createElement('small');
-    en.textContent = map.name;
-    btn.append(img, live, name, en);
-    btn.addEventListener('mouseenter', () => setStageMapVisual(map));
+    btn.append(img, live, name);
     btn.addEventListener('click', () => {
       selectMap(map);
     });
@@ -1589,6 +1617,23 @@ function syncQuickModePills() {
     if (active) btn.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   });
 }
+function modeIcon(mode) {
+  const paths = {
+    defuse: 'M15 7a8 8 0 1 1-3-1l3-3 3 3-3 3M18 6l2-2M5 14a5 5 0 0 1 4-5M19 1v1m3 4h1',
+    deathmatch: 'M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 1 1 17 0M12 1v5m0 12v5M1 12h5m12 0h5M12 11v2m-1-1h2',
+    infection: 'M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M9 11h1m4 3h1',
+    pve: 'M12 2 3.5 5v6c0 5 3.9 9 8.5 11 4.6-2 8.5-6 8.5-11V5ZM8 13l4-4 4 4',
+    prophunt: 'm12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5',
+  };
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', paths[mode] || paths.deathmatch);
+  svg.append(path);
+  return svg;
+}
+
 function renderModes(available) {
   const quick = document.querySelector('.command-mode-pills');
   const custom = $('customModeChoices');
@@ -1606,12 +1651,9 @@ function renderModes(available) {
         updateSelectedMap();
       };
     }else{
-      btn.className = 'cs-choice';
       btn.dataset.customMode = mode;
-      const title = document.createElement('strong'), hint = document.createElement('small');
-      title.textContent = modeLabels[mode];
-      hint.textContent = rules[mode].summary;
-      btn.append(title,hint);
+      btn.title = [rules[mode].summary, rules[mode].hint].filter(Boolean).join(' · ');
+      btn.append(modeIcon(mode), modeLabels[mode]);
       btn.onclick = () => {
         customMode = mode;
         if (!rules[mode].offline) customMatchType = 'online';
@@ -1808,6 +1850,7 @@ async function load() {
     directory.syncVisibility();
     buildMapUI();
     updateSelectedMap();
+    if (location.hash === '#custom' || location.hash === '#maps') openCustomModal();
     refreshMapActivity();
   } catch {
     $('problem').hidden = false;

@@ -197,124 +197,102 @@
     </button>
   </footer>
 
-  <!-- Folded Square Frosted Modal: Custom Room Builder (Unified Agent-Warehouse Style) -->
+  <!-- Custom match -->
   <div id="customModal" class="cs-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="customModalTitle" hidden>
     <section class="cs-modal-card">
-      <header class="cs-modal-header">
-        <div>
-          <span class="cs-eyebrow">CUSTOM MATCH</span>
-          <h2 id="customModalTitle">自建房间</h2>
-        </div>
-        <button type="button" id="closeCustomModal" class="cs-modal-close" aria-label="关闭自建房间">完成 ×</button>
+      <header class="room-header">
+        <h2 id="customModalTitle">自建房间</h2>
+        <div id="customModeChoices" role="group" aria-label="对战模式"></div>
+        <button type="button" id="closeCustomModal" aria-label="关闭自建房间">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>
+        </button>
       </header>
-      <p class="cs-modal-desc">选择作战地图与对局参数，点击即可创建房间并直接进入，好友可在联机大厅一键加入。</p>
 
       <div class="cs-modal-columns">
-        <!-- Left Column: CT Blue Accent — 9-Map Grid -->
-        <section class="cs-modal-col" data-accent="blue">
-          <h3>选择地图</h3>
-          <div class="cs-map-grid" id="customMapGrid" role="group" aria-label="可用对战地图"></div>
-          <div class="hunt-brief" id="huntBrief" hidden>
-            <strong>4 对 4 · 两局换边</strong>
-            <p><b>躲藏者</b><span id="huntHideTime"></span> 秒藏好，可变成釉陶罐、日轮石座或莲纹宝匣。</p>
-            <p><b>猎人</b><span id="huntSearchTime"></span> 秒内淘汰全部躲藏者，超时则躲藏方胜。</p>
+        <section class="room-maps" aria-label="地图">
+          <div id="customMapGrid" role="group" aria-label="选择地图"></div>
+          <div id="arenaCaption" hidden>
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 6.5M18 14q4 1 4 6"/></svg>
+            <span id="arenaCapacity"></span>
+            <span id="arenaRule"></span>
           </div>
         </section>
 
-        <!-- Right Column: T Gold Accent — Match Settings (Zero Dropdowns, Zero UGC) -->
-        <section class="cs-modal-col" data-accent="gold">
-          <h3>对局配置</h3>
-
-          <div class="cs-field">
-            <span class="cs-field-label">运行方式</span>
-            <div class="cs-choice-row" role="group" aria-label="选择运行方式">
-              <button type="button" class="cs-choice active" data-custom-match-type="online">
-                <strong>在线联机</strong>
-                <small>实时联网 · 好友可加入</small>
-              </button>
-              <button type="button" class="cs-choice" data-custom-match-type="offline">
-                <strong>离线人机练习</strong>
-                <small>纯本地运行 · 不依赖网络</small>
-              </button>
-            </div>
-          </div>
-
-          <div class="cs-field">
-            <span class="cs-field-label">对战模式</span>
-            <div id="customModeChoices" class="cs-choice-row" role="group" aria-label="选择对战模式">
-            </div>
-          </div>
-
+        <div class="room-settings">
           <div class="cs-field" id="primaryField" hidden>
-            <div class="cs-field-head">
-              <span class="cs-field-label">初始主武器</span>
-              <small class="cs-field-note"></small>
+            <div class="room-label">
+              <span id="primaryLabel">初始武器</span>
+              <strong id="primaryName"></strong>
             </div>
-            <div class="cs-team-row" id="primaryChoices" role="group" aria-label="初始主武器"></div>
+            <div id="primaryChoices" role="group" aria-labelledby="primaryLabel"></div>
+          </div>
+
+          <div class="cs-field">
+            <span class="room-label">类型</span>
+            <div class="room-options" role="group" aria-label="房间类型">
+              <button type="button" data-custom-match-type="online">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
+                在线联机
+              </button>
+              <button type="button" data-custom-match-type="offline">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4M7 21h10"/></svg>
+                离线练习
+              </button>
+            </div>
           </div>
 
           <div class="cs-field" id="customWinTargetField">
-            <div class="cs-field-head">
-              <span class="cs-field-label" id="customWinTargetLabel">胜利回合数</span>
-              <small class="cs-field-note" id="customTimeLimitNote">房间上限 15 分钟 · 超时按比分结算</small>
+            <div class="room-label">
+              <span id="customWinTargetLabel"></span>
+              <small id="customTimeLimitNote"></small>
             </div>
-            <div class="cs-team-row" id="customWinTargetRow" role="group" aria-label="选择获胜目标"></div>
+            <div class="room-options" id="customWinTargetRow" role="group" aria-labelledby="customWinTargetLabel"></div>
           </div>
 
           <div class="cs-field">
-            <span class="cs-field-label">初始阵营</span>
-            <div class="cs-team-row" role="group" aria-label="选择初始阵营">
-              <button type="button" class="cs-seg active" data-custom-team="auto">自动平衡</button>
-              <button type="button" class="cs-seg cs-seg-t" data-custom-team="T">T · 恐怖分子</button>
-              <button type="button" class="cs-seg cs-seg-ct" data-custom-team="CT">CT · 反恐精英</button>
+            <span class="room-label">阵营</span>
+            <div class="room-options" role="group" aria-label="初始阵营">
+              <button type="button" data-custom-team="auto">自动</button>
+              <button type="button" data-custom-team="T" aria-label="T 恐怖分子">T</button>
+              <button type="button" data-custom-team="CT" aria-label="CT 反恐精英">CT</button>
             </div>
           </div>
 
-          <div class="cs-field">
-            <div class="cs-field-head">
-              <span class="cs-field-label">战术人机数量</span>
-              <strong class="cs-bot-readout" id="customBotsReadout">9 名 · 5v5 满员</strong>
+          <div class="cs-field room-bots">
+            <span class="room-label">人机 <strong id="customBotsReadout"></strong></span>
+            <div class="room-stepper">
+              <button type="button" id="customBotMinus" aria-label="减少人机">−</button>
+              <div id="customBotPips" role="group" aria-label="人机数量"></div>
+              <button type="button" id="customBotPlus" aria-label="增加人机">+</button>
             </div>
-            <div class="cs-bot-bar">
-              <button type="button" class="cs-step-btn" id="customBotMinus" aria-label="减少人机">−</button>
-              <div class="cs-bot-pips" id="customBotPips" role="group" aria-label="人机数量"></div>
-              <button type="button" class="cs-step-btn" id="customBotPlus" aria-label="增加人机">+</button>
-            </div>
-            <div class="cs-bot-presets">
-              <button type="button" class="cs-chip" data-custom-bots="0">0 名 · 1v1 单挑</button>
-              <button type="button" class="cs-chip" data-custom-bots="5">5 名 · 3v3</button>
-              <button type="button" class="cs-chip active" data-custom-bots="9">9 名 · 5v5 满员</button>
-            </div>
-          </div>
-
-          <div class="cs-field" id="customPasswordField">
-            <div class="cs-field-head">
-              <span class="cs-field-label">房间密码（可选）</span>
-              <small class="cs-field-note">留空为公开房间</small>
-            </div>
-            <div class="cs-password-wrap">
-              <input id="customRoomPassword" class="cs-input" type="password" maxlength="24" autocomplete="new-password" placeholder="输入密码（不填则任何人可加入）" aria-label="房间密码">
+            <div class="room-presets" role="group" aria-label="人机预设">
+              <button type="button" data-custom-bots="0" aria-label="0 名人机，1 对 1">1v1</button>
+              <button type="button" data-custom-bots="5" aria-label="5 名人机，3 对 3">3v3</button>
+              <button type="button" data-custom-bots="9" aria-label="9 名人机，5 对 5">5v5</button>
             </div>
           </div>
 
           <div class="cs-field" id="customDifficultyField" hidden>
-            <span class="cs-field-label">人机难度（本地离线）</span>
-            <div class="cs-bot-presets" role="group" aria-label="选择本地人机难度">
-              <button type="button" class="cs-chip" data-custom-difficulty="easy">轻松</button>
-              <button type="button" class="cs-chip active" data-custom-difficulty="normal">普通</button>
-              <button type="button" class="cs-chip" data-custom-difficulty="hard">困难</button>
-              <button type="button" class="cs-chip" data-custom-difficulty="vitality">Vitality 挑战</button>
+            <span class="room-label">难度</span>
+            <div class="room-options" role="group" aria-label="人机难度">
+              <button type="button" data-custom-difficulty="easy">轻松</button>
+              <button type="button" data-custom-difficulty="normal">普通</button>
+              <button type="button" data-custom-difficulty="hard">困难</button>
+              <button type="button" data-custom-difficulty="vitality">挑战</button>
             </div>
           </div>
-        </section>
-      </div>
 
-      <footer class="cs-modal-footer">
-        <div class="cs-modal-summary" id="customLaunchSummary">炙热沙城 II · 竞技爆破 · 9 名人机</div>
-        <div class="cs-modal-actions">
-          <button type="button" id="customLaunchBtn" class="cs-btn-gold">创建并进入 →</button>
+          <label id="customPasswordField">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="11" rx="2"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/></svg>
+            <input id="customRoomPassword" type="password" maxlength="24" autocomplete="new-password" placeholder="房间密码（可选）" aria-label="房间密码，留空为公开房间">
+          </label>
         </div>
-      </footer>
+        <span class="sr" id="customLaunchSummary"></span>
+        <button type="button" id="customLaunchBtn" aria-describedby="customLaunchSummary">
+          <span>创建房间</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+      </div>
     </section>
   </div>
 
