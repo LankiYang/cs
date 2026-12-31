@@ -20,6 +20,7 @@
     "start:logic": "DUST2_LOGIC_ONLY=1 DUST2_SERVE_MAP_FILES=0 node server/index.js",
     "dev:ha": "node scripts/dev-ha-cluster.mjs",
     "logic:check": "node scripts/verify-logic-split.mjs",
+    "build:logic": "node scripts/build-logic-release.mjs",
     "test": "node --test --test-concurrency=4 tests/*.mjs",
     "test:maps": "node scripts/test-with-maps.mjs",
     "bench:ai": "node scripts/bench-arena-ai.mjs",

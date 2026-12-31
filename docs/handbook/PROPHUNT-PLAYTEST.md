@@ -23,6 +23,20 @@ node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 
 
 也可以用 `npm run maps:preview -- de_dust2 prophunt` 直接进入沙城。大厅、自建房和邀请链接都使用同一房间入口。旧版日轮石室躲猫猫邀请已失效，需重新建房。
 
+## 纯逻辑服复验
+
+在已安装九张 Perf.8 地图且工作区干净的仓库执行 `npm run build:logic -- --candidate=hunt-rc`。生成的 `output/hunt-rc/deploy/logic-<提交号>.tar.gz` 带运行源码、依赖锁、九张图的碰撞和导航、日轮石室的碰撞来源场景、声明及逐文件校验值。不包含前端页面、角色包、玩家记录、密钥、线上环境或已安装的依赖。
+
+将该归档解压到独立空目录。先核对归档 SHA-256 和 `logic-release.json` 中的提交号，再在该目录运行以下命令。把 `REPO` 设为开发仓库的绝对路径。测试脚本从当前目录启动网关，只为本地测试注入端点和隔离的临时数据。
+
+```sh
+shasum -a 256 -c SHA256SUMS
+npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+node "$REPO/scripts/qa-toy-match.mjs" "$REPO/output/hunt-rc/deploy/toy-growth.zip" "$REPO/artifacts/deploy/cdn-bundle" --logic-only --embed --all --faults
+```
+
+该安装方式验证 WebSocket，启用可选 WebRTC 的节点需另行安装及验收对应依赖。网关入口为 `node server/performance-maps.js`。纯逻辑模式启用 `PERF_LOGIC_GATEWAY_ONLY=1`、`PERF_DISABLE_LOCAL_ASSETS=1`、`INFECTION_LOGIC_ONLY=1`。保留生化，开启躲猫猫，关闭守点。使用节点原有的来源白名单、身份、限流、资源地址和独立持久化目录。禁止照搬本地测试中的身份开关部署。
+
 ## 在沙城找掩护
 
 - 一期只开放 Dust2。A 点后墙、A 小道、A 大门、中路、隧道、B 点等 10 个区域共设 96 个候选位置。每局沿街墙、箱堆和转角布置 54 件静物，每种外形 6 件。其余空位可以藏人或放分身。
