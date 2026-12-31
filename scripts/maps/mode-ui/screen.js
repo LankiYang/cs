@@ -1,6 +1,6 @@
 import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion} from './room-directory.js';
 import {ToyIdentity, seenVideos, videoNoticeKey} from './toy-identity.js';
-import {bindCheckedText, checkToyText} from './toy-input-safety.js';
+import {bindCheckedText, bindRoomConfirm, checkToyText} from './toy-input-safety.js';
 import {mountToyContainer} from './toy-container.js';
 import {fetchGameApi} from './origin-failover.js';
 import {
@@ -358,8 +358,10 @@ function stageRoomPassword(payload) {
       sessionStorage.removeItem(ROOM_PASSWORD_KEY);
       return;
     }
-    sessionStorage.setItem(ROOM_PASSWORD_KEY, JSON.stringify({ ...payload, at: Date.now() }));
-  } catch {}
+    const value = JSON.stringify({ ...payload, at: Date.now() });
+    sessionStorage.setItem(ROOM_PASSWORD_KEY, value);
+    return sessionStorage.getItem(ROOM_PASSWORD_KEY) === value;
+  } catch { return false; }
 }
 
 function renderToyCard() {
@@ -569,6 +571,7 @@ function openRoomPasswordModal(room) {
 function closeRoomPasswordModal() {
   if (!roomPasswordModal || roomPasswordModal.hidden) return;
   roomPasswordModal.hidden = true;
+  roomPasswordInput.value = '';
   pendingLockedRoom = null;
 }
 
@@ -595,8 +598,7 @@ $('cancelRoomPasswordBtn')?.addEventListener('click', closeRoomPasswordModal);
 roomPasswordModal?.addEventListener('click', (event) => {
   if (event.target === roomPasswordModal) closeRoomPasswordModal();
 });
-$('roomPasswordForm')?.addEventListener('submit', async (event) => {
-  event.preventDefault();
+bindRoomConfirm(roomPasswordInput, $('roomPasswordSubmit'), async () => {
   if (!pendingLockedRoom) return;
   const pw = (roomPasswordInput?.value || '').trim().slice(0, 24);
   if (!pw) {
@@ -608,7 +610,11 @@ $('roomPasswordForm')?.addEventListener('submit', async (event) => {
     return;
   }
   const targetRoom = pendingLockedRoom;
-  stageRoomPassword({ mode: 'join', mapId: targetRoom.mapId, room: targetRoom.code, password: pw });
+  if (!stageRoomPassword({ mode: 'join', mapId: targetRoom.mapId, room: targetRoom.code, password: pw })) {
+    roomPasswordError.textContent = '临时存储不可用，请允许此页面存储后重试。';
+    roomPasswordError.hidden = false;
+    return;
+  }
   closeRoomPasswordModal();
   await navigateToRoom(targetRoom);
 });
@@ -1768,8 +1774,11 @@ $('customLaunchBtn')?.addEventListener('click', async () => {
   }
   const customPassword = ($('customRoomPassword')?.value || '').trim().slice(0, 24);
   if (customPassword) {
-    stageRoomPassword({ mode: 'create', mapId: map.id, password: customPassword });
-    if (!rules[customMode].standard) params.set('locked','1');
+    if (!stageRoomPassword({ mode: 'create', mapId: map.id, password: customPassword })) {
+      btn.querySelector('span').textContent = '临时存储不可用，未建房';
+      return;
+    }
+    params.set('locked','1');
   } else {
     stageRoomPassword(null);
   }

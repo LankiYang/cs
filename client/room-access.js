@@ -1,6 +1,7 @@
 import { fetchGameApi, getGameServerOrigins } from '../shared/static-runtime.js';
 import { matchModes } from '../shared/match-modes.js';
 import { canJoinQuickRoom } from '../shared/quick-join-rank.js';
+import { bindRoomConfirm } from '../scripts/maps/mode-ui/toy-input-safety.js';
 
 async function recommendSameMap(mode, mapId, triedRooms, signal) {
   const params = new URLSearchParams({
@@ -152,15 +153,15 @@ export function promptRoomPassword({ roomCode = '', message = '', isWrong = fals
           <h2 style="margin:0;font-size:21px;"></h2>
         </div>
         <p style="margin:0;font-size:12.5px;line-height:1.55;color:${isWrong ? '#f4a4a4' : '#aabac0'};"></p>
-        <form style="display:flex;flex-direction:column;gap:12px;">
+        <div role="group" aria-label="验证房间密码" style="display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;border:1px solid #ffffff30;background:#0e171c;">
             <input type="password" maxlength="24" autocomplete="off" placeholder="请输入房间密码" style="flex:1;min-width:0;border:0;background:transparent;color:#eff2ed;padding:10px 12px;font-size:13.5px;outline:none;">
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;">
             <button type="button" data-pw-cancel style="padding:9px 15px;border:1px solid #ffffff28;background:#213139;color:#e8efeb;font-size:12.5px;font-weight:600;cursor:pointer;">返回大厅</button>
-            <button type="submit" style="padding:9px 18px;border:1px solid #f0cf84;background:linear-gradient(135deg,#ecc97b 0%,#d9ae52 100%);color:#161d21;font-size:12.5px;font-weight:800;cursor:pointer;">验证并进入 →</button>
+            <button type="button" data-pw-confirm style="padding:9px 18px;border:1px solid #f0cf84;background:linear-gradient(135deg,#ecc97b 0%,#d9ae52 100%);color:#161d21;font-size:12.5px;font-weight:800;cursor:pointer;">验证并进入 →</button>
           </div>
-        </form>
+        </div>
       </section>
     `;
     overlay.querySelector('h2').textContent = roomCode ? '输入房间密码 · ' + roomCode : '输入房间密码';
@@ -168,10 +169,11 @@ export function promptRoomPassword({ roomCode = '', message = '', isWrong = fals
     msgEl.textContent = message || '该房间已设密码保护，请输入房间密码后加入。';
     const input = overlay.querySelector('input');
     const cancelBtn = overlay.querySelector('[data-pw-cancel]');
-    const form = overlay.querySelector('form');
+    const confirmBtn = overlay.querySelector('[data-pw-confirm]');
     const cancel = () => finish(null);
     const finish = (val) => {
       signal?.removeEventListener('abort',cancel);
+      input.value = '';
       overlay.remove();
       resolve(val);
     };
@@ -183,8 +185,7 @@ export function promptRoomPassword({ roomCode = '', message = '', isWrong = fals
         finish(null);
       }
     });
-    form.onsubmit = (e) => {
-      e.preventDefault();
+    bindRoomConfirm(input, confirmBtn, () => {
       const val = input.value.trim().slice(0, 24);
       if (!val) {
         msgEl.textContent = '请输入房间密码。';
@@ -193,7 +194,7 @@ export function promptRoomPassword({ roomCode = '', message = '', isWrong = fals
         return;
       }
       finish(val);
-    };
+    });
     document.body.append(overlay);
     setTimeout(() => input.focus(), 20);
   });

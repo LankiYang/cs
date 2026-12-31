@@ -18,6 +18,8 @@ npm run play:prophunt
 ```sh
 DIR=output/hunt-rc/deploy
 node scripts/verify-toy-release.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle"
+node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --passwords
+node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --passwords --webkit
 node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --hunt-only --faults
 node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --hunt-only --rotate --webkit
 node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --full-hunt
@@ -28,7 +30,9 @@ node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 
 
 也可以用 `npm run maps:preview -- de_dust2 prophunt` 直接进入沙城。大厅、自建房和邀请链接都使用同一房间入口。旧版日轮石室躲猫猫邀请已失效，需重新建房。
 
-`--full-hunt` 单独运行约 2 至 13 分钟。它不修改游戏时钟，验证首局躲藏、下局当猎人、两局个人成绩、自动回大厅和房间清理。默认用桌面键鼠，加 `--webkit` 用触控。
+`--passwords` 在不允许原生表单的内嵌页中验证四种模式。桌面创建房间，检查临时存储不可用时不会误建公开房，再由 667 × 375 的触控玩家验证空密码、取消、错密重试、正式入场、退出及回收。
+
+`--full-hunt` 单独运行约 2 至 13 分钟。它不修改游戏时钟，验证首局躲藏、下局当猎人、两局个人成绩、自动回大厅和房间清理。默认用桌面键鼠，加 `--webkit` 用触控。触控测试遇到换形失明会检查操作禁用与恢复。
 
 ## 纯逻辑服复验
 

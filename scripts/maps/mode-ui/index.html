@@ -307,16 +307,16 @@
         <button type="button" id="closeRoomPasswordModal" class="cs-modal-close" aria-label="取消加入">取消 ×</button>
       </header>
       <p class="cs-modal-desc" id="pwModalRoomMeta">该房间已开启密码保护，请输入房主设定的密码加入。</p>
-      <form id="roomPasswordForm" class="cs-pw-form">
+      <div class="cs-pw-form" role="group" aria-labelledby="pwModalTitle">
         <div class="cs-password-wrap">
           <input id="roomPasswordInput" class="cs-input" type="password" maxlength="24" autocomplete="off" placeholder="输入房间密码" aria-label="房间密码">
         </div>
         <p id="roomPasswordError" class="cs-pw-error" role="alert" hidden></p>
         <div class="cs-pw-actions">
           <button type="button" id="cancelRoomPasswordBtn" class="cs-btn">取消</button>
-          <button type="submit" id="roomPasswordSubmit" class="cs-btn-gold">验证并加入 →</button>
+          <button type="button" id="roomPasswordSubmit" class="cs-btn-gold">验证并加入 →</button>
         </div>
-      </form>
+      </div>
     </section>
   </div>
 

@@ -1176,6 +1176,10 @@ async function start(joinExisting=false, directoryNavigation=false){
   setLoadStage(loaded?'connect':'download',loaded?'连接对战房间':'准备资源清单');
   const audioUnlocked=directoryNavigation?Promise.resolve():audio.resume();audioUnlocked.catch(()=>{});
   try{
+    if(!joinExisting&&!isOfflineLocal&&new URLSearchParams(location.search).has('locked')){
+      pendingRoomPassword=consumeStagedRoomPassword(matchSession.mapId,'',false);
+      if(!pendingRoomPassword)throw new Error('未能读取房间密码，请返回大厅重新创建');
+    }
     await loadGame(audioUnlocked,directoryNavigation);
     if(entry.aborted)return;
     downloadAbort=new AbortController();

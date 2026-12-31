@@ -199,7 +199,7 @@ try {
   if (process.env.INFECTION_QA_LONG_PASSWORD === '1') await m.waitForTimeout(32000);
   assert.ok(!m.url().includes('wrong'));
   await m.fill('#match-password-prompt input', 'test123');
-  await m.click('#match-password-prompt button[type=submit]');
+  await m.click('#match-password-prompt [data-pw-confirm]');
   await m.tap('#resume-button');
   await m.waitForSelector('#identity:not(:empty)');
   for (const [width, height] of [[667, 375], [1024, 768], [390, 844], [844, 390]]) {

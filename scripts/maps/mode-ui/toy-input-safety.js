@@ -7,6 +7,18 @@ const labels = {
   touch_layout: '布局代码',
 };
 
+// Embedded hosts may suppress native form submission. Keep room secrets
+// local to the two dialogs and never forward them to the public text check.
+export function bindRoomConfirm(input, button, confirm) {
+  button.addEventListener('click', confirm);
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) button.click();
+  });
+}
+
 // Only submit explicit text actions. Never read other fields in the same form.
 export async function checkToyText(scene, text, current = () => true) {
   if (!text) return '';

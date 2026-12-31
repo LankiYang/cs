@@ -29,6 +29,25 @@ function setup(checkInputSafety, value='  第四回合  ') {
   return {ctx,requests,checks,submit:ctx.submitPlayerReport};
 }
 
+test('room confirmation handles clicks and Enter without a native form or publishing private input',()=>{
+  const {ctx,checks}=setup(()=>ok);
+  let confirms=0;
+  const input=new EventTarget(), button=new EventTarget();
+  button.click=()=>button.dispatchEvent(new Event('click'));
+  ctx.bindRoomConfirm(input,button,()=>confirms++);
+  const press=(fields={})=>input.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{key:'Enter',...fields}));
+  assert.equal(press({isComposing:true}),true);
+  assert.equal(press({keyCode:229}),true);
+  assert.equal(press({key:'Escape'}),true);
+  assert.equal(press({repeat:true}),false);
+  assert.equal(confirms,0);
+  assert.equal(press(),false);
+  assert.equal(confirms,1);
+  button.click();
+  assert.equal(confirms,2);
+  assert.deepEqual(checks,[]);
+});
+
 for (const [name,check] of Object.entries({
   rejected:()=>({status:'rejected',passed:false}), unavailable:()=>({status:'unavailable'}),
   conflicting:()=>({status:'ok',passed:false}), malformed:()=>({passed:true}),

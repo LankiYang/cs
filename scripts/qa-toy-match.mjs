@@ -1,5 +1,5 @@
 // Real Toy ZIP and real local rooms. Only endpoint values are replaced in memory.
-// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all|--hunt-only|--full-hunt] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
+// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all|--hunt-only|--full-hunt] [--faults] [--passwords] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -58,6 +58,9 @@ for (const name of [rt.assetManifestName, rt.assetManifestMobileName]) {
 const ids = JSON.parse(read(rt.catalogPath.replace(/^\.\//, ''))).maps.map(m => m.id);
 const hunt = !!rt.prophuntConfigPath;
 const fullHunt = process.argv.includes('--full-hunt');
+const passwords = process.argv.includes('--passwords');
+assert.ok(!passwords || (embedded && !fullHunt && !all && !faults && !rotate && repeat === 1),
+  '--passwords tests the four lobby routes with --embed');
 const huntOnly = fullHunt || process.argv.includes('--hunt-only');
 assert.ok(!fullHunt || (!rotate && !faults && repeat === 1), '--full-hunt is one real-time session');
 assert.ok(!huntOnly || !all, 'Choose either --hunt-only or --all');
@@ -168,7 +171,9 @@ try {
   });
   console.log('Browser', browser.browserType().name(), browser.version());
   for (const [mode, map] of modes) {
-    if (fullHunt) {
+    if (passwords) {
+      await play(mode, map, false, 'locked');
+    } else if (fullHunt) {
       await play(mode, map, useWebKit);
     } else if (rotate) {
       for (const screen of screens) await play(mode, map, true, '', screen);
@@ -185,9 +190,9 @@ try {
     for (const fault of cacheFaults) await play('deathmatch', 'de_dust2', true, fault);
     for (const args of controlFaults) await play(...args);
   }
-  const variants = fullHunt ? 1 : rotate ? screens.length : 2;
+  const variants = fullHunt || passwords ? 1 : rotate ? screens.length : 2;
   console.log('PASS', modes.length * variants, 'cold sessions and',
-    variants * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
+    passwords ? 0 : variants * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
     faults ? (huntOnly ? 0 : 2) + mainModes.length + cacheFaults.length + controlFaults.length : 0, 'fault cases');
 } finally {
   try { await browser?.close(); }
@@ -219,16 +224,16 @@ async function sampleLobby(cdp, tag, visit, readyMs) {
   }));
 }
 
-async function verifyEdgeTurn(page, frame) {
-  await frame.waitForFunction(() => window.__dust2?.getStatus().player?.alive);
+async function verifyEdgeTurn(page, frame, hunt = false) {
+  await frame.waitForFunction(hunt => hunt ? Number.isFinite(toyQA.yaw) : window.__dust2?.getStatus().player?.alive, hunt);
   const {width,height} = page.viewportSize();
   const y = Math.floor(height / 2);
   const center = Math.floor(width / 2);
   const move = x => page.mouse.move(x, y, {steps: 10});
   const turn = async (x, seconds, minAngle=0) => {
     await move(x);
-    return frame.evaluate(async ({seconds,minAngle}) => {
-      const yaw = () => window.__dust2.getStatus().cameraAim.yaw;
+    return frame.evaluate(async ({seconds,minAngle,hunt}) => {
+      const yaw = () => hunt ? toyQA.yaw : window.__dust2.getStatus().cameraAim.yaw;
       await new Promise(requestAnimationFrame);
       const start = performance.now();
       let last = yaw(), angle = 0, frames = 0;
@@ -241,13 +246,13 @@ async function verifyEdgeTurn(page, frame) {
         if (minAngle && Math.abs(angle) >= minAngle) break;
       } while (performance.now()-start < seconds*1000);
       return {angle, frames, elapsed: Math.round(performance.now()-start)};
-    }, {seconds,minAngle});
+    }, {seconds,minAngle,hunt});
   };
   await move(center);
   const right = await turn(width-8, 12, Math.PI*2+0.1);
   const stop = await turn(center, 0.42);
   const left = await turn(8, 2);
-  console.log('Edge turn', JSON.stringify({right, stop, left}));
+  console.log('Edge turn', hunt ? 'prophunt' : 'deathmatch', JSON.stringify({right, stop, left}));
   assert.ok(Math.abs(right.angle) > Math.PI*2, 'Could not turn through a full circle');
   assert.ok(Math.abs(stop.angle) < 0.02, 'Turning continued away from the edge');
   assert.ok(Math.abs(left.angle) > 0.2 && left.angle * right.angle < 0, 'Left edge did not reverse turning');
@@ -397,6 +402,7 @@ async function play(mode, map, touch, fault = '', screen = null) {
       }
       send(data) {
         const msg = typeof data === 'string' && JSON.parse(data);
+        if (msg?.type === 'input') probe.yaw = msg.yaw;
         if (msg?.type === 'join') {
           probe.joins++;
           probe.private = !!msg.password;
@@ -441,6 +447,20 @@ async function play(mode, map, touch, fault = '', screen = null) {
       await act('#customMapGrid [data-map=' + map + ']');
       const password = String(Math.floor(100000 + Math.random() * 900000));
       await p.fill('#customRoomPassword', password);
+      if (passwords) {
+        // A WebView may deny writes without throwing. Do not create a public room instead.
+        await p.evaluate(() => {
+          const set = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(k, v) {
+            if (k !== 'cs.room.password.v1') return set.call(this, k, v);
+          };
+          window.restoreStorage = () => { Storage.prototype.setItem = set; };
+        });
+        await act('#customLaunchBtn');
+        await p.waitForSelector('#customLaunchBtn:has-text("未建房")');
+        assert.equal((await (await fetch(origin + '/perf/rooms.json')).json()).totalRooms, 0);
+        await p.evaluate(() => window.restoreStorage());
+      }
       const start = performance.now();
       await act('#customLaunchBtn');
       await p.waitForURL(u => u.pathname === base + 'play.html', { waitUntil: 'domcontentloaded' });
@@ -505,8 +525,10 @@ async function play(mode, map, touch, fault = '', screen = null) {
       if (await p.isVisible('#pause-menu[data-entry=first] #resume-button')) await enterBattle();
       await p.waitForSelector('#pause-menu', { state: 'hidden' });
       if (screen) await verifyRotations(page, p, screen, mode, map);
-      if (embedded && !touch && (!fault || fault === 'mouse-denied') && !i && mode === 'deathmatch' && map === 'de_dust2')
-        await verifyEdgeTurn(page, p);
+      if (passwords) await verifyLockedJoin(mode, map, seat[0], password);
+      if (embedded && !touch && (!fault || fault === 'mouse-denied') && !i &&
+          ((mode === 'deathmatch' && map === 'de_dust2') || mode === 'prophunt'))
+        await verifyEdgeTurn(page, p, mode === 'prophunt');
       if (fault === 'mouse-denied')
         assert.equal(await p.evaluate(() => window.permissionReads), 1, 'Repeated pointer lock probes after denial');
       if (repeat > 1) await p.waitForFunction(() => toyQA.frames >= 15);
@@ -563,6 +585,62 @@ async function play(mode, map, touch, fault = '', screen = null) {
   }
 }
 
+// Both dialogs must work with scripts enabled but no allow-forms permission.
+async function verifyLockedJoin(mode, map, room, password) {
+  const context = await browser.newContext({ ...devices['iPhone 13'], viewport:{width:667,height:375},
+    deviceScaleFactor:1, serviceWorkers:'block' });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => {
+      if (!useWebKit || !e.stack?.startsWith("Permission policy 'Fullscreen' check failed for document with origin '" + web + "'."))
+        errors.push(e.message);
+    });
+    page.on('response', res => { if (res.status() >= 400) errors.push([new URL(res.url()).pathname, res.status()]); });
+    await context.route('**/*', route => [web, cdnOrigin, origin].includes(new URL(route.request().url()).origin)
+      ? route.continue() : route.abort());
+    await page.goto(cdnOrigin + '/embed.html');
+    const f = page.frame({name:'game'});
+    const join = '[data-room="' + map + ':' + room + '"]';
+    await f.tap(join);
+    await f.tap('#roomPasswordSubmit');
+    await f.waitForSelector('#roomPasswordError:visible');
+    await f.tap('#cancelRoomPasswordBtn');
+    await f.tap(join);
+    const incorrect = password + '9';
+    await f.fill('#roomPasswordInput', incorrect);
+    if (useWebKit) await f.press('#roomPasswordInput', 'Enter');
+    else await f.tap('#roomPasswordSubmit');
+    const retry = '#match-password-prompt input';
+    await f.waitForSelector(retry);
+    const url = new URL(f.url());
+    assert.equal(url.searchParams.get('map'), map);
+    // The standard runtime consumes matchMode on navigation. Check the
+    // authoritative room below, after the password challenge succeeds.
+    assert.equal(url.searchParams.get('room'), room);
+    assert.ok(![...url.searchParams.values()].includes(incorrect));
+    await f.fill(retry, password);
+    if (useWebKit) await f.tap('#match-password-prompt [data-pw-confirm]');
+    else await f.press(retry, 'Enter');
+    await f.waitForSelector('#resume-button:visible');
+    await f.tap('#resume-button');
+    await f.waitForSelector('#touch-controls:not([hidden]) .touch-fire');
+    const row = (await (await fetch(origin + '/perf/find-room.json?code=' + room)).json()).room;
+    assert.equal(row?.humans, 2);
+    assert.equal(row.mode, mode);
+    assert.equal(row.mapId, map);
+    assert.equal(row.locked, true);
+    assert.equal(await f.evaluate(() => sessionStorage.getItem('cs.room.password.v1')), null);
+    await f.tap('#touch-controls [data-action=menu]');
+    await f.tap('#leave-button');
+    await f.waitForURL(u => u.pathname === base + 'index.html');
+    assert.deepEqual(errors, []);
+    console.log('Password guest passed', mode, map);
+  } finally {
+    await context.close();
+  }
+}
+
 // The worker owns both clocks. Use real inputs, never change server step or room state.
 async function playThroughHunt(page, frame, touch, start) {
   const elapsed = () => Math.round((performance.now() - start) / 1000);
@@ -579,8 +657,19 @@ async function playThroughHunt(page, frame, touch, start) {
     while (!await end.isVisible()) {
       assert.ok(elapsed() < limit, 'Search did not finish in time');
       if (round === 2) {
-        if (touch) await frame.tap('#touch-controls [data-action=jump]', { timeout: 4000 });
-        else await page.keyboard.press('KeyW', { delay: 160 });
+        if (touch) {
+          const jump = frame.locator('#touch-controls [data-action=jump]');
+          const mask = frame.locator('#hunt-blind:not([hidden])');
+          if (await mask.isVisible()) {
+            assert.ok(await jump.isDisabled(), 'Blind hunter could jump');
+            console.log('Hunt blackout at', elapsed(), await mask.textContent());
+            await mask.waitFor({state:'hidden', timeout:16000});
+            if (await end.isVisible()) break;
+            await frame.waitForSelector('#touch-controls [data-action=jump]:enabled', { timeout:2000 });
+            console.log('Hunt recovered at', elapsed());
+          }
+          await jump.tap({timeout:4000});
+        } else await page.keyboard.press('KeyW', { delay: 160 });
       }
       await end.waitFor({ timeout: 15000 }).catch(error => {
         if (error.name !== 'TimeoutError') throw error;
