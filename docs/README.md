@@ -6,6 +6,7 @@
 
 | 任务 | 文档 |
 | --- | --- |
+| 复现本轮开发环境，核对验收进度 | [开发交接](../HANDOFF.md) |
 | 第一次接手项目，定位源码 | [工程手册](handbook/README.md) |
 | 理解大厅、移动端、房间和资源加载 | [系统设计](handbook/DESIGN.md) |
 | 调试、测试、构建 Toy 和 CDN 资源 | [开发与构建](handbook/DEVELOPMENT.md) |
