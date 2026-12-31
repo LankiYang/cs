@@ -8,7 +8,7 @@ import { PropHuntMatch } from '../server/prophunt/match.js';
 import { createPlayerState } from '../shared/physics.js';
 import { tickRate } from '../shared/arena.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const nav = navigation(map);
 const prop = (id, x, z) => ({ id, x, y: 0, z, form: 'templeJar' });
 function hunter() {

@@ -11,7 +11,7 @@ import { tickRate } from '../shared/infection.js';
 import { pyramid } from '../server/pve/pyramid.js';
 import { PveMatch } from '../server/pve/match.js';
 import { ArenaWorld } from '../server/engine/arena-world.js';
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const graph = navigation(map);
 const { lanes, objective } = pyramid;
 function room() {

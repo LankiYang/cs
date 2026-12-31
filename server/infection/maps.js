@@ -1,3 +1,4 @@
+import { sceneFiles } from '../map-resources.js';
 import { createMapLoader } from '../engine/arena-maps.js';
 import { pyramidDefense } from './pyramid-defense.js';
 import { pyramidWalls } from './pyramid-walls.js';
@@ -9,9 +10,7 @@ export const maps = {
     lighting: 'skylight',
     walls: pyramidWalls(),
     defense: pyramidDefense,
-    file: 'LostCities/Pyramid2/preview/Pyramid.glb',
-    points: 'LostCities/Pyramid2/preview/points.json',
-    ao: 'LostCities/Pyramid2/ao.txt',
+    ...sceneFiles('de_pyramid'),
     exclude: ['Vault'],
     ladders: [-11, 5.5].map((x, i) => ({
       id: i + 1,

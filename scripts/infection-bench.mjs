@@ -1,5 +1,5 @@
 // An accelerated, local CPU budget check. No live endpoints or player data.
-import { fileURLToPath } from 'node:url';
+import { resourceRoot } from '../server/map-resources.js';
 import { loadMap } from '../server/infection/maps.js';
 import { navigation } from '../server/infection/bots.js';
 import { InfectionMatch } from '../server/infection/match.js';
@@ -8,7 +8,7 @@ import { tickRate } from '../shared/infection.js';
 
 const map = await loadMap(
   process.argv[2] || 'depot',
-  process.env.INFECTION_ROOT || fileURLToPath(new URL('../resources/infection', import.meta.url))
+  resourceRoot()
 );
 const nav = navigation(map);
 for (const count of [10, 16]) {

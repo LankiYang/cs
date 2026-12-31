@@ -8,7 +8,7 @@ import { navigation, think } from '../server/infection/bots.js';
 import { distance } from '../server/engine/arena-world.js';
 import { InfectionMatch } from '../server/infection/match.js';
 
-const root = fileURLToPath(new URL('../resources/infection/', import.meta.url));
+const root = fileURLToPath(new URL('../resources/', import.meta.url));
 const skip = !existsSync(root + maps.pyramid.file);
 
 test('pyramid bot routes with real collision and movement', { skip }, async (t) => {

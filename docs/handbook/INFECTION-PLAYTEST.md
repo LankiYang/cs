@@ -2,7 +2,7 @@
 
 ## 从联机大厅进入
 
-在项目根目录安装开发依赖，准备好原大厅构建和本机地图资源。金字塔使用仓库内的 `resources/infection/LostCities/Pyramid2/preview/Pyramid.glb`、`points.json` 和 `InfectionActors` 角色资源。默认使用仓库内的资源，可用 `INFECTION_ROOT` 指定外部资源目录。执行以下命令启动大厅。
+在项目根目录安装开发依赖，准备好原大厅构建和本机地图资源。金字塔使用仓库内的 `resources/maps/de_pyramid` 地图和 `resources/actors` 角色资源。默认使用仓库内的资源，可用 `INFECTION_ROOT` 指定外部资源目录。执行以下命令启动大厅。
 
 ```sh
 npm run build
@@ -210,8 +210,8 @@ npm test
 
 ## 共用 Toy 入口的本地联调
 
-打包在原成长命令增加 `--growth --infection`。使用最新 Vite 产物和独立输出工作目录。INFECTION_ROOT 指向包含 LostCities 与 InfectionActors 的资源根目录。将金字塔及角色写入 Toy 的 assets/infection，公共探员和武器动画读取原清单，炼狱小镇改从 CDN 读取。不开此参数保持旧地图分配。容量试验的 ZIP 均不可用于此步骤。
+打包在原成长命令增加 `--growth --infection`。使用最新 Vite 产物和独立输出工作目录。如设置 `INFECTION_ROOT`，需包含新版 `maps/de_pyramid` 和 `actors`，先运行 `npm run maps:check -- de_pyramid infection`。将金字塔及角色写入 Toy 的 assets/infection，公共探员和武器动画读取原清单，炼狱小镇改从 CDN 读取。不开此参数保持旧地图分配。容量试验的 ZIP 均不可用于此步骤。
 
-逻辑网关需 PERF_INFECTION=1、明确的 PERF_ALLOWED_ORIGINS 来源列表和 INFECTION_ROOT 下的 LostCities/Pyramid2/preview/{Pyramid.glb,points.json}。正式网关不开放开发页面，逻辑进程无需现场构建前端。先确认 graphics.json 有 de_pyramid，再从大厅进入。生化使用网关房间目录与快速匹配，不走只识别团队和爆破的集中分房票据。每个对局页面只加载一次主程序。新增模式沿用该入口、相机与渲染循环。
+逻辑网关需 PERF_INFECTION=1、明确的 PERF_ALLOWED_ORIGINS 来源列表和 完整的 `resources/maps/de_pyramid`（含清单和封面，纯逻辑服可省略角色）。正式网关不开放开发页面，逻辑进程无需现场构建前端。先确认 graphics.json 有 de_pyramid，再从大厅进入。生化使用网关房间目录与快速匹配，不走只识别团队和爆破的集中分房票据。每个对局页面只加载一次主程序。新增模式沿用该入口、相机与渲染循环。
 
 本地测试 ZIP 的 API 和 CDN 均指向 127.0.0.1，禁止上传。上线前另验正式来源、节点、RTC、真机以及资源版本一致性。

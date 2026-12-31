@@ -93,7 +93,7 @@ test('infection attributes only the confirmed discharge, not a press cancelled b
   let now = 100_000;
   t.mock.method(Date, 'now', () => now);
   const records = [], ac = antiCheat(records);
-  const map = await loadMap('depot', 'resources/infection');
+  const map = await loadMap('depot', 'resources');
   const room = new Room('TEST', { map, count: 4, antiCheat: ac });
   const peers = Array.from({ length: 4 }, () => room.connect(
     { readyState: 1, bufferedAmount: 0, send() {} }, { version: protocol, weapon: 'ak47' }

@@ -48,8 +48,8 @@ test('arena drain keeps active seats, hides admission and rejects pending joins'
   assert.equal((await reply(active)).type, 'frame');
 });
 
-const installed = existsSync('resources/infection/LostCities/Pyramid2/preview/Pyramid.glb') &&
-  existsSync('resources/infection/LostCities/Pyramid2/preview/points.json') &&
+const installed = existsSync('resources/maps/de_pyramid/render/arena.glb') &&
+  existsSync('resources/maps/de_pyramid/navigation/spawns.json') &&
   existsSync('artifacts/performance-maps/maps-v1/de_dust2/compiled/map.json');
 test('SIGUSR2 drains live infection, deathmatch and defuse workers without terminating matches', {
   skip: process.platform === 'win32' || !installed, timeout: 60000,

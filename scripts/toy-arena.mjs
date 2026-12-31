@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import profile from '../config/toy-maps.json' with { type: 'json' };
+import { mapRegistry } from '../shared/map-registry.js';
+import { resourceRoot } from '../server/map-resources.js';
 import { pyramidMap } from '../server/local-mode-maps.js';
 import { arenaMaps, matchModes } from '../shared/match-modes.js';
 
@@ -8,7 +10,7 @@ const pyramid = {
   configField: 'infectionConfigPath',
   async pack(repo, write) {
     const { packPyramid } = await import('./toy-infection.mjs');
-    const root = process.env.INFECTION_ROOT ? resolve(process.env.INFECTION_ROOT) : resolve(repo, 'resources/infection');
+    const root = resourceRoot(process.env, repo);
     return packPyramid(root, write);
   },
 };
@@ -37,10 +39,13 @@ export function toyArenaPlan(argv) {
   }
 
   // Keep the CDN order unchanged. A dedicated pack uses Inferno's Toy budget.
-  const hotMaps = ['de_dust2', 'de_mirage', 'de_nuke', 'de_vertigo', 'de_anubis', 'de_ancient'];
-  const overflowMaps = ['de_cache', 'de_train'];
-  if (packs.size) overflowMaps.unshift('de_inferno');
-  else hotMaps.push('de_inferno');
+  const hotMaps = [...profile.bundled], overflowMaps = [...profile.cdn];
+  if (packs.size) overflowMaps.unshift(profile.deferWhenArenaBundled);
+  else hotMaps.push(profile.deferWhenArenaBundled);
+  const ids = hotMaps.concat(overflowMaps);
+  const standard = mapRegistry.maps.filter(m => m.format === 'perf8');
+  if (new Set(ids).size !== ids.length || ids.length !== standard.length || standard.some(m => !ids.includes(m.id)))
+    throw Error('Toy map distribution must include every standard map exactly once');
   return { maps, previews: [...previews], packs: [...packs], hotMaps, overflowMaps };
 }
 

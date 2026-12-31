@@ -1,4 +1,5 @@
 /** Loopback nine-map gateway. Start and retire game workers on demand. */
+import { arenaPreview } from './map-resources.js';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -1773,7 +1774,7 @@ const server=http.createServer(async(req,res)=>{
     const directory=path.join(reviewAssets,kind==='ui'?'mode-ui':'mode-previews');
     const isPreviewManifest=kind==='mode-previews'&&name==='previews.json';
     if(kind==='mode-previews' && [...modeMaps.values()].some(map=>map.preview===name || map.cover===name)){
-      file(req,res,path.join(reviewAssets,'local-previews',name));return;
+      file(req,res,arenaPreview(name));return;
     }
     const location=allowed.test(name)||isPreviewManifest?safePath(directory,name):null;
     if(!location||!fs.existsSync(location)||!fs.realpathSync(location).startsWith(fs.realpathSync(directory)+path.sep)){res.writeHead(404).end();return;}

@@ -1,10 +1,11 @@
 // Run the full suite with the optional real-map fixtures enabled. Missing maps
 // should fail this profile before Node silently skips their nested tests.
 import { spawnSync } from 'node:child_process';
-import { accessSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'vite';
+import { resourceRoot, verifyScene } from '../server/map-resources.js';
 import { syncPerf8Maps } from '../local/perf8-maps.mjs';
 
 const root = resolve('artifacts/performance-maps/maps-v1');
@@ -15,8 +16,7 @@ for (const id of ['de_mirage', 'de_nuke']) {
   if (JSON.parse(readFileSync(file, 'utf8')).id !== id) throw Error('Unexpected map in ' + file);
 }
 const catalog = JSON.parse(readFileSync(join(root, 'catalog.json'), 'utf8'));
-for (const asset of ['Pyramid.glb', 'points.json'])
-  accessSync(join('resources/infection/LostCities/Pyramid2/preview', asset));
+verifyScene(resourceRoot(), 'de_pyramid');
 console.log(`Real maps · Node ${process.version} · ${process.platform}/${process.arch} · ${catalog.maps.length} maps`);
 
 // Serve the same freshly built documents to the gateway and syntax checks.

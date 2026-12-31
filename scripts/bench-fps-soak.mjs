@@ -17,7 +17,7 @@ const { values } = parseArgs({ options: {
 const rooms = Number(values.rooms), seconds = Number(values.seconds);
 assert.ok(Number.isSafeInteger(rooms) && rooms >= 1 && rooms <= 16);
 assert.ok(Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 3600);
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const nav = navigation(map);
 const elapsed = new Float64Array(tickRate * seconds);
 const start = performance.now();

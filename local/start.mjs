@@ -1,3 +1,5 @@
+import { mapRegistry } from '../shared/map-registry.js';
+import { resourceRoot, verifyScene } from '../server/map-resources.js';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -9,8 +11,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const mapRoot = path.join(root, 'artifacts/performance-maps/maps-v1');
 const port = Number(process.env.PORT || 3240);
 const lan = process.argv.includes('--lan');
-const defense = process.argv.includes('--pve');
-const hunt = process.argv.includes('--prophunt');
+const args = process.argv.slice(2);
+const preview = args.includes('--preview');
+const [mapId, requested] = preview ? args.slice(args.indexOf('--preview') + 1).filter(arg => arg !== '--open') : [];
+const scene = preview && mapRegistry.lookup(mapId);
+if (preview && (!scene || scene.id !== mapId || lan)) throw Error('仅限本机预览，请使用 maps:list 中的地图 ID');
+const mode = preview && (requested || Object.keys(scene.routes)[0]);
+const route = preview && mapRegistry.route(mapId, mode);
+const defense = mode === 'pve' || process.argv.includes('--pve');
+const hunt = mode === 'prophunt' || process.argv.includes('--prophunt');
 if (hunt && lan) throw Error('躲猫猫本机预览仅支持回环地址。');
 if (defense && lan) throw Error('PvE 本机预览仅支持回环地址。');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('PORT must be between 1 and 65535');
@@ -27,16 +36,17 @@ if (!hasPerf8Maps(mapRoot)) {
 }
 
 const base = 'http://127.0.0.1:' + port + '/perf/';
-const url = hunt ? base + '?mode=prophunt' : defense ? base + '?mode=pve' : base;
+if (scene?.format === 'glb') verifyScene(resourceRoot(), mapId);
+const url = preview ? base + 'play/' + route + '/?autostart=1&matchMode=' + mode : hunt ? base + '?mode=prophunt' : defense ? base + '?mode=pve' : base;
 async function runningGame() {
   const response = await fetch(base + 'health', { signal: AbortSignal.timeout(1000) });
   if (!response.ok) return false;
   const health = await response.json();
   if (!health.ok || !(health.maps >= 9)) return false;
-  if (defense || hunt) {
+  if (defense || hunt || preview) {
     const catalog = await fetch(base + 'catalog.json', { signal: AbortSignal.timeout(1000) });
     const { maps } = await catalog.json();
-    if (!maps.some(map => map.modes?.includes(hunt ? 'prophunt' : 'pve')))
+    if (!maps.some(map => preview ? map.id === route : map.modes?.includes(hunt ? 'prophunt' : 'pve')))
       throw Error('当前端口没有启用所选玩法，请先停止旧服务或更换 PORT。');
   }
   return true;
@@ -61,7 +71,7 @@ if (lan) for (const addresses of Object.values(networkInterfaces())) for (const 
 }
 const child = spawn(process.execPath, ['server/performance-maps.js'], {
   cwd: root, stdio: 'inherit',
-  env: { ...process.env, ...(defense || hunt ? { PERF_PVE: '1', PERF_INFECTION: '1' } : {}),
+  env: { ...process.env, ...(mode === 'infection' ? { PERF_INFECTION: '1' } : {}), ...(defense || hunt ? { PERF_PVE: '1', PERF_INFECTION: '1' } : {}),
     ...(hunt ? { PERF_PROPHUNT: '1' } : {}), PORT: String(port), PERF_HOST: lan ? '0.0.0.0' : '127.0.0.1', PERF_MAP_ROOT: mapRoot, PERF_GAME_DIST: path.join(root, 'dist') },
 });
 let stopping = false;

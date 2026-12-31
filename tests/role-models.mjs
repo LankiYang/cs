@@ -113,8 +113,7 @@ for (const role of Object.keys(infectionModels)) {
           ['third', 'first'].map((view) =>
             readFile(
               new URL(
-                '../resources/infection/InfectionActors/' +
-                  (view === 'first' ? 'Fitted/' : '') +
+                '../resources/actors/' +
                   infectionModelPath(role, view),
                 import.meta.url
               )

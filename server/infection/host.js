@@ -20,7 +20,8 @@ import { arenaMode } from '../arena-modes.js';
 import { arsenals } from '../../shared/arena-weapons.js';
 import { tickRate, snapshotTicks, arenaProtocol as protocol } from '../../shared/arena.js';
 import { infectionRoles } from '../../shared/infection.js';
-import { infectionModelPath } from '../../shared/infection-models.js';
+import { actorFile, resourceRoot, verifyScene } from '../map-resources.js';
+import { mapRegistry } from '../../shared/map-registry.js';
 import { registerRoleModels } from '../role-models.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION, compatibilityError } from '../../shared/online-build.js';
 
@@ -50,7 +51,7 @@ export async function launch(options) {
 async function createHost({
   port = 39731,
   mode = 'infection',
-  root = resolve(process.env.INFECTION_ROOT || resolve(base, 'resources/infection')),
+  root = resourceRoot(),
   key = 'pyramid',
   maxRooms = 4,
   catalog: availableRoles = infectionRoles,
@@ -67,6 +68,8 @@ async function createHost({
   const catalog = rules.roleCatalog(availableRoles, roster);
   const rooms = new Map(),
     files = new Map();
+  const scene = mapRegistry.maps.find(m => m.key === key);
+  if (scene && !registry) verifyScene(root, scene.id, { logicOnly: process.env.INFECTION_LOGIC_ONLY === '1' });
   let map;
   try {
     map = await loadMap(key, root, registry);
@@ -82,9 +85,7 @@ async function createHost({
   if (process.env.INFECTION_LOGIC_ONLY !== '1') {
     if (map.asset) files.set('/arena.glb', ['model/gltf-binary', map.asset]);
     const models = await registerRoleModels(files, catalog, (role, view) =>
-      readFile(
-        resolve(root, 'InfectionActors', view === 'first' ? 'Fitted' : '.', infectionModelPath(role, view))
-      )
+      readFile(actorFile(root, role, view))
     );
     files.set('/config', [
       'application/json',

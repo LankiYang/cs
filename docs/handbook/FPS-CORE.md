@@ -34,10 +34,10 @@
 从已核对的候选提交归档。共享物理读取模块会加载 `client/compact-map-codec.js`，漏掉它会使地图进程启动失败。下列命令用于复现本次归档，替换版本号即可用于后续版本。
 
 ```sh
-revision=78336e7
+revision=$(git rev-parse HEAD)
 git archive -o "server-$revision.tar.gz" "$revision" \
   server shared scripts client/compact-map-codec.js package-lock.json package.json \
-  resources/infection/LostCities/Pyramid2/preview config/assets-lock.json \
+  resources/maps/de_pyramid config/assets-lock.json \
   LICENSE.md THIRD-PARTY-NOTICES.md docs/licenses docs/assets-sources
 ```
 

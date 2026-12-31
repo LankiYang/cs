@@ -10,7 +10,7 @@ import { tickRate } from '../shared/infection.js';
 import { pyramid } from '../server/pve/pyramid.js';
 import { intercept } from '../server/engine/bot-targeting.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const nav = navigation(map);
 const body = (x, z) => createPlayerState({ x, y: 0.02, z });
 function fixture(behavior) {

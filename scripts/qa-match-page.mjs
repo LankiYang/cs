@@ -1,5 +1,6 @@
 // The fixture worker supplies room data only. Serve the normal Vite output to
 // browser tests that need an in-process room for stepping the simulation.
+import { arenaPreview } from '../server/map-resources.js';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
@@ -25,7 +26,7 @@ function resolveMatchStaticFile(dist, pathname) {
     return /^[\w.-]+\.(?:js|css|svg|otf|woff2|webp|png)$/.test(name) && existsSync(file) ? file : null;
   }
   if (pathname === '/perf/mode-previews/de_pyramid-tile.webp' || pathname === '/perf/mode-previews/de_pyramid-sun.webp') {
-    const file = resolve('scripts/maps/local-previews', pathname.slice('/perf/mode-previews/'.length));
+    const file = arenaPreview(pathname.slice('/perf/mode-previews/'.length));
     return existsSync(file) ? file : null;
   }
   if (pathname === '/icons/icon-192.png') {

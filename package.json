@@ -7,7 +7,9 @@
   "scripts": {
     "setup:local": "node local/install.mjs",
     "setup:maps": "node local/install.mjs --maps-only --no-build",
-    "maps:check": "node local/install.mjs --check-maps",
+    "maps:list": "node local/maps.mjs list",
+    "maps:check": "node local/maps.mjs check",
+    "maps:preview": "node local/start.mjs --preview",
     "play": "node local/start.mjs",
     "play:open": "node local/start.mjs --open",
     "play:lan": "node local/start.mjs --lan --open",

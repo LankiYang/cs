@@ -9,7 +9,7 @@ import { Room } from '../server/infection/rooms.js';
 import { protocol, roleCatalog } from '../shared/infection.js';
 import { tickRate } from '../shared/arena.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const catalog = roleCatalog({ runner: { base: 'carrier', jump: 1.3 }, brute: { base: 'alpha' } });
 const rules = arenaMode('pve');
 const wave = { count: 1, hp: 90, speed: 0.75, spawnSeconds: 0.5 };

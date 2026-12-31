@@ -11,7 +11,7 @@ import { projectEntities } from '../server/engine/entity-views.js';
 import { loadMap } from '../server/infection/maps.js';
 import { cycleDisguise, revealDisguises, setupDisguises } from '../server/prophunt/disguise.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 function round(seed = 1) {
   const players = Array.from({ length: 8 }, (_, i) =>
     ({ id: String(i), role: i < 4 ? 'hider' : 'hunter', status: 'alive' }));

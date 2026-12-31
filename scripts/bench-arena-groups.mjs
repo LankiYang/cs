@@ -29,7 +29,7 @@ const { navigation } = await load('server/infection/bots');
 const { loadMap } = await load('server/infection/maps');
 const { createPlayerState, isHullClear, floorHeight } = await load('shared/physics');
 const { tickRate } = await load('shared/infection');
-const map = await loadMap('pyramid', resolve(root, 'resources/infection'));
+const map = await loadMap('pyramid', resolve(root, 'resources'));
 const nav = navigation(map), seed = 197807;
 const list = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const train = list(7, i => [-2, -20 - i * 0.65]);

@@ -19,7 +19,7 @@ import { launch } from '../server/infection/host.js';
 import { createAntiCheat } from '../server/anti-cheat.js';
 import { createPlayerTelemetry } from '../server/player-telemetry.js';
 
-const root = fileURLToPath(new URL('../resources/infection/', import.meta.url));
+const root = fileURLToPath(new URL('../resources/', import.meta.url));
 const step = (m, n) => {
   for (let i = 0; i < n; i++) m.step();
 };
@@ -207,7 +207,7 @@ test('a role variant is supplied without editing round logic; invalid configs re
 
 test(
   'map adapter validates GLB triangles, excludes roof and reaches both landings',
-  { skip: !existsSync(root + 'LostCities/Pyramid2/preview/Pyramid.glb') },
+  { skip: !existsSync(root + 'maps/de_pyramid/render/arena.glb') },
   async () => {
     const map = await loadMap('pyramid', root);
     assert.equal(map.triangles, 22461 + map.walls.length * 2);
@@ -223,7 +223,7 @@ test(
 
 test(
   'pyramid gallery walls stop jumping players and shots while leaving the route around the platform open',
-  { skip: !existsSync(root + 'LostCities/Pyramid2/preview/Pyramid.glb') },
+  { skip: !existsSync(root + 'maps/de_pyramid/render/arena.glb') },
   async () => {
     await loadMap('pyramid', root);
     const walk = (x, z, yaw, frames = 65) => {

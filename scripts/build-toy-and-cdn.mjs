@@ -12,6 +12,7 @@
  *     [--toy-limit-mb=148] \
  *     [--max-skins | --balanced | --growth [--infection]] [--toy-maps=auto|none] [--toy-only]
  */
+import { arenaPreview } from '../server/map-resources.js';
 import { buildDelivery, gunVariant } from './cdn/delivery.mjs';
 import { toyArenaCatalog, toyArenaPlan } from './toy-arena.mjs';
 import { earlySkinIds, growthOrder } from './toy-growth.mjs';
@@ -506,7 +507,7 @@ for (const { pack, configPath, configField } of arenaPlan.packs) {
   arenaRuntime[configField] = writeHashedToyBuffer(configPath, Buffer.from(JSON.stringify(config)));
 }
 for (const file of arenaPlan.previews)
-  copyToyFile(path.join(ROOT, 'scripts/maps/local-previews', file), 'mode-previews/' + file);
+  copyToyFile(arenaPreview(file), 'mode-previews/' + file);
 const hashedCatalog = writeHashedToyBuffer('catalog.json', catalogBytes);
 hashedShellMap['catalog.json'] = hashedCatalog;
 

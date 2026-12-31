@@ -12,7 +12,7 @@ import { tickRate } from '../shared/arena.js';
 const { values } = parseArgs({ options: { seeds: { type: 'string', default: '24' } } });
 const seeds = Number(values.seeds);
 assert.ok(Number.isSafeInteger(seeds) && seeds > 0, '--seeds expects a positive integer');
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const nav = navigation(map);
 const rounds = [], ticks = [];
 

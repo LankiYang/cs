@@ -20,7 +20,7 @@ const { loadMap } = await load('server/infection/maps');
 const { createPlayerState, isHullClear } = await load('shared/physics');
 const { tickRate } = await load('shared/infection');
 const { propBlocked } = await load('server/engine/prop-contact');
-const map = await loadMap('pyramid', resolve(root, 'resources/infection'));
+const map = await loadMap('pyramid', resolve(root, 'resources'));
 const nav = navigation(map);
 const trials = Number(values.trials);
 assert.ok(Number.isInteger(trials) && trials >= 0 && trials <= 100);

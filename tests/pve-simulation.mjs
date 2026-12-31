@@ -7,7 +7,7 @@ import { navigation } from '../server/infection/bots.js';
 import { tickRate } from '../shared/infection.js';
 import { createPlayerState } from '../shared/physics.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const nav = navigation(map);
 function match() {
   const m = new PveMatch({ map, nav, seed: 1 });

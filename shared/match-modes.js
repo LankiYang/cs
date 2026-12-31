@@ -172,15 +172,23 @@ export function createModeRegistry(definitions) {
 }
 export const matchModes = createModeRegistry(modeDefinitions);
 
-// Public map metadata only. Worker paths and feature flags stay server-side.
-const pyramid = {
-  name: 'Pyramid', nameZh: '日轮石室', preview: 'de_pyramid-tile.webp', cover: 'de_pyramid-sun.webp',
-};
-export const infectionMaps = Object.freeze({
-  de_pyramid: Object.freeze({ ...pyramid, id: 'de_pyramid' }),
-});
-export const arenaMaps = Object.freeze({
-  de_pyramid: Object.freeze({ ...infectionMaps.de_pyramid, modes: Object.freeze(['infection']) }),
-  de_pvepyramid: Object.freeze({ ...pyramid, id: 'de_pvepyramid', modes: Object.freeze(['pve']) }),
-  de_hidepyramid: Object.freeze({ ...pyramid, id: 'de_hidepyramid', modes: Object.freeze(['prophunt']) }),
-});
+// One physical map can have several room routes. Routes remain stable for
+// invitations, reconnects, old Toy clients and independently isolated workers.
+export const arenaScenes = Object.freeze([
+  Object.freeze({
+    id: 'de_pyramid', key: 'pyramid', name: 'Pyramid', nameZh: '日轮石室',
+    preview: 'de_pyramid-tile.webp', cover: 'de_pyramid-sun.webp',
+    routes: Object.freeze({ infection: 'de_pyramid', pve: 'de_pvepyramid', prophunt: 'de_hidepyramid' }),
+  }),
+]);
+
+const routes = Object.create(null);
+for (const { name, nameZh, preview, cover, routes: bindings } of arenaScenes) {
+  for (const [mode, id] of Object.entries(bindings)) {
+    if (routes[id] || matchModes.modes[mode]?.runtime !== 'arena') throw Error('Invalid arena route ' + id);
+    routes[id] = Object.freeze({ name, nameZh, preview, cover, id, modes: Object.freeze([mode]) });
+  }
+}
+export const arenaMaps = Object.freeze(routes);
+const { modes: unusedModes, ...infectionMap } = arenaMaps.de_pyramid;
+export const infectionMaps = Object.freeze({ de_pyramid: Object.freeze(infectionMap) });

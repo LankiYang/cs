@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "files": {
+    "render/arena.glb": {
+      "bytes": 6317224,
+      "sha256": "ddf285ae1bbeaf826ccc64f337336310fae78f4284d3c705760b88438e3fe458"
+    },
+    "navigation/spawns.json": {
+      "bytes": 748,
+      "sha256": "3ef4d887216f836101b63f851e53b5726a80993a24a6ed88db0eddedf53a6e50"
+    },
+    "lighting/ao.txt": {
+      "bytes": 89844,
+      "sha256": "a44ce85b20477bbc6760606814844dacbacb4110a47e703562a0197c74d02e20"
+    },
+    "previews/de_pyramid-tile.webp": {
+      "bytes": 16862,
+      "sha256": "dc65863576ee4c9c056bfabb5e007b8d5cd9b51174e46dd0508ec26d95a7b09d"
+    },
+    "previews/de_pyramid-sun.webp": {
+      "bytes": 110490,
+      "sha256": "57f658b8c5d118e5e9d96278ea8547091c1a98dc24b9d837ed36149ec2948cf8"
+    }
+  }
+}

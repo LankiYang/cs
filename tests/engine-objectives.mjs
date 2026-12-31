@@ -71,7 +71,7 @@ test('Strikes require a clear base ray, respect each attacker’s deadline and s
 });
 
 test('Pyramid resolves two simultaneous attackers once and preserves the objective wire shape', async () => {
-  const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+  const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
   const m = new PveMatch({ map }), other = new PveMatch({ map });
   m.link('1', true);
   const initial = m.snapshot().pve.objective;

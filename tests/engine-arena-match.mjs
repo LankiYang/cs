@@ -7,7 +7,7 @@ import { loadMap } from '../server/infection/maps.js';
 import { tickRate } from '../shared/arena.js';
 import { infectionRoles } from '../shared/infection.js';
 
-const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+const map = await loadMap('pyramid', fileURLToPath(new URL('../resources/', import.meta.url)));
 const create = id => new (arenaMode(id).Match)({ map, seed: 1 });
 
 test('PvE uses only the wave roles and does not trim the infection roster', () => {

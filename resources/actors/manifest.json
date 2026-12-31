@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "files": {
+    "Ghost_Hunter/FirstPerson.glb": {
+      "bytes": 3399156,
+      "sha256": "ecf5183840c4657e0c7aef06f3c9eb97506cd4584fe67a851d2467b879b20e80"
+    },
+    "Ghost_Hunter/ThirdPerson.glb": {
+      "bytes": 3178084,
+      "sha256": "813e34a8c81faaf34d4ca56c405489c2a26fc98c5f1f1cdb9e9956cb99fb9e2e"
+    },
+    "Terminator_Tank/FirstPerson.glb": {
+      "bytes": 3757716,
+      "sha256": "477c71ef8131a827ceff88309dd9a9b2748cb6dc27f620e2185462e6b7fc61ed"
+    },
+    "Terminator_Tank/ThirdPerson.glb": {
+      "bytes": 3738560,
+      "sha256": "08f95d3d20ce5e76ba5716033e609b88aae41190534bc7f629692b342db0fbbb"
+    }
+  }
+}

@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { readModelGlb, writeModelGlb, sharedMaterialRig } from '../server/model-glb.js';
@@ -7,7 +6,7 @@ import { loadMap } from '../server/infection/maps.js';
 import { publicMapConfig } from '../server/engine/arena-maps.js';
 import { navigation } from '../server/engine/arena-navigation.js';
 import { infectionRoles } from '../shared/infection.js';
-import { infectionModelPath } from '../shared/infection-models.js';
+import { actorFile, verifyScene } from '../server/map-resources.js';
 
 async function compactBody(buf) {
   const { doc, data } = readModelGlb(buf);
@@ -58,6 +57,7 @@ async function compactBody(buf) {
 }
 
 export async function packPyramid(root, write) {
+  verifyScene(root, 'de_pyramid');
   const map = await loadMap('pyramid', root);
   const models = {};
   const save = (name, data) => {
@@ -72,7 +72,7 @@ export async function packPyramid(root, write) {
   )) {
     const read = (view) =>
       fs.readFileSync(
-        resolve(root, 'InfectionActors', view === 'first' ? 'Fitted' : '.', infectionModelPath(role, view)),
+        actorFile(root, role, view),
       );
     const body = read('third');
     const rig = sharedMaterialRig(body, read('first'));

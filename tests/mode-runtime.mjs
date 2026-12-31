@@ -105,7 +105,7 @@ test('an idle connection keeps a bounded history and the confirmed baseline with
 });
 
 test('a congested seat catches up independently, including resync and new rounds with legacy seats', async () => {
-  const map = await loadMap('depot', fileURLToPath(new URL('../resources/infection/', import.meta.url)));
+  const map = await loadMap('depot', fileURLToPath(new URL('../resources/', import.meta.url)));
   const room = new Room('room', { map });
   function join(weapon, legacy = false) {
     const socket = {
