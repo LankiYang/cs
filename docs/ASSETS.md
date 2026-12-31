@@ -10,6 +10,8 @@
 
 已有配套 Toy 媒体时，运行 `npm run assets:fetch -- --profile toy`。此命令会覆盖上述三份运行文件，再离线核验全部发行资源。已有自定义清单或沙城图片时先备份。只检查可运行 `npm run assets:check -- --profile toy`。旧版下载源还存在其他版本差异，不能靠这 37 个文件将任意旧版升级为完整 Toy 版。若构建重写清单，请在发行前重新核验。
 
+开箱音效位于 `public/assets/audio/cases/`，已随仓库提交。音乐片段位于 `public/assets/audio/music/optional/`，由 `config/assets-lock.json` 和音乐清单固定版本，并从 CDN 恢复。音乐清单本身也必须随资源清单一起校验，不能用本地未登记的音频替换发行版本。
+
 ## 从干净的 clone 开始
 
 需要 Node.js 22.12 或更新的受支持版本。在项目根目录运行：
