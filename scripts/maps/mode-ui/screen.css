@@ -409,6 +409,11 @@ body[data-faction="T"] .stage-agent-glow {
 .stage-agent-img.is-loading { opacity: 0; }
 .stage-agent-img.switching { opacity: 0.15; }
 
+/* Shortening an infinite animation to 0.01ms makes its scale jump between frames. */
+@media (prefers-reduced-motion: reduce) {
+  .lobby-bg-layer, .stage-agent-img { animation: none; }
+}
+
 /* Agent Nameplate + CT/T Toggle docked cleanly at Top-Right of Stage */
 .stage-agent-plate {
   position: absolute;

@@ -80,6 +80,16 @@ try {
   url = origin + '/perf/';
   console.log('Screenshots', output);
   pc = await load(false);
+  await pc.waitForSelector('.lobby-bg-layer.active');
+  const stageAnimations = () => pc.locator('.lobby-bg-layer, #heroAgentImg').evaluateAll(images =>
+    images.flatMap(img => img.getAnimations()
+      .filter(animation => animation.effect.getTiming().iterations === Infinity && animation.playState === 'running')
+      .map(animation => animation.animationName))
+  );
+  await pc.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual(await stageAnimations(), [], 'Reduced motion must stop both looping lobby animations');
+  await pc.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.deepEqual(await stageAnimations(), ['kenBurns', 'agentBreathe']);
   await pc.click('[data-quick-mode=any]');
   const third=pc.locator('.stage-map-tile:visible').nth(2);
   assert.equal(await third.getAttribute('data-map'),'de_pyramid');
