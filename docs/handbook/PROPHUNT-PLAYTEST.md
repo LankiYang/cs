@@ -7,7 +7,19 @@ npm run build
 npm run play:prophunt
 ```
 
-打开[本机大厅](http://127.0.0.1:3240/perf/?mode=prophunt)，选择快速开战或自建房间。另一个浏览器窗口可以通过大厅或邀请链接加入。默认端口被占用时可设置 `PORT`。本机启动命令同时启用生化、守点和躲猫猫，仅监听回环地址。已有的开发网关可单独设置 `PERF_PROPHUNT=1`。默认关闭，未接入 Toy 静态包或生产调度。
+打开[本机大厅](http://127.0.0.1:3240/perf/?mode=prophunt)，选择快速开战或自建房间。另一个浏览器窗口可以通过大厅或邀请链接加入。默认端口被占用时可设置 `PORT`。本机启动命令同时启用生化、守点和躲猫猫，仅监听回环地址。已有的开发网关可单独设置 `PERF_PROPHUNT=1`。开关默认关闭。
+
+## Toy 候选包
+
+在现有成长版构建参数中加入 `--prophunt`，保留生化时同时传 `--infection`。沙城的渲染和碰撞沿用包内同一份文件，躲猫猫配置单独按内容命名。构建时会核对地图摘要和必需文件。守点不进入候选包。构建脚本的可选参数 `--candidate=hunt-rc` 从 `output/hunt-rc/dist` 读构建结果，写入 `output/hunt-rc/deploy`，原发行目录保持不变。
+
+服务端需有同版沙城逻辑资源并启用 `PERF_PROPHUNT=1`。公网网关仍需显式来源白名单。团队与爆破控制面排除专用房间入口。上传客户端前应从每台候选节点验证可建房、可重连。以下命令只在本地运行，使用真实 ZIP 和本地 CDN 副本。
+
+```sh
+node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --hunt-only --faults
+node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --hunt-only --rotate --webkit
+node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 1800
+```
 
 也可以用 `npm run maps:preview -- de_dust2 prophunt` 直接进入沙城。大厅、自建房和邀请链接都使用同一房间入口。旧版日轮石室躲猫猫邀请已失效，需重新建房。
 

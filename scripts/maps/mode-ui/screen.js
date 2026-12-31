@@ -1565,13 +1565,26 @@ function updateSelectedMap() {
 const mapStrip = $('stageMapStrip');
 const nextPage = $('nextMapPage');
 function syncMapPager() {
-  nextPage.hidden = mapStrip.scrollWidth <= mapStrip.clientWidth + (nextPage.hidden ? 0 : nextPage.offsetWidth + 5);
+  // WebKit can observe the empty strip at 0 px with 1 px of phantom
+  // overflow. Showing the pager then changes the observed row's height.
+  if (!mapStrip.clientWidth) return;
+  const hide = mapStrip.scrollWidth <= mapStrip.clientWidth + (nextPage.hidden ? 0 : nextPage.offsetWidth + 5);
+  if (nextPage.hidden !== hide) nextPage.hidden = hide;
   const atEnd = mapStrip.scrollLeft + mapStrip.clientWidth >= mapStrip.scrollWidth - 2;
-  nextPage.textContent = atEnd ? '‹' : '›';
+  const label = atEnd ? '‹' : '›';
+  if (nextPage.textContent === label) return;
+  nextPage.textContent = label;
   nextPage.setAttribute('aria-label', atEnd ? '返回首组地图' : '查看下一组地图');
 }
-mapStrip.addEventListener('scroll', syncMapPager, {passive:true});
-new ResizeObserver(syncMapPager).observe(mapStrip);
+let mapPagerFrame = 0;
+function scheduleMapPager() {
+  if (!mapPagerFrame) mapPagerFrame = requestAnimationFrame(() => {
+    mapPagerFrame = 0;
+    syncMapPager();
+  });
+}
+mapStrip.addEventListener('scroll', scheduleMapPager, {passive:true});
+new ResizeObserver(scheduleMapPager).observe(mapStrip);
 nextPage.onclick = () => {
   const start = mapStrip.getBoundingClientRect().left;
   const next = stageTiles.find(tile => tile.getBoundingClientRect().right > start + mapStrip.clientWidth + 2);

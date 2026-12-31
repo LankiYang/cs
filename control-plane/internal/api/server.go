@@ -484,7 +484,11 @@ func tacticalMode(mode string) bool {
 }
 
 func tacticalMap(id string) bool {
-	return mapIDPattern.MatchString(id) && id != "de_pyramid" && id != "de_pvepyramid"
+	switch id {
+	case "de_pyramid", "de_pvepyramid", "de_hidedust2", "de_hidepyramid":
+		return false
+	}
+	return mapIDPattern.MatchString(id)
 }
 
 func quickJoinMode(w http.ResponseWriter, requested, preferredMap string) (string, bool) {

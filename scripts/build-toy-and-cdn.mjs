@@ -10,7 +10,8 @@
  *     --game-origin=https://ws.your-domain.com \
  *     --cdn-base=https://cdn.your-domain.com \
  *     [--toy-limit-mb=148] \
- *     [--max-skins | --balanced | --growth [--infection]] [--toy-maps=auto|none] [--toy-only]
+ *     [--max-skins | --balanced | --growth [--infection] [--prophunt]] [--toy-maps=auto|none] [--toy-only]
+ *     [--candidate=<name>] (uses output/<name>/dist and writes to output/<name>/deploy)
  */
 import { arenaPreview } from '../server/map-resources.js';
 import { buildDelivery, gunVariant } from './cdn/delivery.mjs';
@@ -57,7 +58,11 @@ function packagingCheckout() {
   }
 }
 const checkout = packagingCheckout();
-const DIST = path.join(ROOT, 'dist');
+const candidate = getArg('candidate', '');
+if (candidate && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(candidate)) throw Error('Invalid candidate directory');
+const candidateRoot = candidate && path.join(ROOT, 'output', candidate);
+const DIST = path.join(candidateRoot || ROOT, 'dist');
+const DEPLOY = path.join(candidateRoot || path.join(ROOT, 'artifacts'), 'deploy');
 const PUBLIC = path.join(ROOT, 'public');
 const MAPS_SRC = path.join(ROOT, 'artifacts', 'performance-maps', 'maps-v1');
 const MODE_UI = path.join(ROOT, 'scripts', 'maps', 'mode-ui');
@@ -69,8 +74,8 @@ const arenaPlan = toyArenaPlan(process.argv);
 const balanced = growth || process.argv.includes('--balanced');
 const gunModels = new Set(SKINS.filter(s => s.weapon !== 'knife').map(s => s.model));
 const maxSkins = balanced || process.argv.includes('--max-skins');
-const TOY_OUT = path.join(ROOT, 'artifacts', 'deploy', growth ? 'toy-growth' : balanced ? 'toy-balanced' : maxSkins ? 'toy-skins' : 'toy-package');
-const CDN_OUT = path.join(ROOT, 'artifacts', 'deploy', 'cdn-bundle');
+const TOY_OUT = path.join(DEPLOY, growth ? 'toy-growth' : balanced ? 'toy-balanced' : maxSkins ? 'toy-skins' : 'toy-package');
+const CDN_OUT = path.join(DEPLOY, 'cdn-bundle');
 const OPT_CACHE_DIR = path.join(ROOT, 'artifacts', 'toy-opt-cache', 'v1');
 fs.mkdirSync(OPT_CACHE_DIR, { recursive: true });
 
@@ -497,6 +502,7 @@ for (const e of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true 
 
 // 1b. Hash mutable catalog JSON (offline-maps.json is emitted after Layer 6 once bundledPerf8Maps is finalized)
 const arenaRuntime = {};
+const sharedArenaMaps = new Map();
 for (const { pack, configPath, configField } of arenaPlan.packs) {
   const config = await pack(ROOT, (name, data) => {
     const hashed = hashedRelPath(name, data);
@@ -505,6 +511,7 @@ for (const { pack, configPath, configField } of arenaPlan.packs) {
     return hashed;
   });
   arenaRuntime[configField] = writeHashedToyBuffer(configPath, Buffer.from(JSON.stringify(config)));
+  if (config.map.perf8) sharedArenaMaps.set(config.map.perf8.id, config.map.perf8.perf8Render.sha256);
 }
 for (const file of arenaPlan.previews)
   copyToyFile(arenaPreview(file), 'mode-previews/' + file);
@@ -908,6 +915,9 @@ if (!maxSkins && toyMapsMode !== 'none') {
 const fullOfflineManifests = buildOfflineMapManifests(MAPS_SRC);
 const bundledPerf8Set = new Set(bundledPerf8Maps);
 const bundledMapSet = new Set(bundledMaps);
+for (const [id, hash] of sharedArenaMaps) {
+  if (bundledPerf8Meta[id]?.[1] !== hash) throw Error('Shared arena requires the bundled Perf8 map: ' + id);
+}
 const toyOfflineMaps = {};
 for (const [mapId, entry] of Object.entries(fullOfflineManifests.maps || {})) {
   const copy = { ...entry };

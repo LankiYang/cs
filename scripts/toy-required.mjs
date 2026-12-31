@@ -38,6 +38,18 @@ export function requiredToyAssets() {
 // A bundled entry bypasses CDN fallback. Check the actual wire files before
 // making a ZIP, including both manifests even on single-device test builds.
 export function checkToyFiles(runtime, hasFile) {
+  for (const mode of ['infection', 'prophunt']) {
+    const path = runtime[mode + 'ConfigPath'];
+    if (path && !hasFile(path)) throw Error('Toy arena config not bundled: ' + mode);
+  }
+  if (runtime.prophuntConfigPath) {
+    if (!runtime.bundledPerf8Maps?.includes('de_dust2') || !runtime.bundledMaps?.includes('de_dust2'))
+      throw Error('Toy Hunt requires bundled Perf8 Dust II');
+    const suffix = runtime.bundledMapsZst ? '.zst.glb' : '.glb.gz';
+    for (const name of ['render/map.p8b', 'compiled/physics.vidx']) {
+      if (!hasFile('maps/de_dust2/' + name + suffix)) throw Error('Toy Hunt shared map missing ' + name);
+    }
+  }
   for (const name of [runtime.assetManifestName, runtime.assetManifestMobileName]) {
     if (!name || !runtime.bundledAssets.includes('assets/' + name))
       throw new Error('Toy startup manifest not bundled: ' + name);

@@ -13,6 +13,14 @@ export function matchRuntime(mode = 'defuse', mapId, offline = false) {
   return descriptor.runtime;
 }
 
+export function arenaConfigPath(mode, runtime) {
+  if (!runtime) return 'config';
+  const path = runtime[mode + 'ConfigPath'];
+  if (typeof path !== 'string' || !/^assets\/[a-z]+\/config(?:-[a-f0-9]+)?\.json$/.test(path) ||
+      !path.startsWith('assets/' + mode + '/')) throw Error('当前版本未开放这个玩法，请返回大厅更新');
+  return path;
+}
+
 export function arenaLink(href, mode, room, staticMapId) {
   const url = new URL(href);
   url.search = '';

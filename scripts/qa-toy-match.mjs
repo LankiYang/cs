@@ -1,5 +1,5 @@
 // Real Toy ZIP and real local rooms. Only endpoint values are replaced in memory.
-// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
+// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all|--hunt-only] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -10,6 +10,7 @@ import { join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unzipSync } from 'three/addons/libs/fflate.module.js';
 import { PERFORMANCE_MAPS } from '../shared/performance-map-pool.js';
+import { arenaMaps, matchModes } from '../shared/match-modes.js';
 import { checkToyFiles, checkToyPackage } from './toy-required.mjs';
 
 const args = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
@@ -54,12 +55,32 @@ for (const name of [rt.assetManifestName, rt.assetManifestMobileName]) {
   assert.ok(entries.length && entries.every(f => f.path && Number.isSafeInteger(f.bytes) &&
     f.bytes >= 0 && /^[0-9a-f]{64}$/i.test(f.sha256)), name);
 }
-const modes = [['deathmatch', 'de_dust2'], ['defuse', 'de_inferno'], ['infection', 'de_pyramid']];
+const ids = JSON.parse(read(rt.catalogPath.replace(/^\.\//, ''))).maps.map(m => m.id);
+const hunt = !!rt.prophuntConfigPath;
+const huntOnly = process.argv.includes('--hunt-only');
+assert.ok(!huntOnly || !all, 'Choose either --hunt-only or --all');
+if (huntOnly) { cacheFaults.length = 0; controlFaults.length = 0; }
+assert.equal(ids.includes('de_hidedust2'), hunt, 'Toy Hunt catalog/config mismatch');
+if (huntOnly) assert.ok(hunt, 'Expected --prophunt in the Toy build');
+const modes = huntOnly ? [] : [['deathmatch', 'de_dust2'], ['defuse', 'de_inferno']];
+if (!huntOnly && ids.includes('de_pyramid')) modes.push(['infection', 'de_pyramid']);
+if (hunt) {
+  modes.push(['prophunt', 'de_hidedust2']);
+  controlFaults.push(['prophunt', 'de_hidedust2', false, 'mouse-denied'], ['prophunt', 'de_hidedust2', true, 'mouse-denied']);
+  const config = JSON.parse(read(rt.prophuntConfigPath));
+  assert.equal(config.map.perf8.id, 'de_dust2');
+  assert.equal(config.map.perf8.perf8Render.sha256, rt.bundledPerf8Meta.de_dust2[1]);
+  assert.equal(config.mode, 'prophunt');
+  assert.ok(!Object.keys(files).some(name => name.startsWith('maps/de_hidedust2/')), 'Duplicated Dust II');
+}
+const mainModes = [...modes];
 if (all) {
-  const ids = JSON.parse(read(rt.catalogPath.replace(/^\.\//, ''))).maps.map(m => m.id);
-  assert.deepEqual([...ids].sort(), [...PERFORMANCE_MAPS.map(m => m.id), 'de_pyramid'].sort(), 'Toy map catalog');
+  const expected = PERFORMANCE_MAPS.map(m => m.id);
+  if (rt.infectionConfigPath) expected.push('de_pyramid');
+  if (hunt) expected.push('de_hidedust2');
+  assert.deepEqual([...ids].sort(), expected.sort(), 'Toy map catalog');
   for (const id of ids) {
-    if (id === 'de_pyramid') continue;
+    if (arenaMaps[id]) continue;
     for (const mode of ['deathmatch', 'defuse'])
       if (!modes.some(pair => pair[0] === mode && pair[1] === id)) modes.push([mode, id]);
   }
@@ -118,7 +139,7 @@ const gateway = spawn(process.execPath, ['server/performance-maps.js'], {
     PERF_HOST: host, PORT: '0', PERF_ALLOWED_ORIGINS: web,
     ...(logicOnly ? { PERF_LOGIC_GATEWAY_ONLY: '1', PERF_DISABLE_LOCAL_ASSETS: '1' } : {}),
     PERF_MAP_BASE_URL: bases.mapBaseURL, PERF_ASSET_BASE_URL: bases.assetBaseURL,
-    PERF_INFECTION: '1', INFECTION_LOGIC_ONLY: '1', PERF_MAX_HUMANS: '28', PERF_MAX_WORKERS: '2',
+    PERF_INFECTION: '1', PERF_PROPHUNT: hunt ? '1' : '0', INFECTION_LOGIC_ONLY: '1', PERF_MAX_HUMANS: '28', PERF_MAX_WORKERS: '2',
     PERF_STRICT_HEAVY_LOCK: '0', PERF_IDLE_MS: '5000',
     PERF_TOY_IDENTITY_MODE: 'off', PERF_TOY_JWKS_URL: 'data:application/json,{"keys":[]}',
     PERF_ROOMS_CACHE_MS: '0', PERF_TELEMETRY_DIR: join(tmp, 'telemetry'),
@@ -151,16 +172,18 @@ try {
     }
   }
   if (faults) {
-    await play('deathmatch', 'de_dust2', false, 'manifest');
-    await play('defuse', 'de_inferno', true, 'map');
-    for (const [mode, map] of modes.slice(0, 3)) await play(mode, map, true, 'no-cache');
+    if (!huntOnly) {
+      await play('deathmatch', 'de_dust2', false, 'manifest');
+      await play('defuse', 'de_inferno', true, 'map');
+    }
+    for (const [mode, map] of mainModes) await play(mode, map, true, 'no-cache');
     for (const fault of cacheFaults) await play('deathmatch', 'de_dust2', true, fault);
     for (const args of controlFaults) await play(...args);
   }
   const variants = rotate ? screens.length : 2;
   console.log('PASS', modes.length * variants, 'cold sessions and',
     variants * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
-    faults ? 5 + cacheFaults.length + controlFaults.length : 0, 'fault cases');
+    faults ? (huntOnly ? 0 : 2) + mainModes.length + cacheFaults.length + controlFaults.length : 0, 'fault cases');
 } finally {
   try { await browser?.close(); }
   finally {
@@ -269,6 +292,7 @@ async function verifyRotations(page, frame, screen, mode, map) {
 }
 
 async function play(mode, map, touch, fault = '', screen = null) {
+  const arena = matchModes.modes[mode].runtime === 'arena';
   const count = fault ? 1 : visits([mode, map]);
   // WebKit's ephemeral context drops Cache entries on navigation even on
   // an empty page. Give warm runs a fresh, disposable on-disk profile.
@@ -437,19 +461,31 @@ async function play(mode, map, touch, fault = '', screen = null) {
       }
       const seat = await p.evaluate(() => [toyQA.room, toyQA.id, toyQA.mode, toyQA.private]);
       assert.ok(seat[0] && seat[1] != null && seat[2] === mode && seat[3], 'Expected a private room');
-      if (!i && mode !== 'infection') {
+      if (!i && !arena) {
         const name = touch ? rt.assetManifestMobileName : rt.assetManifestName;
         assert.ok(requests.includes(base + 'assets/' + name), 'Expected ' + name);
       }
       if (screen) await applyInsets(p, screen.wide);
       await enterBattle();
+      if (mode === 'prophunt') {
+        assert.ok(requests.includes(base + rt.prophuntConfigPath));
+        assert.ok(!requests.includes(base + rt.infectionConfigPath));
+        assert.ok(!requests.some(path => path.includes('arena.glb') || path.includes('/cdn/maps/de_dust2/') ||
+          path.startsWith('/perf/maps/')), 'Hunt downloaded external map data');
+        if (!i) assert.ok(requests.includes(base + 'maps/de_dust2/render/map.p8b.zst.glb'), 'Hunt missed bundled Dust II');
+        await p.waitForSelector('#identity:has-text("躲藏者")');
+        const old = await p.locator('#identity').innerText();
+        if (touch) await act('#touch-controls [data-action=reload]');
+        else await page.keyboard.press('KeyR', { delay: 100 });
+        await p.waitForFunction(name => document.querySelector('#identity').innerText !== name, old);
+      }
       const readyMs = Math.round(performance.now() - start);
       if (fault === 'fullscreen-denied' || fault === 'mouse-denied') {
         assert.ok(await p.evaluate(() => window.permissionReads > 0), 'Permission fault was not exercised');
       }
       const downloaded = requests.filter(path => path.startsWith('/cdn/maps/' + map + '/') &&
         /\/(?:physics\.(?:vidx|f32)|map\.(?:p8b|mgp))$/.test(path));
-      if (mode !== 'infection') assert.equal(downloaded.length > 0, !i && !rt.bundledMaps.includes(map),
+      if (!arena) assert.equal(downloaded.length > 0, !i && !rt.bundledMaps.includes(map),
         'Unexpected map source or cache behavior');
       if (!i || repeat > 1) {
         await p.evaluate(() => toyQA.socket.close(4101, 'test-drop'));
@@ -458,7 +494,7 @@ async function play(mode, map, touch, fault = '', screen = null) {
         const restored = await p.evaluate(() => [toyQA.room, toyQA.id, toyQA.mode, toyQA.resumed]);
         assert.equal(restored[0], seat[0]);
         assert.equal(restored[2], mode);
-        if (mode === 'infection') assert.equal(restored[1], seat[1]);
+        if (arena) assert.equal(restored[1], seat[1]);
         else assert.ok(restored[3], 'Standard seat was not restored');
       }
       if (await p.isVisible('#pause-menu[data-entry=first] #resume-button')) await enterBattle();

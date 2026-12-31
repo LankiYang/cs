@@ -150,6 +150,25 @@ test('cancelled touch clears held fire and stick even when the browser never del
   }
 });
 
+test('touch panels open on a completed tap so WebKit cannot forward the same finger to Resume', async t => {
+  const { el, input } = await match(t, 'mobile');
+  const pad = el('touch-controls');
+  for (const [action, panel] of [['menu', 'pause-menu'], ['buy', 'buy-menu']]) {
+    const button = { dataset: { action } };
+    const tap = { pointerId: 4, pointerType: 'touch', target: { closest: key => key.startsWith('button') ? button : null } };
+    pad.emit('pointerdown', tap);
+    pad.emit('pointercancel', tap);
+    assert.equal(el(panel).hidden, true);
+    pad.emit('pointerdown', tap);
+    pad.emit('pointerup', tap);
+    assert.equal(el(panel).hidden, true);
+    pad.emit('click', { ...tap, pointerType: 'mouse' });
+    assert.equal(el(panel).hidden, false);
+    assert.equal(input.packet(0).fire, false);
+    if (action === 'menu') el('resume-button').emit('click');
+  }
+});
+
 test('repeated shop, radio and menu transitions leave no held inputs or extra listeners', async t => {
   const { win, doc, key, mouse, input, el, stop } = await match(t);
   const targets = [win, doc, el('game-canvas'), el('resume-button')];

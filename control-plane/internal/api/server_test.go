@@ -248,6 +248,9 @@ func TestTacticalPoolRejectsUnsupportedModesAndArenaMaps(t *testing.T) {
 	for _, tc := range []struct{ mode, mapID, code string }{
 		{"pve", "de_pvepyramid", "UNSUPPORTED_MODE"},
 		{"infection", "de_pyramid", "UNSUPPORTED_MODE"},
+		{"prophunt", "de_hidedust2", "UNSUPPORTED_MODE"},
+		{"defuse", "de_hidedust2", "UNSUPPORTED_MAP"},
+		{"deathmatch", "de_hidepyramid", "UNSUPPORTED_MAP"},
 		{"unknown", "de_dust2", "UNSUPPORTED_MODE"},
 		{"defuse", "de_pvepyramid", "UNSUPPORTED_MAP"},
 		{"deathmatch", "de_pyramid", "UNSUPPORTED_MAP"},
@@ -281,6 +284,7 @@ func TestQuickJoinSkipsArenaHeartbeatsAndKeepsTacticalFallback(t *testing.T) {
 		{Code: "ARENA1", MapID: "de_pvepyramid", Mode: "pve", Visibility: "public", Humans: 3, Capacity: 4, Joinable: true},
 		{Code: "ARENA2", MapID: "de_pyramid", Mode: "defuse", Visibility: "public", Humans: 3, Capacity: 4, Joinable: true},
 		{Code: "ARENA3", MapID: "de_dust2", Mode: "infection", Visibility: "public", Humans: 3, Capacity: 4, Joinable: true},
+		{Code: "ARENA4", MapID: "de_hidedust2", Mode: "deathmatch", Visibility: "public", Humans: 3, Capacity: 8, Joinable: true},
 		{Code: "VALID1", MapID: "de_mirage", Mode: "deathmatch", Visibility: "public", Humans: 1, Capacity: 10, Joinable: true},
 	}
 	if rr := doJSON(t, srv, "POST", "/api/v1/workers/heartbeat", "worker-secret-token", "", map[string]any{

@@ -39,7 +39,7 @@ function dustConfig(directory, config, prefix, files) {
   const base = (prefix ? '/perf/' : '') + 'maps/de_dust2/';
   function asset(name, digest) {
     if (!/^[a-f0-9]{64}$/.test(digest)) throw Error('Missing Dust2 resource hash: ' + name);
-    if (!prefix) {
+    if (!prefix && files) {
       const file = resolve(directory, name.startsWith('render/') || name === 'entity-collision-policy.json'
         ? name : 'compiled/' + name);
       const type = name.endsWith('.json') ? 'application/json' : 'application/octet-stream';

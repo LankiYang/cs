@@ -55,12 +55,27 @@ export class TouchControls {
     onLook:(dx,dy)=>{const vw=globalThis.visualViewport?.width||innerWidth,vh=globalThis.visualViewport?.height||innerHeight;const d=touchLookDelta(dx,dy,Math.min(vw,vh),this.settings.sensitivity,getFov(),this.settings.zoomSensitivity);onLook(d);},
     onCancel:()=>this.onCancel(),
   });
+  // WebKit can retarget the rest of a tap to a newly opened dialog, including
+  // its Resume button. Open panels on the original button's completed click.
+  const opensPanel=button=>button?.dataset.touchCommand==='room'||['menu','buy','chatTeam'].includes(button?.dataset.action);
+  this.element.addEventListener('click',e=>{
+   const target=e.target.closest('button');
+   if(!opensPanel(target)||target.disabled||e.isTrusted===false||this.previewOnly||!this.active||!this.enabled)return;
+   // WebKit labels a completed touch as a mouse click. A visible panel button
+   // accepts that trusted activation, including keyboard and assistive taps.
+   e.preventDefault();e.stopPropagation();
+   if(target.dataset.touchCommand==='room'){onRoom();return;}
+   const action=target.dataset.action;
+   controls.setVirtual(action,true,'touch-panel',e);
+   controls.setVirtual(action,false,'touch-panel',e);
+  });
   this.element.addEventListener('pointerdown',e=>{
    if(e?.isTrusted===false)return;
    if(this.previewOnly||!this.active||!this.enabled||e.pointerType==='mouse'&&this.settings.mode!=='on')return;
    const target=e.target.closest('button,[data-touch-kind]');if(!target||target.disabled)return;
    e.preventDefault();e.stopPropagation();
-   if(target.dataset.touchCommand){const command=target.dataset.touchCommand;if(command==='cancel'){this.clear();this.onCancel();}if(command==='room')onRoom();return;}
+   if(opensPanel(target))return;
+   if(target.dataset.touchCommand){const command=target.dataset.touchCommand;if(command==='cancel'){this.clear();this.onCancel();}return;}
    if(target.dataset.throw){this.clear();this.onCancel();this.throwMode=target.dataset.throw;this.drawThrow();return;}
    const action=target.dataset.action;
    if(target.hasAttribute('data-toggle')){controls.setVirtual(action,!controls.down(action),'toggle-'+action);target.classList.toggle('pressed',controls.down(action));return;}

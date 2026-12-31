@@ -32,7 +32,7 @@ import { tickRate } from '../../shared/arena.js';
 import { actors, arena, prepareAssets } from './visuals.js';
 import { controls } from './input.js';
 import './styles.css';
-import { arenaLink } from '../match-runtime.js';
+import { arenaConfigPath, arenaLink } from '../match-runtime.js';
 
 const backToLobby = () => location.replace(lobbyHref());
 const retryLoad = () => location.reload();
@@ -724,7 +724,7 @@ export function createArenaRound({
   }
   async function load() {
     const { signal } = lifetime;
-    const response = await fetch(new URL(getStaticRuntime()?.infectionConfigPath || 'config', location.href), { signal });
+    const response = await fetch(new URL(arenaConfigPath(mode, getStaticRuntime()), location.href), { signal });
     if (signal.aborted) return;
     if (!response.ok) throw Error('HTTP ' + response.status);
     const data = await response.json();
