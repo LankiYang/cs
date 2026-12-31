@@ -1923,6 +1923,14 @@ const server=http.createServer(async(req,res)=>{
   if(resource&&maps.has(resource[2])&&(!resource[1]||resource[1]===resource[2])){
     if(disableLocalAssets){json(res,404,{ok:false,error:'LOCAL_ASSETS_DISABLED'});return;}
     const [,,id,name]=resource,dir=path.join(root,id);
+    // Source files may still be present on upgraded machines. The separate
+    // /perf/quality/ library has its own validated manifest and route.
+    if(name==='render/map.gltf'||name==='render/map.bin'||name==='render-manifest.json'){
+      const manifest=path.join(dir,'render-manifest.json');
+      if(!fs.existsSync(manifest)||fs.existsSync(path.join(dir,'render/map.p8b'))){
+        res.writeHead(404).end();return;
+      }
+    }
     const inCompiled=['map.json','nav.json','nav-audit.json','physics.f32','physics.vidx','physics-mask.u8','physics-groups.json'].includes(name);
     let immutable=false;
     if(url.searchParams.has('v')){

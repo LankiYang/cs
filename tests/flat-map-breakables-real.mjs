@@ -5,36 +5,33 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {Scene,Texture} from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {flattenMapDocument} from '../client/flat-map-materials.js';
-import {applyFlatMaterials} from '../client/flat-map-renderer.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {parsePerf8Bundle} from '../client/perf8-map-bundle.js';
+import lock from '../config/perf8-maps.json' with { type: 'json' };
 import {PrivateMapBreakables} from '../client/private-map-breakables.js';
 import {PRIVATE_BREAKABLES} from '../shared/private-map-breakables-data.js';
 
 const mapDir=path.resolve(process.env.PERF_MAP_ROOT || 'artifacts/performance-maps/maps-v1','de_mirage');
 test('compiled Mirage panels hide and restore every visible render part and leave other panels intact', {
-  skip: !fs.existsSync(path.join(mapDir,'flat-breakables.json')),
+  skip: !fs.existsSync(mapDir),
 },async()=>{
-  const source=fs.readFileSync(path.join(mapDir,'render/map.gltf'),'utf8');
-  const mapping=JSON.parse(fs.readFileSync(path.join(mapDir,'flat-breakables.json')));
-  assert.equal(createHash('sha256').update(source).digest('hex'),mapping.renderSha256);
-  const json=flattenMapDocument(JSON.parse(source),{authoredColors:true});
-  for(const buffer of json.buffers) {
-    buffer.uri='data:application/octet-stream;base64,'+fs.readFileSync(path.join(mapDir,'render',buffer.uri)).toString('base64');
-  }
+  const source=fs.readFileSync(path.join(mapDir,'render/map.p8b'));
+  assert.equal(createHash('sha256').update(source).digest('hex'),lock.maps.de_mirage.perf8.sha256);
+  const {baseGlb}=parsePerf8Bundle(source);
   const before=globalThis.ProgressEvent;
   globalThis.ProgressEvent ||= class extends Event {constructor(type,options){super(type);Object.assign(this,options);}};
   let gltf;
   // Node has no browser image decoder. Keep the actual mesh and material
   // graph for the visibility assertions, substituting only decoded textures.
-  const loader=new GLTFLoader().register(()=>({
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).register(()=>({
     name:'test-texture',loadTexture:()=>Promise.resolve(new Texture()),
   }));
-  try {gltf=await loader.parseAsync(json,'');}
+  try {gltf=await loader.parseAsync(Uint8Array.from(baseGlb).buffer,'');}
   finally {if(!before)delete globalThis.ProgressEvent;}
-  applyFlatMaterials(gltf.scene);
+  const json=gltf.parser.json;
   const scene=new Scene();scene.add(gltf.scene);
   const definitions=PRIVATE_BREAKABLES.objects.map(def=>({...def,nodeNames:[def.id],
-    nodeIndices:[mapping.nodesById[def.id]],restoredNodeIndices:[]}));
+    nodeIndices:[json.nodes.findIndex(n=>n.name===def.id)],restoredNodeIndices:[]}));
   const panels=new PrivateMapBreakables({gltf,scene,definitions});
   const count=id=>{
     const result={surface:0,outline:0};

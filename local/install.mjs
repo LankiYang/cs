@@ -1,5 +1,5 @@
 import { repositoryAssets } from './repository-assets.mjs';
-import { hasBaseMaps, syncPerf8Maps } from './perf8-maps.mjs';
+import { baseMapExcludes, hasBaseMaps, hasPerf8Maps, syncPerf8Maps } from './perf8-maps.mjs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
@@ -90,13 +90,14 @@ async function main() {
     const marker = path.join(cache, release.name + '.installed.json');
     const installed = release.name === 'maps-v1.tgz'
       ? hasBaseMaps(mapRoot) : existsSync(path.join(release.destination, 'assets'));
+    if (!downloadsOnly && release.destination === mapRoot && !existsSync(marker) && hasPerf8Maps(mapRoot)) return;
     if (!downloadsOnly && existsSync(marker) && installed) {
       if (JSON.parse(await readFile(marker, 'utf8')).sha256 === release.sha256) return;
     }
     const archive = await download(release);
     if (downloadsOnly) return;
     await mkdir(release.destination, { recursive: true });
-    const exclude = release.name === 'media.tgz' ? repositoryAssets.map(file => '--exclude=' + file) : [];
+    const exclude = release.name === 'media.tgz' ? repositoryAssets.map(file => '--exclude=' + file) : baseMapExcludes;
     await run('tar', ['-xzf', archive, ...exclude, '-C', release.destination]);
     await writeFile(marker, JSON.stringify({ sha256: release.sha256, installedAt: new Date().toISOString() }, null, 2));
     console.log(release.name + ': installed');

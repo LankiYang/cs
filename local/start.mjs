@@ -22,7 +22,8 @@ for (const file of [path.join(mapRoot, 'catalog.json'), path.join(root, 'dist/pr
 }
 
 if (!hasPerf8Maps(mapRoot)) {
-  console.warn('Perf8 地图未装齐，可能显示简化画面。请运行 npm run setup:maps 后重启服务。');
+  console.error('Perf8 地图未装齐。请运行 npm run setup:maps 后重启服务。');
+  process.exit(1);
 }
 
 const base = 'http://127.0.0.1:' + port + '/perf/';

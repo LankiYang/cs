@@ -4,7 +4,7 @@
  *
  * Slimming rules (zero loss of gameplay, maps, weapons, skins, agents, or audio):
  *  - Excludes offline source map artifacts: physics.f32 (311M), map.bin (85M), map.gltf, raw nav.json/navigation-audit.json
- *  - Keeps compact 9-map runtime: map.mgp.br/.gz + physics.vidx.br/.gz + compiled/*.br + radars + manifests (~140 MB w/ .gz or ~70 MB .br-only)
+ *  - Keeps compact 9-map runtime: map.p8b + map.mgp.br/.gz + physics.vidx.br/.gz + compiled/*.br + radars + manifests
  *  - For dist/assets/:
  *      * Keeps .br + .gz for hot web JS/CSS/JSON/SVG bundles (zero runtime CPU for both HTTP & HTTPS!)
  *      * Keeps .br-only for large binary .glb/.bin/.f32 assets that have a smaller .br sidecar
@@ -14,11 +14,15 @@
  *  - Includes only production node_modules (three, three-mesh-bvh, ws)
  */
 import fs from 'node:fs';
+import { syncPerf8Maps } from '../local/perf8-maps.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'artifacts', 'deploy', 'slim-release');
+
+const MAPS_SRC = path.join(ROOT, 'artifacts', 'performance-maps', 'maps-v1');
+await syncPerf8Maps({ root: MAPS_SRC, cache: path.join(ROOT, '.downloads'), check: true });
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -99,7 +103,6 @@ function copySlimDist(srcDir, dstDir) {
 copySlimDist(path.join(ROOT, 'dist'), path.join(OUT, 'dist'));
 
 // 3. Slim 9-map performance runtime (map.mgp.br/.gz + physics.vidx.br/.gz + .br compiled metadata — NO 311M physics.f32 or 85M map.bin!)
-const MAPS_SRC = path.join(ROOT, 'artifacts', 'performance-maps', 'maps-v1');
 const MAPS_DST = path.join(OUT, 'artifacts', 'performance-maps', 'maps-v1');
 copyFile(path.join(MAPS_SRC, 'catalog.json'), path.join(MAPS_DST, 'catalog.json'));
 copyTree(path.join(MAPS_SRC, 'radars'), path.join(MAPS_DST, 'radars'));
@@ -111,7 +114,7 @@ for (const mapId of fs.readdirSync(MAPS_SRC).sort()) {
   const files = [
     'READY.json',
     'compact-manifest.json',
-    'render-manifest.json',
+    'render/map.p8b',
     'flat-breakables.json',
     'entity-collision-policy.json.br',
     'entity-collision-policy.json.gz',

@@ -16,11 +16,14 @@ const navPath = 'compiled/nav-audit.json';
 const manifest = 'compact-manifest.json';
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 
+// Upstream glTF sources belong to authoring workspaces only.
+export const baseMapExcludes = ['--exclude=*/render', '--exclude=*/render/*', '--exclude=*/render-manifest.json*'];
+
 export function hasBaseMaps(root) {
   return existsSync(path.join(root, 'catalog.json')) && PERFORMANCE_MAPS.every(({ id }) =>
     ['READY.json', 'navigation-audit.json', 'compiled/nav.json', 'compiled/map.json',
       'compiled/physics.f32', 'compiled/physics-mask.u8', 'compiled/physics-groups.json',
-      'entity-collision-policy.json', 'render-manifest.json', 'render/map.gltf', 'render/map.bin']
+      'entity-collision-policy.json']
       .every(file => existsSync(path.join(root, id, file))));
 }
 
@@ -95,6 +98,7 @@ async function activate(root, changes) {
       else if (bytes) await writeFile(next, bytes);
     }
     for (const [i, { target, source, bytes }] of changes.entries()) {
+      await mkdir(path.dirname(target), { recursive: true });
       const backup = path.join(stage, 'old-' + i);
       if (existsSync(target)) {
         if (!(await stat(target)).isFile()) throw Error('不是普通文件：' + target);

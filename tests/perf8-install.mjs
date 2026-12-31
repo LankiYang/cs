@@ -10,9 +10,25 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { PERFORMANCE_MAPS } from '../shared/performance-map-pool.js';
 import { encodeCompactNavAudit } from '../shared/compact-nav-audit.js';
+import { baseMapExcludes } from '../local/perf8-maps.mjs';
 import lock from '../config/perf8-maps.json' with { type: 'json' };
 
 const run = promisify(execFile);
+
+test('fresh base extraction keeps gameplay and radars without any authoring renders', async t => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'cs-base-'));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  for (const dir of ['src/de_dust2/render', 'src/de_dust2/compiled', 'src/radars', 'out'])
+    await mkdir(path.join(temp, dir), { recursive: true });
+  for (const file of ['de_dust2/render/map.gltf', 'de_dust2/render/map.bin.gz', 'de_dust2/render/prop-123.webp',
+    'de_dust2/render-manifest.json', 'de_dust2/compiled/physics.f32', 'radars/de_dust2.png'])
+    await writeFile(path.join(temp, 'src', file), 'fixture');
+  await run('tar', ['-czf', 'base.tgz', '-C', 'src', 'de_dust2', 'radars'], { cwd: temp });
+  await run('tar', ['-xzf', 'base.tgz', ...baseMapExcludes, '-C', 'out'], { cwd: temp });
+  assert.deepEqual(await readdir(path.join(temp, 'out/de_dust2')), ['compiled']);
+  for (const file of ['de_dust2/compiled/physics.f32','radars/de_dust2.png'])
+    assert.ok(existsSync(path.join(temp, 'out', file)));
+});
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const pin = bytes => ({ bytes: bytes.length, sha256: hash(bytes) });
 const paths = { perf8: 'render/map.p8b', mesh: 'render/map.mgp', physics: 'compiled/physics.vidx' };
@@ -63,8 +79,7 @@ test('an old base marker cannot skip an upgrade, or expose a partial one', async
       await save(path.join(mirror, id, file), bytes);
     }
     for (const file of ['compiled/map.json', 'compiled/physics.f32', 'compiled/physics-mask.u8',
-      'compiled/physics-groups.json', 'entity-collision-policy.json', 'render-manifest.json',
-      'render/map.gltf', 'render/map.bin']) await save(path.join(dir, file), 'base');
+      'compiled/physics-groups.json', 'entity-collision-policy.json']) await save(path.join(dir, file), 'base');
   }
   await save(path.join(temp, 'config/perf8-maps.json'), JSON.stringify(fixture));
   const cli = (...args) => run(process.execPath, ['local/install.mjs', '--maps-only', '--no-build', ...args],
@@ -89,6 +104,7 @@ test('an old base marker cannot skip an upgrade, or expose a partial one', async
   await cli('--keep-downloads');
   await cli('--check-maps');
   const data = JSON.parse(await readFile(manifest, 'utf8'));
+  assert.deepEqual((await readdir(path.join(root, 'de_vertigo/render'))).sort(), ['map.mgp', 'map.p8b']);
   assert.equal(data.schemaVersion, 3);
   assert.equal(data.totalBrBytes, fixture.maps.de_dust2.totalBrBytes);
   const original = await readFile(manifest, 'utf8');

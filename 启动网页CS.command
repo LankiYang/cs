@@ -11,6 +11,6 @@ fi
 if [[ ! -f dist/private.html || ! -f artifacts/performance-maps/maps-v1/catalog.json || ! -f public/assets/characters-cs2/ct-sas.glb ]]; then
   node local/install.mjs || { read '?安装失败，按回车退出…'; exit 1; }
 elif ! node local/install.mjs --check-maps; then
-  node local/install.mjs --maps-only --no-build || echo '地图更新失败，保留原有地图并继续启动。'
+  node local/install.mjs --maps-only --no-build || { read '?地图更新失败，按回车退出…'; exit 1; }
 fi
 node local/start.mjs --open
