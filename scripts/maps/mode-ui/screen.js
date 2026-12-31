@@ -76,6 +76,12 @@ function quickRule() {
   const map = mapForMode(quickMode);
   return quickMode === 'any' && map?.modes?.length === 1 ? map.modes[0] : quickMode;
 }
+function quickParams(preferredMap) {
+  const mode = quickRule();
+  const params = new URLSearchParams({ mode, preferredMap });
+  if (mode === 'any') params.set('availableModes', matchModes.available(maps).join(','));
+  return params;
+}
 function selectMap(map) {
   if (!map.modes) mapPreferences.delete('any');
   else if (quickMode === 'any') mapPreferences.set('any', map);
@@ -609,6 +615,7 @@ $('roomPasswordForm')?.addEventListener('submit', async (event) => {
 
 const directory = mountRoomDirectory($('onlineRooms'), {
   visible: () => maps.length > 0,
+  supports: room => matchModes.supports(maps.find(map => map.id === room.mapId), room.mode),
   thumbnail: id => images[id]?.thumbnail ? imageURL(images[id].thumbnail) : null,
   graphics: () => 'performance',
   onJoin: async (event, room) => {
@@ -1342,7 +1349,7 @@ function renderQuickJoinUI(rec) {
 async function refreshQuickJoin() {
   const request = ++recommendationRequest;
   const preferredMap = mapForMode(quickMode)?.id || 'de_dust2';
-  const params = new URLSearchParams({ mode: quickRule(), preferredMap });
+  const params = quickParams(preferredMap);
   try {
     const rec = await apiJson('/perf/quick-join.json?' + params);
     if (request !== recommendationRequest) return;
@@ -1697,7 +1704,7 @@ function renderModes(available) {
   custom.replaceChildren(...available.map(id=>option(id,false)));
   for(const row of [quick,custom]){
     row.classList.toggle('has-extra-mode',available.length>2);
-    row.classList.toggle('many-modes',available.length>=5);
+    row.classList.toggle('many-modes',row.childElementCount >= 5);
     row.style.setProperty('--mode-count', String(row.childElementCount));
   }
   syncQuickModePills();
@@ -1816,7 +1823,7 @@ $('quickJoinBtn')?.addEventListener('click', async () => {
         return;
       }
     }
-    const params = new URLSearchParams({ mode: quickRule(), preferredMap });
+    const params = quickParams(preferredMap);
     const fresh = await apiJson('/perf/quick-join.json?' + params).catch(() => null);
     if (changed()) return;
     if (fresh?.action === 'full' || fresh?.clusterFull) {

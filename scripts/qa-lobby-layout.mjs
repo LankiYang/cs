@@ -19,7 +19,7 @@ async function checkLobby(extra) {
   const gateway = spawn(process.execPath, ['server/performance-maps.js'], {
     env: {
       ...process.env, PORT: '0', PERF_HOST: '127.0.0.1', PERF_INFECTION: '1',
-      PERF_PVE: extra, PERF_PROPHUNT: extra, PERF_CONTROL_PLANE_URL: '',
+      PERF_PVE: extra === '1' ? '1' : '0', PERF_PROPHUNT: extra === '0' ? '0' : '1', PERF_CONTROL_PLANE_URL: '',
       PERF_CLUSTER_CONFIG: '', PERF_CLUSTER_PEERS: '',
       PERF_TOY_JWKS_URL: 'data:application/json,%7B%22keys%22%3A%5B%5D%7D',
     },
@@ -32,17 +32,28 @@ async function checkLobby(extra) {
     while (!log.includes('/perf/')) log += (await once(gateway.stdout, 'data', { signal }))[0];
     const origin = log.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
     const modes = ['defuse', 'deathmatch', 'infection'];
-    if (extra === '1') modes.push('pve', 'prophunt');
-    for (const [width, height] of [[568, 320], [320, 568], [1280, 720], [1366, 768]]) {
-      const touch = width < 900;
+    if (extra === '1') modes.push('pve');
+    if (extra !== '0') modes.push('prophunt');
+    const sizes = [[568, 320], [320, 568], [1280, 720], [1366, 768]];
+    if (extra === 'release') sizes.push([667,375], [844,390], [1024,768,true], [768,1024,true]);
+    for (const [width, height, tablet] of sizes) {
+      const touch = !!tablet || width < 900;
       const page = await browser.newPage({
         viewport: { width, height }, isMobile: touch, hasTouch: touch, reducedMotion: 'reduce',
       });
       await page.route('**/*', r => r.request().url().startsWith(origin + '/') ? r.continue() : r.abort());
+      const recommendations = [];
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname === '/perf/quick-join.json') recommendations.push(url.searchParams);
+      });
       await page.goto(origin + '/perf/');
       await page.waitForSelector('[data-quick-mode=infection]');
       await page.evaluate(() => document.fonts.ready);
       assert.equal(await page.locator('[data-quick-mode]').count(), modes.length + 1);
+      await page.waitForFunction(() => !document.getElementById('quickJoinBtn').disabled);
+      const any = recommendations.find(params => params.get('mode') === 'any');
+      assert.deepEqual(any?.get('availableModes')?.split(',').sort(), [...modes].sort());
       const pills = page.locator('.command-mode-pills');
       assert.ok(await pills.evaluate(el => el.scrollWidth <= el.clientWidth), 'Mode overflow at ' + width);
       await checkControls(page, '[data-quick-mode], #quickJoinBtn');
@@ -123,6 +134,7 @@ async function checkLobby(extra) {
 
 try {
   await checkLobby('0');
+  await checkLobby('release');
   await checkLobby('1');
 } finally {
   await browser.close();

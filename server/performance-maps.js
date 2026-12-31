@@ -1143,12 +1143,20 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
   if (wantedMode !== 'any' && !matchModes.modes[wantedMode])
     return {action:'full',unavailable:true,code:'UNSUPPORTED_MODE',message:'不支持该玩法'};
   const sameMap = options?.sameMap === true;
-  const fallback = matchModes.quickCreate(quickMaps,{mode:wantedMode,preferredMap,sameMap});
+  // The previous Toy knows the standard modes and infection. Old clients do
+  // not send a catalog, so an "any" request must not lead to a new arena.
+  const advertised = wantedMode === 'any' ? new Set(
+    options.availableModes == null ? ['defuse','deathmatch','infection'] :
+      String(options.availableModes).slice(0,256).split(',').filter(id => !!matchModes.modes[id])
+  ) : null;
+  const choose = (mode, preferredMap, sameMap) =>
+    matchModes.quickCreate(quickMaps,{ mode,preferredMap,sameMap,availableModes:advertised });
+  const fallback = choose(wantedMode,preferredMap,sameMap);
   if (!fallback) return { action:'full', unavailable:true, message:sameMap?'当前地图不支持所选模式，请返回大厅重新选择':'该模式暂未开放' };
   const excludeSet = parseExcludeRooms(options?.exclude);
   const criteria = {mode:wantedMode, preferredMap, sameMap, exclude:excludeSet};
   const canHost = room => maps.has(room?.mapId) && /^[A-Z0-9]{4,12}$/.test(room.code || '') &&
-    matchModes.supports(mapInfoById.get(room.mapId),room.mode);
+    (!advertised || advertised.has(room.mode)) && matchModes.supports(mapInfoById.get(room.mapId),room.mode);
   const localArena = modeMaps.has(fallback.mapId);
   if (controlPlaneUrl && !localArena) {
     const q = new URLSearchParams({
@@ -1178,7 +1186,7 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
         }
       }
       const proposal = !sameMap && data.action === 'create' && (wantedMode==='any' || data.mode===wantedMode)
-        ? matchModes.quickCreate(quickMaps,{mode:data.mode,preferredMap:data.mapId,sameMap:true}) : null;
+        ? choose(data.mode,data.mapId,true) : null;
       return {...quickCreateResponse(proposal || fallback,data), controlPlane:true};
     }
   }
@@ -1764,7 +1772,10 @@ const server=http.createServer(async(req,res)=>{
   }
   if(p==='/perf/quick-join.json'){
     if(isPublicApiRateLimited(req)){res.setHeader('Retry-After','5');json(res,429,{ok:false,error:'RATE_LIMITED'});return;}
-    json(res,200,await quickJoinRecommendation(url.searchParams.get('mode'),url.searchParams.get('preferredMap'),{exclude:url.searchParams.get('exclude')||'',sameMap:url.searchParams.get('sameMap')==='1'}));return;
+    json(res,200,await quickJoinRecommendation(url.searchParams.get('mode'),url.searchParams.get('preferredMap'),{
+      exclude:url.searchParams.get('exclude')||'',sameMap:url.searchParams.get('sameMap')==='1',
+      availableModes:url.searchParams.get('availableModes'),
+    }));return;
   }
   if(p==='/perf/find-room.json'){
     if(isPublicApiRateLimited(req)){res.setHeader('Retry-After','5');json(res,429,{ok:false,error:'RATE_LIMITED'});return;}

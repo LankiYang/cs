@@ -140,11 +140,12 @@ export function createModeRegistry(definitions) {
       modes[id]?.shortUnit && Number.isInteger(value) && value > 0 ? ' · ' + value + modes[id].shortUnit : '',
     // Look for an exact mode when creating. A compatible sibling is a valid
     // alternative only when joining a room already in progress.
-    quickCreate(maps, { mode = 'any', preferredMap, sameMap = false } = {}) {
+    quickCreate(maps, { mode = 'any', preferredMap, sameMap = false, availableModes } = {}) {
       const preferred = maps.find((map) => map.id === preferredMap);
       const choose = (map) => {
         if (!map) return null;
-        const id = mode === 'any' ? ids.find((candidate) => supports(map, candidate)) : mode;
+        const id = mode === 'any' ? ids.find(candidate => (!availableModes || availableModes.has(candidate)) && supports(map, candidate)) : mode;
+        if (availableModes && !availableModes.has(id)) return null;
         if (!supports(map, id)) return null;
         const winTarget = modes[id].quickTarget;
         return { mapId: map.id, mode: id, ...(winTarget ? { winTarget } : {}) };

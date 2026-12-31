@@ -85,7 +85,7 @@ function node(tag, className, text) {
 }
 
 export function mountRoomDirectory(section, {
-  graphics, onJoin, onCount, lastSession, thumbnail, visible = () => true,
+  graphics, onJoin, onCount, lastSession, thumbnail, visible = () => true, supports,
 }) {
   const heading = node('div', 'directory-heading', '');
   const title = node('h2', '', thumbnail ? '在线房间' : '联机大厅');
@@ -238,6 +238,7 @@ export function mountRoomDirectory(section, {
       if (!Array.isArray(data.rooms)) throw Error('Invalid room directory');
       if (request !== current || !active()) return;
       rooms = availableRooms(data.rooms);
+      if (supports) rooms = rooms.filter(supports);
       clusterMeta = data.cluster && typeof data.cluster === 'object' ? data.cluster : null;
       partial = data.partial === true;
       render();

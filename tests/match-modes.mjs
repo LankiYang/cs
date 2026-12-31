@@ -90,6 +90,9 @@ test('quick creation respects map bindings, exact modes and unscored modes with 
   assert.equal(registry.quickCreate(maps, { ...here, preferredMap: 'de_missing' }), null);
   assert.equal(registry.quickCreate(maps.slice(0, 1), { mode: 'practice' }), null);
   assert.equal(registry.quickCreate(maps, { mode: 'unknown' }), null);
+  assert.equal(registry.quickCreate(maps, { mode: 'any', availableModes: new Set() }), null);
+  assert.deepEqual(registry.quickCreate(maps, { mode: 'any', availableModes: new Set(['practice']) }), expected);
+  assert.equal(registry.quickCreate(maps, { mode: 'practice', availableModes: new Set(['defuse']) }), null);
   assert.deepEqual(registry.quickCreate(maps, { mode: 'deathmatch', preferredMap: map.id }), {
     mode: 'deathmatch',
     mapId: 'de_dust2',

@@ -8,6 +8,7 @@ import { WebSocket } from 'ws';
 import { protocol } from '../shared/infection.js';
 import { huntForms } from '../shared/entity-forms.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
+import { launch } from '../server/infection/host.js';
 
 const mapId = 'de_hidedust2';
 const play = 'play/' + mapId + '/';
@@ -64,6 +65,31 @@ async function gateway(t, enabled) {
   }
   return { get, json, enter };
 }
+
+test('a full hunt worker distinguishes occupied rooms from exhausted room quota', { ...dustTests, timeout: 15000 }, async t => {
+  const host = await launch({ mode: 'prophunt', port: 0, maxRooms: 1 });
+  const sockets = [];
+  t.after(async () => {
+    for (const socket of sockets) socket.terminate();
+    await host.close();
+  });
+  const signal = AbortSignal.timeout(10000);
+  async function join(room) {
+    const socket = new WebSocket('ws://127.0.0.1:' + host.port + '/ws');
+    sockets.push(socket);
+    await once(socket, 'open', { signal });
+    const first = once(socket, 'message', { signal });
+    socket.send(JSON.stringify({ type: 'join', mode: 'prophunt', version: protocol, room }));
+    return JSON.parse((await first)[0]);
+  }
+  const first = await join();
+  assert.equal(first.type, 'welcome');
+  assert.equal((await join()).code, 'SERVER_FULL');
+  for (let i = 1; i < first.capacity; i++) assert.equal((await join(first.room)).type, 'welcome');
+  assert.equal((await join(first.room)).code, 'ROOM_FULL');
+  assert.equal(host.rooms.size, 1);
+  assert.equal(host.rooms.get(first.room).peers.size, first.capacity);
+});
 
 test('Prop Hunt requires its own map opt-in even with both Pyramid modes enabled', async t => {
   const { get, json } = await gateway(t, false);
@@ -157,6 +183,11 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     const recommendation = await json(quick);
     assert.equal(recommendation.action, 'join');
     assert.equal(recommendation.room.code, room);
+    const any = 'quick-join.json?mode=any&preferredMap=de_dust2';
+    assert.equal((await json(any)).action, 'create', 'previous Toy cannot load a new arena');
+    assert.equal((await json(any + '&availableModes=deathmatch')).mode, 'deathmatch');
+    assert.equal((await json(any + '&availableModes=defuse,deathmatch,infection,prophunt')).room.code, room);
+    assert.equal((await json(any + '&availableModes=unknown')).unavailable, true);
     assert.equal((await json('quick-join.json?mode=pve')).action, 'create');
 
     // Observe the real countdown and the first packet after the audience changes.

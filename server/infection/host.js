@@ -334,7 +334,11 @@ async function createHost({
             return socket.send(JSON.stringify(admission));
           }
           if (!room) {
-            if (rooms.size >= maxRooms) throw Error('服务器当前房间数量已达上限');
+            if (rooms.size >= maxRooms) {
+              socket.send(JSON.stringify({ type: 'error', code: 'SERVER_FULL',
+                message: '当前服务器房间数已达上限，请返回大厅加入已有房间或重新匹配。' }));
+              return socket.close(4000, '服务器当前房间数量已达上限');
+            }
             room = new Room(newRoomCode(rooms), {
               mode, map, nav, catalog, roster, behavior, sceneProps, password, winTarget: join.winTarget,
               ...(rules.botLimit != null && { bots: join.bots }), antiCheat, telemetry,

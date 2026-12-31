@@ -64,6 +64,17 @@ function browser(t) {
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
+test('lobby omits a valid room when its map is not installed in this client', async t => {
+  const {section, requests} = browser(t);
+  const directory = mountRoomDirectory(section, {
+    graphics: () => 'performance', supports: candidate => candidate.mapId === room.mapId,
+  });
+  requests[0].respond({rooms: [room, { ...room, mode: 'prophunt', mapId: 'de_hidedust2', code: 'HIDE' }]});
+  await flush();
+  assert.equal(section.children[2].children.length, 1);
+  directory.dispose();
+});
+
 test('formatBroadRegion normalizes specific cities into broad regions without leaking city names', () => {
   assert.equal(formatBroadRegion('襄阳一区', 'xiangyang32'), '华中');
   assert.equal(formatBroadRegion('襄阳二区', 'xiangyang84'), '华中');
