@@ -4,6 +4,7 @@ import { UTILITY_ASSETS } from '../shared/utility-assets.js';
 import { AGENT_ASSETS } from '../shared/agent-assets.js';
 import { AGENT_ARM_ASSETS } from '../shared/agent-arm-assets.js';
 import { DEFAULT_AGENT_IDS } from '../shared/agents.js';
+import { listGloveBundleAssets } from '../shared/gloves.js';
 
 export const MAX_TOY_BYTES = 148_000_000;
 export const starterIds = [...new Set([...Object.values(STARTER_SKINS), ...STARTER_KNIFE_IDS])];
@@ -60,6 +61,16 @@ export function checkToyFiles(runtime, hasFile) {
     for (const rel of paths) {
       if (!hasFile(rel + suffix)) throw new Error('Missing or empty Toy file: ' + rel + suffix);
     }
+  }
+}
+
+// Enforce the current packaging policy when producing a ZIP. Older clients
+// can still be exercised against new servers with their original selection.
+export function checkToyGloves(runtime) {
+  const gloves = listGloveBundleAssets();
+  const bundled = new Set([...runtime.bundledAssets, ...runtime.bundledGzAssets, ...runtime.bundledZstAssets]);
+  for (const name of [...gloves.models, ...gloves.textures, ...gloves.previews]) {
+    if (!bundled.has(name)) throw Error('Toy glove asset not bundled: ' + name);
   }
 }
 

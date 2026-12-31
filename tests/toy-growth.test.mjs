@@ -17,6 +17,7 @@ test('growth reserves early mastery, common drops, social finishes and all Bizon
     }
   }
   assert.ok(keep.has('awp-dragon-lore'));
+  assert.ok(keep.has('glock-emerald'));
   assert.ok(!keep.has('ak47-wild-lotus'));
 });
 

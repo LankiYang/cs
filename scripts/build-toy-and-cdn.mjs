@@ -14,7 +14,7 @@
  *     [--candidate=<name>] (uses output/<name>/dist and writes to output/<name>/deploy)
  */
 import { arenaPreview } from '../server/map-resources.js';
-import { buildDelivery, gunVariant } from './cdn/delivery.mjs';
+import { buildDelivery, gunVariant, verifyToyCdn } from './cdn/delivery.mjs';
 import { toyArenaCatalog, toyArenaPlan } from './toy-arena.mjs';
 import { earlySkinIds, growthOrder } from './toy-growth.mjs';
 import balancedSkins from './toy-balanced-skins.json' with {type:'json'};
@@ -29,7 +29,7 @@ import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { MAX_TOY_BYTES, starterIds, requiredToyAssets, checkToyFiles, checkToyPackage, toyMatchShell } from './toy-required.mjs';
+import { MAX_TOY_BYTES, starterIds, requiredToyAssets, checkToyFiles, checkToyGloves, checkToyPackage, toyMatchShell } from './toy-required.mjs';
 import { SKINS } from '../shared/skins.js';
 import { TOY_FOLLOW_SKIN_IDS, TOY_TRIPLE_SKIN_IDS } from '../shared/progression.js';
 import { AGENT_ASSETS } from '../shared/agent-assets.js';
@@ -591,7 +591,19 @@ if (!playHtml.includes('__RUNTIME_CONFIG_SRC__')) {
   playHtml = playHtml.replace('<head>', '<head><script src="__RUNTIME_CONFIG_SRC__"></script>');
 }
 
-copyTreeToToy(MODE_PREVIEWS, 'mode-previews');
+// The static lobby and loader use only performance and thumbnail images.
+// Strip authoring-only alternatives together with their catalog references.
+const previews = JSON.parse(fs.readFileSync(path.join(MODE_PREVIEWS, 'previews.json'), 'utf8'));
+const photos = new Set();
+for (const entry of Object.values(previews.maps)) {
+  delete entry.quality;
+  for (const name of [entry.performance, entry.thumbnail]) {
+    if (!/^[a-z0-9_-]+\.webp$/i.test(name)) throw Error('Invalid lobby preview: ' + name);
+    photos.add(name);
+  }
+}
+for (const name of photos) copyToyFile(path.join(MODE_PREVIEWS, name), 'mode-previews/' + name);
+writeToyBuffer('mode-previews/previews.json', Buffer.from(JSON.stringify(previews)));
 copyTreeToToy(path.join(MAPS_SRC, 'radars'), 'radars');
 bundledAssets.push(hashedAssetManifest, hashedAssetManifestMobile);
 breakdown.shellMB = +((toyBytes - layerStart) / 1e6).toFixed(2);
@@ -756,13 +768,12 @@ for (const a of Object.values(AGENT_ASSETS)) {
 for (const s of SKINS) {
   if (s.preview) await addPublicAssetToToy(s.preview, { allowGz: false });
 }
-// Keep the two most frequently equipped glove families in Toy. Handwrap uses
-// the same CDN fallback as optional skins, which preserves the catalogue while
-// keeping the package below the platform upload limit.
-const toyGloveAssets = (items) => items.filter((file) => !file.includes('handwrap-') && !file.includes('/handwrap.glb'));
-for (const p of toyGloveAssets(gloveAssets.previews)) await addPublicAssetToToy(p, { allowGz: false });
-for (const m of toyGloveAssets(gloveAssets.models)) await addPublicAssetToToy(m, { allowGz: true });
-for (const t of toyGloveAssets(gloveAssets.textures)) await addPublicAssetToToy(t, { allowGz: false });
+// All families are selectable in the lobby. Keep each model and its textures together.
+for (const [files, allowGz] of [[gloveAssets.previews,false],[gloveAssets.models,true],[gloveAssets.textures,false]]) {
+  for (const file of files) {
+    if (!await addPublicAssetToToy(file, { allowGz })) throw Error('Missing glove asset: ' + file);
+  }
+}
 for (const cIcon of listCaseIconAssets()) await addPublicAssetToToy(cIcon, { allowGz: false });
 breakdown.glovesAndPreviewsMB = +((toyBytes - layerStart) / 1e6).toFixed(2);
 
@@ -987,8 +998,9 @@ if (maxSkins) {
     choices.push({skin, prep, cost: entryBytes(skin.model + '.zst.glb', prep.wireBuf)});
   }
   choices.sort((a, b) => Number(b.skin.weapon === 'bizon') - Number(a.skin.weapon === 'bizon'));
-  // Leave room for ZIP directory growth from newly added optional assets.
-  const PACKAGE_SAFETY_MARGIN = 600_000;
+  // entryBytes includes both ZIP headers. Retain additional headroom and
+  // still verify the exact archive against ZIP_TARGET after skin selection.
+  const PACKAGE_SAFETY_MARGIN = 250_000;
   const budget = ZIP_TARGET - zipDirectory(TOY_OUT).length - PACKAGE_SAFETY_MARGIN;
   function withSkins(items) {
     const meta = {...bundledAssetMeta};
@@ -1027,6 +1039,7 @@ const hashedRuntimeConfig = Object.keys(shell)[0];
 hashedShellMap['runtime-config.js'] = hashedRuntimeConfig;
 for (const [name, data] of Object.entries(shell)) writeToyBuffer(name, data);
 
+checkToyGloves(runtimeConfig);
 checkToyFiles(runtimeConfig, rel => {
   const file = fs.statSync(path.join(TOY_OUT, rel), { throwIfNoEntry: false });
   return file?.isFile() && file.size > 0;
@@ -1084,6 +1097,7 @@ function buildCdnBundle() {
   }
 
   const delivery = buildDelivery(CDN_OUT, MAP_PRIORITY, runtimeConfig.cdnGunMeta || {}, variants);
+  verifyToyCdn(CDN_OUT, runtimeConfig, toyOfflineManifests);
   cdnFiles += delivery.gzipFiles + delivery.optimizedFiles;
   cdnBytes += delivery.gzipBytes + delivery.optimizedBytes;
   const uploadGuide = `# 随时随地CS · 静态资源交付清单
@@ -1104,7 +1118,7 @@ function buildCdnBundle() {
 
 ## CDN 资源
 
-\`artifacts/deploy/cdn-bundle/\` 中的资源共 ${cdnFiles} 个文件，大小为 ${(cdnBytes / 1e6).toFixed(2)} MB，统计不含本清单。
+\`${path.relative(ROOT, CDN_OUT)}/\` 中的资源共 ${cdnFiles} 个文件，大小为 ${(cdnBytes / 1e6).toFixed(2)} MB，统计不含本清单。
 
 - 保留原文件、同名 \`.gz\` 和 \`assets/optimized/\`。将同批 \`cdn-cache.conf\` 用于 Nginx 的 http 配置，按运维文档验证后再切换。
 - 确认 \`/assets/\` 和 \`/maps/\` 均可从预览页加载，允许所需来源的跨域读取。

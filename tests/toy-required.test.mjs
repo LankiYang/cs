@@ -4,7 +4,18 @@ import { WEAPONS } from '../shared/weapons.js';
 import { STARTER_SKINS } from '../shared/progression.js';
 import { getSkin } from '../shared/skins.js';
 import { UTILITY_ASSETS } from '../shared/utility-assets.js';
-import { checkToyFiles, checkToyPackage, requiredToyAssets, starterIds } from '../scripts/toy-required.mjs';
+import { checkToyFiles, checkToyGloves, checkToyPackage, requiredToyAssets, starterIds } from '../scripts/toy-required.mjs';
+import { listGloveBundleAssets } from '../shared/gloves.js';
+
+test('Toy production checks the complete glove sets, including the handwrap model', () => {
+  const files = listGloveBundleAssets();
+  const rt = { bundledAssets: [...files.previews, ...files.textures], bundledZstAssets: files.models, bundledGzAssets: [] };
+  checkToyGloves(rt);
+  for (const file of [...files.models,...files.textures,...files.previews]) {
+    assert.throws(() => checkToyGloves({ ...rt, bundledAssets: rt.bundledAssets.filter(x=>x!==file),
+      bundledZstAssets: rt.bundledZstAssets.filter(x=>x!==file) }), /glove asset not bundled/);
+  }
+});
 
 function manifest() {
   return { bundledAssets: [], bundledGzAssets: [], bundledZstAssets: [...requiredToyAssets()] };

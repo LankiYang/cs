@@ -16,11 +16,15 @@ npm run play:prophunt
 服务端需有同版沙城逻辑资源并启用 `PERF_PROPHUNT=1`。公网网关仍需显式来源白名单。团队与爆破控制面排除专用房间入口。上传客户端前应从每台候选节点验证可建房、可重连。以下命令只在本地运行，使用真实 ZIP 和本地 CDN 副本。
 
 ```sh
-node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --hunt-only --faults
-node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --hunt-only --rotate --webkit
-node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --full-hunt
+DIR=output/hunt-rc/deploy
+node scripts/verify-toy-release.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle"
+node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --hunt-only --faults
+node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --hunt-only --rotate --webkit
+node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --full-hunt
 node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 1800
 ```
+
+正式检查要生成配套 CDN 目录。只打客户端时，把第二个路径换成待用的完整镜像副本。校验器读取 ZIP 本身，核对资源引用和解码后内容，无法替代对线上响应头、跨域、限流和真实设备的检查。
 
 也可以用 `npm run maps:preview -- de_dust2 prophunt` 直接进入沙城。大厅、自建房和邀请链接都使用同一房间入口。旧版日轮石室躲猫猫邀请已失效，需重新建房。
 
@@ -35,7 +39,7 @@ node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 
 ```sh
 shasum -a 256 -c SHA256SUMS
 npm ci --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
-node "$REPO/scripts/qa-toy-match.mjs" "$REPO/output/hunt-rc/deploy/toy-growth.zip" "$REPO/artifacts/deploy/cdn-bundle" --logic-only --embed --all --faults
+node "$REPO/scripts/qa-toy-match.mjs" "$REPO/output/hunt-rc/deploy/toy-growth.zip" "$REPO/output/hunt-rc/deploy/cdn-bundle" --logic-only --embed --all --faults
 ```
 
 该安装方式验证 WebSocket，启用可选 WebRTC 的节点需另行安装及验收对应依赖。网关入口为 `node server/performance-maps.js`。纯逻辑模式启用 `PERF_LOGIC_GATEWAY_ONLY=1`、`PERF_DISABLE_LOCAL_ASSETS=1`、`INFECTION_LOGIC_ONLY=1`。保留生化，开启躲猫猫，关闭守点。使用节点原有的来源白名单、身份、限流、资源地址和独立持久化目录。禁止照搬本地测试中的身份开关部署。

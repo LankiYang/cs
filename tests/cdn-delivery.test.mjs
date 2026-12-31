@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
 import {gunzipSync,zstdCompressSync} from 'node:zlib';
-import {buildDelivery,gunVariant,verifyCdnMap} from '../scripts/cdn/delivery.mjs';
+import {buildDelivery,gunVariant,verifyCdnMap,verifyToyCdn,verifyToyMap} from '../scripts/cdn/delivery.mjs';
 import {readPrivateResource} from '../client/private-map-loader.js';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -36,6 +36,27 @@ test('delivery preserves older clients, checks both map formats and caches only 
   assert.throws(()=>gunVariant({...prep,decodedSha256:sha(data)}),/Invalid optimized/);
   const stats=buildDelivery(root,['test'],{[rel]:gunVariant(prep)},new Map([[rel,prep]]));
   const optimized='assets/optimized/'+sha(wireBuf)+'.zst.glb';
+  const runtime={cdnGunMeta:{[rel]:gunVariant(prep)},bundledMaps:[]};
+  const url=file=>'/perf/maps/test/'+file+'?v='+sha(data);
+  const entry={
+    compactPhysics:{...map.physics,url:url('physics.vidx')},
+    compactRender:{...map.mesh,url:url('render/map.mgp')},
+    perf8Render:{...map.perf8,url:url('render/map.p8b')},
+  };
+  for (const [key,name] of Object.entries({metadata:'map.json',nav:'nav.json',mask:'physics-mask.u8',groups:'physics-groups.json',policy:'entity-collision-policy.json'})) {
+    entry[key+'Url']=url(name);
+    write('maps/test/'+(key==='policy'?'':'compiled/')+name,data);
+  }
+  const offline={maps:{test:entry}};
+  assert.deepEqual(verifyToyCdn(root,runtime,offline),{guns:1,maps:1,mapFiles:8});
+  assert.equal(verifyToyMap('test',entry,file=>file.endsWith('.mgp')?null:data,{bundled:true}),7);
+  assert.throws(()=>verifyToyCdn(root,runtime,{maps:{test:{...entry,navUrl:url('map.json')}}}),/test\/compiled\/nav/);
+  assert.throws(()=>verifyToyCdn(root,runtime,{maps:{test:{...entry,perf8Render:{...entry.perf8Render,bytes:2}}}}),/map.p8b/);
+  write(optimized,Buffer.alloc(wireBuf.length));
+  assert.throws(()=>verifyToyCdn(root,runtime,offline),/gun mismatch/);
+  fs.unlinkSync(path.join(root,optimized));
+  assert.throws(()=>verifyToyCdn(root,runtime,offline),/ENOENT/);
+  write(optimized,wireBuf);
   assert.equal(stats.guns,1);
   assert.deepEqual(fs.readFileSync(path.join(root,rel)),data);
   assert.deepEqual(fs.readFileSync(path.join(root,optimized)),wireBuf);

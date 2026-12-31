@@ -28,6 +28,52 @@ export function verifyCdnMap(root, id) {
   }
 }
 
+// Check what this exact client will request, even when the mirror has a
+// perfectly consistent manifest from a different release.
+export function verifyToyMap(id, entry, read, {bundled = false} = {}) {
+  if (!/^[a-z0-9_-]+$/.test(id)) throw Error('Invalid Toy map: ' + id);
+  let count = 0;
+  function check(file, url, meta) {
+    const src = new URL(url, 'https://maps.local');
+    const expected = '/perf/maps/' + id + '/' + file.replace(/^compiled\//, '');
+    const version = src.searchParams.get('v');
+    const data = read(file);
+    if (src.pathname !== expected || !data?.length || version !== hash(data) ||
+        (meta && (meta.sha256 !== version || meta.bytes !== data.length))) {
+      throw Error('Toy map mismatch: ' + id + '/' + file);
+    }
+    count++;
+  }
+  for (const [key, file] of [
+    ['metadataUrl', 'compiled/map.json'], ['navUrl', 'compiled/nav.json'],
+    ['maskUrl', 'compiled/physics-mask.u8'], ['groupsUrl', 'compiled/physics-groups.json'],
+    ['policyUrl', 'entity-collision-policy.json'],
+  ]) check(file, entry[key]);
+  check('compiled/physics.vidx', entry.compactPhysics?.url, entry.compactPhysics);
+  if (!bundled || !entry.perf8Render) check('render/map.mgp', entry.compactRender?.url, entry.compactRender);
+  if (entry.perf8Render) check('render/map.p8b', entry.perf8Render.url, entry.perf8Render);
+  return count;
+}
+
+export function verifyToyCdn(root, runtime, offline) {
+  let guns = 0, maps = 0, mapFiles = 0;
+  for (const [rel, [size, sha]] of Object.entries(runtime.cdnGunMeta || {})) {
+    if (!/^assets\/weapons\/[\w./-]+\.glb$/.test(rel) || rel.includes('..') || !/^[a-f0-9]{64}$/.test(sha))
+      throw Error('Invalid Toy gun entry: ' + rel);
+    const original = fs.statSync(path.join(root, rel));
+    const wire = fs.readFileSync(path.join(root, gunName(sha)));
+    if (!original.isFile() || !original.size || wire.length !== size || hash(wire) !== sha)
+      throw Error('Toy CDN gun mismatch: ' + rel);
+    guns++;
+  }
+  for (const [id, entry] of Object.entries(offline.maps)) {
+    if (runtime.bundledMaps.includes(id)) continue;
+    mapFiles += verifyToyMap(id, entry, file => fs.readFileSync(path.join(root, 'maps', id, file)));
+    maps++;
+  }
+  return {guns, maps, mapFiles};
+}
+
 export function buildDelivery(root, mapIds, gunMeta, variants) {
   for (const id of mapIds) verifyCdnMap(root, id);
   const stats = { guns:0, originalBytes:0, optimizedBytes:0, gzipFiles:0, gzipBytes:0, versionedUrls:0 };
