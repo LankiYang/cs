@@ -19,7 +19,9 @@ export const disguiseAction = Object.freeze({
   label: '分身', ariaLabel: '放置分身', kind: 'skill', required: true,
 });
 
-const delay = (at, now) => at > now ? Math.ceil(at - now) : 0;
+// Snapshots carry hundredths of a second. Round the interval to the same
+// precision before showing whole seconds, including on the exact ready tick.
+const delay = (at, now) => at > now ? Math.ceil(Math.round((at - now) * 100) / 100) : 0;
 
 export function huntControls(data, state) {
   if (!data) return null;
@@ -54,7 +56,8 @@ export function huntPrompt(state, me, personal, touch, bind) {
       return ['前方', '右侧', '后方', '左侧'][(Math.round(angle * 2 / Math.PI) + 4) % 4] + '有声响';
     }
     if (approach && approach <= 5) return '全员换形倒计时　' + approach;
-    if (personal.scanUntil > state.time) return '扫描中 · 标记不分真假　' + delay(personal.scanUntil, state.time) + 's';
+    const scan = delay(personal.scanUntil, state.time);
+    if (scan) return '扫描中 · 标记不分真假　' + scan + 's';
     if (state.time < hideSeconds + 4) return '开始搜寻 · 打空扣 ' + rules.missDamage + ' 点生命';
     return personal.scans ? key('utility', '投掷扫描雷') + ' ×' + personal.scans : '';
   }
@@ -143,6 +146,7 @@ export const huntPresentation = {
     }
   },
   privateHit: personal => personal?.huntHit,
+  feed: { eliminate: '找到' },
   killLabel: '找到躲藏者',
   loading: huntLoading.summary,
   teams: { CT: '猎人', T: '躲藏者' },

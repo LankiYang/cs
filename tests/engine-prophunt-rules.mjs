@@ -6,7 +6,7 @@ import { loadMap } from '../server/infection/maps.js';
 import { arenaProtocol, tickRate } from '../shared/arena.js';
 import { huntHp, huntRules } from '../shared/prophunt.js';
 import { matchModes } from '../shared/match-modes.js';
-import { huntControls, huntPrompt, huntStatus } from '../client/prophunt/presentation.js';
+import { huntControls, huntPresentation, huntPrompt, huntStatus } from '../client/prophunt/presentation.js';
 import { recapLines } from '../client/prophunt/hud.js';
 import { arenaTouchActions } from '../client/arena/presentation.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
@@ -162,6 +162,34 @@ test('decoy placement rejects reserved pads early, can be cancelled, and recheck
   m.step();
   assert.equal(m.personal('1').clone, false);
   assert.equal(m.sceneProps.items.length, 0);
+});
+
+test('rounded snapshots never add a second to disguise, call, flash or scan labels', () => {
+  const m = players();
+  const me = m.actors.get('1').state;
+  const hunter = m.actors.get('2').state;
+  assert.equal(huntPresentation.feed?.eliminate, '找到');
+  for (let tick = 0; tick < tickRate; tick++) {
+    const start = 68 + tick / tickRate;
+    const personal = { formReadyAt: start + 2, rerolls: 2, flashReady: start + 1, flashes: 1,
+      callReady: start + 3, scanUntil: start + 5 };
+    for (const elapsed of [0, 1, 2, 3]) {
+      at(m, start + elapsed);
+      const snapshot = m.snapshot();
+      const controls = huntControls(personal, snapshot);
+      assert.equal(controls.formDelay, Math.max(0, 2 - elapsed));
+      assert.equal(controls.flashDelay, Math.max(0, 1 - elapsed));
+      assert.equal(controls.callDelay, Math.max(0, 3 - elapsed));
+      const actions = arenaTouchActions({ hunt: controls, alive: true, disguised: true });
+      assert.equal(actions.reload.disabled, elapsed < 2);
+      assert.equal(actions.reload.kind === 'cooldown', elapsed < 2);
+      assert.equal(actions.altFire.kind === 'cooldown', elapsed < 3);
+      assert.equal(actions.fire.kind === 'cooldown', elapsed < 1);
+      assert.equal(actions.reload.label, elapsed < 2 ? '变形 ' + (2 - elapsed) + 's' : '变形 ×2');
+      if (elapsed < 2) assert.equal(huntPrompt(snapshot, me, personal, true), '变形冷却 ' + (2 - elapsed) + ' 秒');
+      assert.equal(huntPrompt(snapshot, hunter, personal, true), '扫描中 · 标记不分真假　' + (5 - elapsed) + 's');
+    }
+  }
 });
 
 test('mobile labels respect server cooldowns and use only the local call schedule', () => {

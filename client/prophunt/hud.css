@@ -8,6 +8,17 @@
 .prophunt #hud[data-side="hider"] {
   --role-accent: #ffe095;
 }
+.prophunt #touch-controls button:is([data-action="reload"], [data-action="fire"], [data-action="altFire"]) {
+  -webkit-tap-highlight-color: transparent;
+}
+.prophunt #touch-controls button[data-action-kind="cooldown"]:disabled {
+  opacity: .86;
+  background: #132232ed !important;
+  border-color: #eac485a6 !important;
+  color: #ffe095;
+  -webkit-text-fill-color: currentColor;
+  font-variant-numeric: tabular-nums;
+}
 .prophunt #hud #phase,
 .prophunt #hud #identity {
   background: var(--hunt-panel);

@@ -105,6 +105,12 @@ try {
   const second = await mobile.locator('#identity').innerText();
   await mobile.tap('#touch-controls [data-action="reload"]');
   await mobile.waitForFunction(old => document.querySelector('#identity').innerText !== old, second);
+  const reroll = mobile.locator('#touch-controls [data-action="reload"]');
+  const cooldown = await reroll.evaluate(el => ({
+    label: el.textContent, disabled: el.disabled, opacity: Number(getComputedStyle(el).opacity),
+  }));
+  assert.match(cooldown.label, /^变形 [12]s$/);
+  assert.ok(cooldown.disabled && cooldown.opacity >= .7, 'Countdown must stay legible during the cooldown');
   assert.ok(await mobile.isVisible('#touch-controls [data-action="fire"]'));
   await screenshot(mobile, 'hide-touch');
   const from = room.match.actors.get('1').start;
