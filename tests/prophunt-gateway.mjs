@@ -14,7 +14,7 @@ const mapId = 'de_hidedust2';
 const play = 'play/' + mapId + '/';
 const quick = 'quick-join.json?mode=prophunt';
 
-async function gateway(t, enabled) {
+async function gateway(t, enabled, settings = {}) {
   const child = spawn(process.execPath, ['server/performance-maps.js'], {
     stdio: ['ignore', 'pipe', 'inherit'],
     env: {
@@ -22,6 +22,7 @@ async function gateway(t, enabled) {
       PERF_PROPHUNT: enabled ? '1' : '0', PERF_INFECTION: '1', PERF_PVE: '1',
       PERF_ROOMS_CACHE_MS: '0', PERF_CONTROL_PLANE_URL: '', PERF_CLUSTER_PEERS: '', PERF_CLUSTER_CONFIG: '',
       PERF_TOY_JWKS_URL: 'data:application/json,%7B%22keys%22%3A%5B%5D%7D',
+      ...settings,
     },
   });
   const sockets = new Set();
@@ -63,8 +64,57 @@ async function gateway(t, enabled) {
     const { packet: welcome } = await next(packet => packet.type === 'welcome');
     return { ws, welcome, next, send };
   }
-  return { get, json, enter };
+  return { base, get, json, enter };
 }
+
+test('staged rollout never creates a hunt room on a healthy node without its route', { ...dustTests, timeout: 25000 }, async t => {
+  const previous = await gateway(t, false, { PERF_NODE_ID:'original', PERF_MAX_HUMANS:'8' });
+  const current = await gateway(t, true, {
+    PERF_NODE_ID:'current', PERF_MAX_HUMANS:'1',
+    PERF_CLUSTER_PEERS:'original|original|' + previous.base,
+  });
+  const peer = async () => (await current.json('health')).cluster.nodes.find(n => n.id === 'original');
+  for (let i = 0; i < 60 && !(await peer())?.ready; i++) await pause(100);
+  assert.ok((await peer()).ready);
+  assert.equal((await previous.json(quick)).unavailable, true);
+  const occupied = await current.enter({ password:'only-for-test' });
+  const recommendation = await current.json(quick);
+  assert.equal(recommendation.action, 'full', 'The other node has slots but cannot run this mode');
+  assert.equal(recommendation.clusterFull, false);
+  assert.equal(recommendation.unavailable, true);
+  assert.ok(!recommendation.joinUrl);
+  const any = 'quick-join.json?mode=any&preferredMap=' + mapId + '&availableModes=prophunt,deathmatch';
+  assert.equal((await current.json(any)).mode, 'deathmatch');
+  assert.equal((await current.json(any + '&sameMap=1')).action, 'full');
+  for (const query of ['', '?node=original']) {
+    const config = await current.json(play + 'private-map.json' + query);
+    assert.ok(!config.wsOrigins.includes(previous.base), 'Stale node hints must not override mode availability');
+  }
+  const standard = await current.json('quick-join.json?mode=deathmatch');
+  assert.equal(standard.nodeId, 'original');
+  assert.equal((await current.json('quick-join.json?mode=infection')).nodeId, 'original');
+  const found = await current.json('find-room.json?code=' + occupied.welcome.room);
+  assert.equal(found.room.mode, 'prophunt');
+});
+
+test('staged rollout uses a second enabled gateway when the first is full', { ...dustTests, timeout: 25000 }, async t => {
+  const extra = await gateway(t, true, { PERF_NODE_ID:'extra', PERF_MAX_HUMANS:'8' });
+  const host = await gateway(t, true, {
+    PERF_NODE_ID:'host', PERF_MAX_HUMANS:'1', PERF_PUBLIC_WS_ORIGIN:'https://local.example.invalid',
+    PERF_CLUSTER_PEERS:'extra|extra|' + extra.base,
+  });
+  const entered = await host.enter({ password:'only-for-test' });
+  const peer = async () => (await host.json('health')).cluster.nodes.find(n => n.id === 'extra');
+  for (let i = 0; i < 60 && !(await peer())?.ready; i++) await pause(100);
+  assert.ok((await peer()).arenaMapIds.includes(mapId));
+  const recommendation = await host.json(quick);
+  assert.equal(recommendation.action, 'create');
+  assert.equal(recommendation.nodeId, 'extra');
+  assert.deepEqual(recommendation.wsOrigins, [extra.base]);
+  assert.deepEqual((await host.json(play + 'private-map.json?node=host')).wsOrigins, [extra.base]);
+  const original = play + 'private-map.json?room=' + entered.welcome.room + '&node=extra';
+  assert.deepEqual((await host.json(original)).wsOrigins, ['https://local.example.invalid']);
+});
 
 test('a full hunt worker distinguishes occupied rooms from exhausted room quota', { ...dustTests, timeout: 15000 }, async t => {
   const host = await launch({ mode: 'prophunt', port: 0, maxRooms: 1 });

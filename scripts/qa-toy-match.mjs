@@ -232,6 +232,13 @@ async function verifyEdgeTurn(page, frame, hunt = false) {
   const move = x => page.mouse.move(x, y, {steps: 10});
   const turn = async (x, seconds, minAngle=0) => {
     await move(x);
+    // The arena probe samples 30 Hz *outgoing inputs*, not the render camera.
+    // Take the first packet after mousemove as the baseline. Otherwise the
+    // final movement of the return sweep is counted as idle edge rotation.
+    if (hunt) {
+      const lastPacket = await frame.evaluate(() => toyQA.inputSeq);
+      await frame.waitForFunction(seq => toyQA.inputSeq > seq, lastPacket, {timeout:1500});
+    }
     return frame.evaluate(async ({seconds,minAngle,hunt}) => {
       const yaw = () => hunt ? toyQA.yaw : window.__dust2.getStatus().cameraAim.yaw;
       await new Promise(requestAnimationFrame);
@@ -402,7 +409,10 @@ async function play(mode, map, touch, fault = '', screen = null) {
       }
       send(data) {
         const msg = typeof data === 'string' && JSON.parse(data);
-        if (msg?.type === 'input') probe.yaw = msg.yaw;
+        if (msg?.type === 'input') {
+          probe.yaw = msg.yaw;
+          probe.inputSeq = msg.seq;
+        }
         if (msg?.type === 'join') {
           probe.joins++;
           probe.private = !!msg.password;

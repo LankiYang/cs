@@ -15,6 +15,8 @@ npm run play:prophunt
 
 服务端需有同版沙城逻辑资源并启用 `PERF_PROPHUNT=1`。公网网关仍需显式来源白名单。团队与爆破控制面排除专用房间入口。上传客户端前应从每台候选节点验证可建房、可重连。以下命令只在本地运行，使用真实 ZIP 和本地 CDN 副本。
 
+分批部署时，各节点应配置各自的 `PERF_PUBLIC_WS_ORIGIN`。先更新所有面向新客户端的入口网关并打开躲猫猫，确认其健康信息的 `node.arenaMapIds` 含 `de_hidedust2`。尚未声明支持该地图的同伴节点不接该图新房。按房号重连仍指向原房。逐台排空，验证同伴节点可接新房、关停节点的房间已结束，再切换进程。回退时先停止新客户端的躲猫猫入口并排空存量房间，再恢复服务和配套资源。
+
 ```sh
 DIR=output/hunt-rc/deploy
 node scripts/verify-toy-release.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle"

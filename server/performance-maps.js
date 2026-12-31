@@ -161,6 +161,7 @@ function makePeerState({id,label,origin,publicWsOrigin='',enabled=true,acceptNew
     lastBanDigest:keepLive?(prev.lastBanDigest||''):'',
     remoteEnabled:keepLive?prev.remoteEnabled:true,
     remoteAcceptNewRooms:keepLive?prev.remoteAcceptNewRooms:true,
+    arenaMapIds:keepLive?prev.arenaMapIds:[],
     draining:keepLive?prev.draining:false,
     humans:keepLive?prev.humans:0,
     maxHumans:keepLive?prev.maxHumans:0,
@@ -371,6 +372,7 @@ const {catalog:modeMaps,workers:modeWorkers}=localModeMaps({
   enabled:(host==='127.0.0.1' && !logicGatewayOnly && !disableLocalAssets && !controlPlaneUrl) || allowedOrigins instanceof Set, repo, reserved:maps
 });
 const poolMaps=[...PERFORMANCE_MAPS,...modeMaps.values()];
+const arenaMapIds=Object.freeze([...modeMaps.keys()]);
 for(const id of modeMaps.keys())maps.add(id);
 const reviewAssets=path.join(repo,'scripts/maps');
 const qualityPacks=disableLocalAssets?new Map():findQualityPacks(root,maps,
@@ -427,6 +429,7 @@ function localNodeSnapshot(){
     local:true,
     enabled:runtimeLocal.enabled,
     acceptNewRooms:runtimeLocal.acceptNewRooms,
+    arenaMapIds,
     weight:runtimeLocal.weight,
     healthy:true,
     ready:!draining&&runtimeLocal.enabled,
@@ -461,6 +464,7 @@ function peerNodeSnapshot(peer){
     local:false,
     enabled,
     acceptNewRooms:peer.cfgAcceptNewRooms!==false&&peer.remoteAcceptNewRooms!==false,
+    arenaMapIds:peer.arenaMapIds,
     weight:peer.weight,
     healthy,
     ready:healthy&&peer.ready,
@@ -487,9 +491,14 @@ function buildClusterSummary(){
   const hasEligible=rankClusterNodesForNewRoom().length>0;
   return {totalHumans,totalCapacity,full:!hasEligible,nodes};
 }
-function rankClusterNodesForNewRoom(){
+// Existing rooms are routed by code first. New special-mode rooms require
+// explicit support in the peer's normal health response, also during rollout.
+function nodeSupportsRoute(node,mapId){
+  return !modeMaps.has(mapId)||node.arenaMapIds.includes(mapId);
+}
+function rankClusterNodesForNewRoom(mapId){
   const nodes=[localNodeSnapshot(),...clusterPeers.map(peerNodeSnapshot)];
-  const eligible=nodes.filter(n=>n.enabled!==false&&n.acceptNewRooms!==false&&n.healthy&&n.ready&&!n.draining&&!n.overloaded&&!n.full&&!n.hardFull);
+  const eligible=nodes.filter(n=>nodeSupportsRoute(n,mapId)&&n.enabled!==false&&n.acceptNewRooms!==false&&n.healthy&&n.ready&&!n.draining&&!n.overloaded&&!n.full&&!n.hardFull);
   eligible.sort((a,b)=>{
     const utilA=a.maxHumans>0?(a.humans/a.maxHumans):(a.humans/100);
     const utilB=b.maxHumans>0?(b.humans/b.maxHumans):(b.humans/100);
@@ -522,7 +531,8 @@ function resolveWsOriginsForRequest(mapId,requestedNodeId='',requestedRoomCode='
   }
   if(requestedNodeId){
     const target=resolveClusterNodeById(requestedNodeId);
-    if(target&&target.enabled!==false&&target.healthy&&target.ready&&!target.draining){
+    if(target&&target.enabled!==false&&target.healthy&&target.ready&&!target.draining&&nodeSupportsRoute(target,mapId)&&
+       (cleanRoom||!modeMaps.has(mapId)||(target.acceptNewRooms&&!target.full&&!target.hardFull&&!target.overloaded))){
       const origins=[];
       if(target.publicWsOrigin)origins.push(target.publicWsOrigin);
       return {wsOrigins:origins.length?origins:preferredWsOrigins,node:target,clusterFull:false};
@@ -533,18 +543,23 @@ function resolveWsOriginsForRequest(mapId,requestedNodeId='',requestedRoomCode='
     const full=!local.enabled||!local.acceptNewRooms||local.draining||local.full||local.hardFull||local.overloaded;
     return {wsOrigins:runtimeLocal.publicWsOrigin?[runtimeLocal.publicWsOrigin,...preferredWsOrigins.filter(o=>o!==runtimeLocal.publicWsOrigin)]:preferredWsOrigins,node:local,clusterFull:full};
   }
-  const ranked=rankClusterNodesForNewRoom();
+  const ranked=rankClusterNodesForNewRoom(mapId);
   if(ranked.length){
     const origins=[];
+    if(modeMaps.has(mapId)&&ranked[0].local&&!ranked[0].publicWsOrigin){
+      // The client already knows its HTTP gateway. Don't accidentally make
+      // a secondary peer the first choice when local has no public alias.
+      return {wsOrigins:[],node:ranked[0],clusterFull:false};
+    }
     for(const n of ranked){
       if(n.publicWsOrigin&&!origins.includes(n.publicWsOrigin))origins.push(n.publicWsOrigin);
     }
-    if(ranked[0].local){
+    if(ranked[0].local&&!modeMaps.has(mapId)){
       for(const o of preferredWsOrigins){if(!origins.includes(o))origins.push(o);}
     }
     return {wsOrigins:origins.slice(0,4),node:ranked[0],clusterFull:false};
   }
-  return {wsOrigins:preferredWsOrigins,node:localNodeSnapshot(),clusterFull:true};
+  return {wsOrigins:modeMaps.has(mapId)?[]:preferredWsOrigins,node:localNodeSnapshot(),clusterFull:true};
 }
 function fetchJsonWithHardTimeout(url,options={},timeoutMs=2500){
   const ctrl=new AbortController();
@@ -605,6 +620,7 @@ async function probePeer(peer){
     peer.failCount=0;
     peer.remoteEnabled=node.enabled!==false;
     peer.remoteAcceptNewRooms=node.acceptNewRooms!==false;
+    peer.arenaMapIds=Array.isArray(node.arenaMapIds)?arenaMapIds.filter(id=>node.arenaMapIds.includes(id)):[];
     peer.ready=health?.ready===true&&health?.draining!==true&&peer.remoteEnabled;
     peer.draining=health?.draining===true;
     peer.humans=Number.isFinite(node.humans)?node.humans:(Number(health?.network?.humans)||0);
@@ -1224,13 +1240,26 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
       ...(directory.cluster ? { cluster: directory.cluster } : {}),
     };
   }
-  const rankedNodes = rankClusterNodesForNewRoom();
+  const eligible = rankClusterNodesForNewRoom();
+  const forMap = id => eligible.filter(node => nodeSupportsRoute(node,id));
+  let selection = fallback;
+  let rankedNodes = forMap(selection.mapId);
+  if (!rankedNodes.length && eligible.length && wantedMode === 'any' && !sameMap && !controlPlaneUrl) {
+    const available = quickMaps.filter(map => forMap(map.id).length);
+    const other = matchModes.quickCreate(available,{mode:wantedMode,preferredMap,availableModes:advertised});
+    if (other) {
+      selection = other;
+      rankedNodes = forMap(other.mapId);
+    }
+  }
   if (!rankedNodes.length) {
     const cluster = directory.cluster || buildClusterSummary();
+    const unavailable = eligible.length > 0 && modeMaps.has(selection.mapId);
     return {
       action: 'full',
-      clusterFull: true,
-      message: cluster.totalCapacity
+      clusterFull: !unavailable,
+      ...(unavailable ? {unavailable:true} : {}),
+      message: unavailable ? '该玩法的可用节点已满，请稍后重试或选择其他模式。' : cluster.totalCapacity
         ? `当前全服在线已达上限（${cluster.totalHumans}/${cluster.totalCapacity} 人），请稍后重试。`
         : '当前服务器人数已满，请稍后重试。',
       totalRooms: directory.totalRooms,
@@ -1245,7 +1274,7 @@ async function quickJoinRecommendation(modeParam, preferredMap, options = {}) {
     if (n.publicWsOrigin && !createWsOrigins.includes(n.publicWsOrigin)) createWsOrigins.push(n.publicWsOrigin);
   }
   return {
-    ...quickCreateResponse(fallback, directory, clusterPeers.length ? bestNode.id : null),
+    ...quickCreateResponse(selection, directory, clusterPeers.length ? bestNode.id : null),
     ...(clusterPeers.length ? { nodeId: bestNode.id, nodeLabel: bestNode.label } : {}),
     ...(bestNode.publicWsOrigin ? { wsOrigin: bestNode.publicWsOrigin } : {}),
     ...(createWsOrigins.length ? { wsOrigins: createWsOrigins.slice(0, 4) } : {}),
