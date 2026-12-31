@@ -744,9 +744,13 @@ for (const a of Object.values(AGENT_ASSETS)) {
 for (const s of SKINS) {
   if (s.preview) await addPublicAssetToToy(s.preview, { allowGz: false });
 }
-for (const p of gloveAssets.previews) await addPublicAssetToToy(p, { allowGz: false });
-for (const m of gloveAssets.models) await addPublicAssetToToy(m, { allowGz: true });
-for (const t of gloveAssets.textures) await addPublicAssetToToy(t, { allowGz: false });
+// Keep the two most frequently equipped glove families in Toy. Handwrap uses
+// the same CDN fallback as optional skins, which preserves the catalogue while
+// keeping the package below the platform upload limit.
+const toyGloveAssets = (items) => items.filter((file) => !file.includes('handwrap-') && !file.includes('/handwrap.glb'));
+for (const p of toyGloveAssets(gloveAssets.previews)) await addPublicAssetToToy(p, { allowGz: false });
+for (const m of toyGloveAssets(gloveAssets.models)) await addPublicAssetToToy(m, { allowGz: true });
+for (const t of toyGloveAssets(gloveAssets.textures)) await addPublicAssetToToy(t, { allowGz: false });
 for (const cIcon of listCaseIconAssets()) await addPublicAssetToToy(cIcon, { allowGz: false });
 breakdown.glovesAndPreviewsMB = +((toyBytes - layerStart) / 1e6).toFixed(2);
 
@@ -968,7 +972,9 @@ if (maxSkins) {
     choices.push({skin, prep, cost: entryBytes(skin.model + '.zst.glb', prep.wireBuf)});
   }
   choices.sort((a, b) => Number(b.skin.weapon === 'bizon') - Number(a.skin.weapon === 'bizon'));
-  const budget = ZIP_TARGET - zipDirectory(TOY_OUT).length;
+  // Leave room for ZIP directory growth from newly added optional assets.
+  const PACKAGE_SAFETY_MARGIN = 600_000;
+  const budget = ZIP_TARGET - zipDirectory(TOY_OUT).length - PACKAGE_SAFETY_MARGIN;
   function withSkins(items) {
     const meta = {...bundledAssetMeta};
     const paths = [...bundledZstAssets];
