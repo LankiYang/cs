@@ -14,6 +14,7 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const DEFAULT_ROOT = path.join(PROJECT_ROOT, 'public', 'assets');
 const DEFAULT_LOCK = path.join(PROJECT_ROOT, 'config', 'assets-lock.json');
 const TOY_REVISIONS = path.join(PROJECT_ROOT, 'config', 'assets-toy-revisions.json');
+const TOY_OVERLAY = path.join(PROJECT_ROOT, 'resources', 'toy-overlay', 'assets');
 const STARTUP_MANIFESTS = ['assets/asset-manifest.json', 'assets/asset-manifest-mobile.json'];
 
 // The original CDN release and the map gateway publish complementary inventories.
@@ -104,6 +105,24 @@ function downloadURL(baseURL, entry) {
   return url;
 }
 
+// These three files are generated or replaced by legacy installs. Keep their
+// pinned originals outside public/ and restore only by explicit request.
+export async function restoreToyOverlay(revisions, { root = DEFAULT_ROOT, source = TOY_OVERLAY } = {}) {
+  validateLock(revisions);
+  const files = [];
+  for (const name of [...STARTUP_MANIFESTS, 'assets/valve-dust2/de_dust2_1_png.png']) {
+    const entry = revisions.files.find(file => file.path === name);
+    const src = await assetDestination(source, name);
+    if (!entry || !await matchesFile(src, entry)) throw Error('Invalid repository overlay: ' + name);
+    const target = await assetDestination(root, name);
+    if (!await matchesFile(target, entry)) files.push({ entry, src });
+  }
+  for (const { entry, src } of files) {
+    await syncAsset(entry, { root, localSource: src });
+  }
+  return files.length;
+}
+
 // The Toy release was built from a separate media bundle. Its startup manifests
 // are themselves pinned. Never use unverified local data as a source of hashes.
 export async function releaseProfile(baseLock, revisions, { root = DEFAULT_ROOT, profile = 'auto', check = false } = {}) {
@@ -149,17 +168,17 @@ export async function releaseProfile(baseLock, revisions, { root = DEFAULT_ROOT,
   return { name: revisions.version, locks: [lock] };
 }
 
-export async function syncAsset(entry, { root = DEFAULT_ROOT, baseURL, check = false, fetchImpl = fetch, timeoutMs = 120_000 } = {}) {
+export async function syncAsset(entry, { root = DEFAULT_ROOT, baseURL, check = false, fetchImpl = fetch, localSource, timeoutMs = 120_000 } = {}) {
   validateLock({ schemaVersion: 1, files: [entry] });
   let target = await assetDestination(root, entry.path);
   if (await matchesFile(target, entry)) return { path: entry.path, status: 'skipped', bytes: entry.bytes };
   if (check) throw new Error(`Missing or modified asset: ${entry.path}`);
-  const url = downloadURL(baseURL, entry);
+  const url = localSource ? null : downloadURL(baseURL, entry);
   target = await assetDestination(root, entry.path, { create: true });
   const temporary = `${target}.${randomUUID()}.part`;
   let handle;
   try {
-    const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const response = localSource ? { ok: true, body: createReadStream(localSource) } : await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok || !response.body) throw new Error(`HTTP ${response.status} downloading ${entry.path}`);
     handle = await open(temporary, 'wx');
     const hash = createHash('sha256');
@@ -218,12 +237,19 @@ async function main() {
     else if (args[index] === '--profile' && args[index + 1]) options.profile = args[++index];
     else if (args[index] === '--base-url' && args[index + 1]) options.baseURL = args[++index];
     else if (args[index] === '--help' || args[index] === '-h') {
-      console.log('Usage: node scripts/fetch-assets.mjs [--check] [--profile auto|legacy|toy] [--base-url https://mirror.example/dust2/]\nRestores legacy assets to public/assets. Toy is check-only.\n--check verifies local files without downloading or changing anything.');
+      console.log('Usage: node scripts/fetch-assets.mjs [--check] [--profile auto|legacy|toy] [--base-url https://mirror.example/dust2/]\nDefault restores legacy assets. --profile toy replaces both manifests and the Dust2 image from Git, then verifies all Toy assets offline.\n--check verifies local files without downloading or changing anything.');
       return;
     } else throw new Error(`Unknown or incomplete option: ${args[index]}`);
   }
-  const { name, locks } = await releaseProfile(JSON.parse(await readFile(DEFAULT_LOCK, 'utf8')),
-    JSON.parse(await readFile(TOY_REVISIONS, 'utf8')), options);
+  const base = JSON.parse(await readFile(DEFAULT_LOCK, 'utf8'));
+  const revisions = JSON.parse(await readFile(TOY_REVISIONS, 'utf8'));
+  if (options.profile === 'toy' && !options.check) {
+    if (options.baseURL) throw Error('Toy overlay is local. Omit --base-url.');
+    if (revisions.baseVersion !== base.version) throw Error('Toy revisions require the matching base asset lock');
+    console.log('Restored Toy overlay files: ' + await restoreToyOverlay(revisions));
+    options.check = true;
+  }
+  const { name, locks } = await releaseProfile(base, revisions, options);
   console.log('Asset profile: ' + name);
   for (const lock of locks) {
     const bytes = lock.files.reduce((sum, asset) => sum + asset.bytes, 0);

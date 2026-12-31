@@ -1,0 +1,118 @@
+{
+  "assets/gloves/models/handwrap.glb": {
+    "bytes": 660520,
+    "sha256": "0b8de980bd4186edc4561018d737172198cdfb18f3dbb4188c1a22f82176df3f"
+  },
+  "assets/gloves/models/slick.glb": {
+    "bytes": 316276,
+    "sha256": "fcae7dbdb1a67e8497589ed2ae65eb3a1732abb778c58ee31b62c4c37f4206b2"
+  },
+  "assets/gloves/models/specialist.glb": {
+    "bytes": 734740,
+    "sha256": "0aabe7972afe342c400eb9ebef502f7e76f9aaaf4ca9bcfb23101a7f3f903627"
+  },
+  "assets/gloves/previews/handwrap-cobalt-skulls.webp": {
+    "bytes": 16394,
+    "sha256": "1db9d1f9d90a4d583184b5e3cb99bb43fd2ab1c55543ba78c97ace81832c07e3"
+  },
+  "assets/gloves/previews/slick-king-snake.webp": {
+    "bytes": 23748,
+    "sha256": "5ff681b5c1360a530dec5a3f2d8fd89546e6b7a935473536156b00e9f832ce28"
+  },
+  "assets/gloves/previews/specialist-crimson-kimono.webp": {
+    "bytes": 21692,
+    "sha256": "1dfe5face937dd2ebbd88c124d25819d725cd35f7f6bc82a6c0797ba4ce8b51d"
+  },
+  "assets/gloves/previews/specialist-fade.webp": {
+    "bytes": 21362,
+    "sha256": "b1503b98d51f87ef72bfaade168744d76175a508d60297ade631bf655b539001"
+  },
+  "assets/gloves/previews/sporty-hedge-maze.webp": {
+    "bytes": 23066,
+    "sha256": "81e23364662a4cd78ac007cf135283c8925df4d78bc17c6716bbe8b88fa8fc78"
+  },
+  "assets/gloves/previews/sporty-pandora.webp": {
+    "bytes": 22962,
+    "sha256": "97e2ebfead3463bd8366700c35716427018cd7542c2ecbb450e183552c1f070b"
+  },
+  "assets/gloves/previews/sporty-superconductor.webp": {
+    "bytes": 23590,
+    "sha256": "7c17c1201f3b257fe4ad923b10ae1528e3271984a9aa494f4004f6b6b793a716"
+  },
+  "assets/gloves/previews/sporty-vice.webp": {
+    "bytes": 24562,
+    "sha256": "de296ecf7df1b7005b6189d2bca0f2a6d19b70190e970026126a148f295524fd"
+  },
+  "assets/gloves/textures/handwrap-cobalt-skulls-normal.webp": {
+    "bytes": 66916,
+    "sha256": "6b9435ffd7035ddf5a336531683ed6d0726deb4550fe6813969b62f308bfc336"
+  },
+  "assets/gloves/textures/handwrap-cobalt-skulls-orm.webp": {
+    "bytes": 36992,
+    "sha256": "2336de98d671b9610efd1856b43afebb1ae34834d239fff2eee8baa16c96d8cc"
+  },
+  "assets/gloves/textures/handwrap-cobalt-skulls.webp": {
+    "bytes": 193464,
+    "sha256": "7fad757c4c0478716d10378ceb83218451fc0ee50de61b06209d2ea44e8bfd5f"
+  },
+  "assets/gloves/textures/slick-king-snake-normal.webp": {
+    "bytes": 29300,
+    "sha256": "d46400729ac77542d52a4e95ee0c2a223e874f8071fd0aa54b05b324d50872a8"
+  },
+  "assets/gloves/textures/slick-king-snake-orm.webp": {
+    "bytes": 27186,
+    "sha256": "42f562e3774cdd04ef99062ae51fce360f49982fa45cd4f6890e7caf2b042f69"
+  },
+  "assets/gloves/textures/slick-king-snake.webp": {
+    "bytes": 209390,
+    "sha256": "835f822fbde007fad83168d01785fb13235cebab2d3885880784dc909c8bd95c"
+  },
+  "assets/gloves/textures/specialist-crimson-kimono-normal.webp": {
+    "bytes": 64382,
+    "sha256": "1554e7eabe4397806e844f1495f45b931212662596ac113a6f87175fbef541c0"
+  },
+  "assets/gloves/textures/specialist-crimson-kimono-orm.webp": {
+    "bytes": 38446,
+    "sha256": "8332496fc25b5151243cf8bbf4f57aa4e5ff77028f0ea8fe7c92ef86045fcb1f"
+  },
+  "assets/gloves/textures/specialist-crimson-kimono.webp": {
+    "bytes": 137156,
+    "sha256": "0ef717f9bcf0a06c02baeeff5f4f2f5f6f0debf08d2cd6b49e998b636ea7e80b"
+  },
+  "assets/gloves/textures/specialist-fade-normal.webp": {
+    "bytes": 62858,
+    "sha256": "0a9df86d745020b9c6ac2f1c0f6fc709d54966152258ed7ccdc0b63b36ba7d29"
+  },
+  "assets/gloves/textures/specialist-fade-orm.webp": {
+    "bytes": 43378,
+    "sha256": "f7bcfcd9ad9cda8d1161f3420fbd1d72dfbbb5b3a455439c8930b1d93113bc7f"
+  },
+  "assets/gloves/textures/specialist-fade.webp": {
+    "bytes": 70452,
+    "sha256": "83d4acda821abff9af2b5997c32946e3236ef2e850c237ccfe614dcc0db6a1d6"
+  },
+  "assets/gloves/textures/sporty-pandora-orm.webp": {
+    "bytes": 31710,
+    "sha256": "b96911cb6734480b1b8f1f9f6720cacb9652fd828ea4872a2877065c907cba1f"
+  },
+  "assets/gloves/textures/sporty-pandora.webp": {
+    "bytes": 110660,
+    "sha256": "57d64bf9000c7c99f58d03a4ad82d1ba32e4cf625a3fef60970d3140a5e1968d"
+  },
+  "assets/gloves/textures/sporty-superconductor-orm.webp": {
+    "bytes": 28236,
+    "sha256": "05dde3494b22fc3a456db48bf9ec068c9355a0f753e3fdde28bc99926e8b7302"
+  },
+  "assets/gloves/textures/sporty-superconductor.webp": {
+    "bytes": 119378,
+    "sha256": "121a3b9d53ef91a89208fe2184309a8f8c586f8ee6d6d3ed9c88de5bf45f7cd4"
+  },
+  "assets/gloves/textures/sporty-vice-orm.webp": {
+    "bytes": 30328,
+    "sha256": "920dc7b32c4f8cb97a7db3329394d2868b6fe298403cbaaf291abedbfb3c9ca4"
+  },
+  "assets/gloves/textures/sporty-vice.webp": {
+    "bytes": 156770,
+    "sha256": "22f9e6ec6ba7536a8ab60bea8078b702a1a7b14f0cf7335f6cc2ddedaed0fe1e"
+  }
+}

@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { releaseProfile, syncAsset, validateLock } from '../scripts/fetch-assets.mjs';
+import { releaseProfile, restoreToyOverlay, syncAsset, validateLock } from '../scripts/fetch-assets.mjs';
 
 const file = (path, body) => ({ path: 'assets/' + path, bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') });
 const legacy = { schemaVersion: 1, version: 'v1', files: [file('model.glb', 'old')] };
@@ -57,4 +57,22 @@ test('the offline release is pinned to the repository base inventory', async () 
   const pins = validateLock(await read('assets-toy-revisions.json'));
   assert.equal(pins.baseVersion, (await read('assets-lock.json')).version);
   for (const path of startup) assert.ok(pins.files.some(f => f.path === 'assets/' + path));
+});
+
+test('Git supplies the 34 Toy additions and can restore all three generated files offline', async t => {
+  const { root, put } = await fixture(t);
+  const pins = JSON.parse(await readFile(new URL('../config/assets-toy-revisions.json', import.meta.url)));
+  const additions = pins.files.filter(file => /^assets\/(gloves|cases)\//.test(file.path));
+  assert.equal(additions.length, 34);
+  for (const entry of additions) await syncAsset(entry, { check: true });
+  await put(startup[0], 'old');
+  const bad = structuredClone(pins);
+  bad.files.find(f => f.path.endsWith('de_dust2_1_png.png')).bytes++;
+  await assert.rejects(restoreToyOverlay(bad, { root }), /Invalid repository overlay/);
+  assert.equal(await readFile(join(root, startup[0]), 'utf8'), 'old');
+  assert.equal(await restoreToyOverlay(pins, { root }), 3);
+  assert.equal(await restoreToyOverlay(pins, { root }), 0);
+  for (const name of [...startup, 'valve-dust2/de_dust2_1_png.png']) {
+    await syncAsset(pins.files.find(f => f.path === 'assets/' + name), { root, check: true });
+  }
 });

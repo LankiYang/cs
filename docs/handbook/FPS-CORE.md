@@ -123,6 +123,7 @@ const host = await launch({
 | `npm run assets:check` | 自动识别两种已知资源版本，只读核验。发行时应显式指定版本 |
 | `npm run assets:check -- --profile toy` | 严格检查现有 Toy 媒体，拒绝缺失、混用、内容变化。未提供新版下载源 |
 | `npm run assets:check -- --profile legacy` | 核验旧下载版。新版目录不应拿旧版结果判定文件损坏 |
+| `npm run assets:fetch -- --profile toy` | 从 Git 恢复两份启动清单和沙城图片并离线核验全量。手套和箱图随 Git 提供，其余 Toy 媒体需提前准备 |
 | `npm run assets:fetch` | 自动恢复只用于旧版。检测到新版或已有文件不匹配时停止。手动选择旧版恢复会替换文件 |
 
 ### 本机验收与复测
