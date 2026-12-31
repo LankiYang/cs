@@ -9,6 +9,7 @@
     "setup:maps": "node local/install.mjs --maps-only --no-build",
     "maps:list": "node local/maps.mjs list",
     "maps:check": "node local/maps.mjs check",
+    "maps:playtest": "node scripts/qa-map-playability.mjs",
     "maps:preview": "node local/start.mjs --preview",
     "play": "node local/start.mjs",
     "play:open": "node local/start.mjs --open",

@@ -825,7 +825,19 @@ async function ensureWorker(id){
   if(ready){ready.touched=Date.now();return ready;}
   const starting=list.find(w=>isLiveWorker(w));
   if(starting){starting.touched=Date.now();return starting.ready;}
-  if(list.some(w=>w.retiring))throw Error('地图服务正在释放，请稍后重试');
+  // A request can arrive between idle reap and child exit. Share one bounded
+  // wait per retiring worker and recheck capacity before replacing it.
+  const retiring=list.filter(w=>w.retiring);
+  if(retiring.length){
+    await Promise.all(retiring.map(w=>w.exitWait??=new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('地图服务正在释放，请稍后重试')),750);
+      w.exited.then(()=>{clearTimeout(timer);resolve();});
+    })));
+    if(draining)throw Error('SERVER_DRAINING');
+    const replacement=mapWorkers(id).find(isLiveWorker);
+    if(replacement)return replacement.ready;
+    return retiring[0].restart??=spawnWorker(id);
+  }
   return spawnWorker(id);
 }
 const reap=setInterval(()=>{
@@ -904,7 +916,7 @@ async function findWorkerForRoom(mapId, code) {
 }
 async function selectWorkerForNewRoom(mapId) {
   const live = mapWorkers(mapId).filter(isLiveWorker);
-  if (!live.length) return spawnWorker(mapId);
+  if (!live.length) return ensureWorker(mapId);
   const ready = [];
   for (const w of live) {
     if (w.port) ready.push(w);
