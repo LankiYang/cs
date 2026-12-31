@@ -17,20 +17,25 @@ test('A blocked form change costs nothing and its clock is independent of the sh
   assert.ok(canAct(state));
   assert.ok(activateShield(state, 3, 4, 24));
   assert.equal(cycleDisguise(match, actor, NaN), false);
+  assert.equal(attempts, 0);
   assert.equal(cycleDisguise(match, actor, 3), false);
+  const alternatives = huntForms.length - 1;
+  assert.equal(attempts, alternatives, 'each other form is checked once when the entire spawn is blocked');
   assert.equal(actor.formReadyAt, 0);
   assert.equal(actor.formHintUntil, 4.5);
   fits = true;
   assert.ok(cycleDisguise(match, actor, 3));
+  assert.equal(attempts, alternatives + 1, 'a successful retry stops at the first legal form');
   assert.equal(actor.formReadyAt, 5);
   match.state.phase = 'active';
   assert.equal(cycleDisguise(match, actor, 4.999), false);
+  assert.equal(attempts, alternatives + 1, 'no collision checks while on cooldown');
   assert.ok(cycleDisguise(match, actor, 5));
   assert.equal(state.readyAt, 27);
   assert.equal(state.shieldUntil, 7);
   match.state.phase = 'ended';
   assert.equal(cycleDisguise(match, actor, 7), false);
-  assert.equal(attempts, 3);
+  assert.equal(attempts, alternatives + 2);
 });
 
 test('Revival retains the shield cost, only a current-life attack can break immunity', () => {
