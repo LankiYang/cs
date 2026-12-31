@@ -78,12 +78,14 @@ export function cycleDisguise(match, a, now, forced = false) {
     let next = huntForms[(index + offset) % huntForms.length];
     const visibleTo = phase === 'warmup' ? hidden : null;
     let changed = tryForm(match, a, next, visibleTo);
-    if (forced && !changed) {
-      for (const candidate of huntForms) if (candidate.id !== a.form &&
-          tryForm(match, a, candidate, visibleTo)) {
-        next = candidate;
-        changed = true;
-        break;
+    if (!changed && (forced || phase === 'warmup')) {
+      // A passing teammate can block a single wide prop at spawn. Draw
+      // without replacement and validate every candidate at the same feet.
+      const remaining = huntForms.filter(f => f.id !== a.form && f !== next);
+      while (remaining.length && !changed) {
+        const pick = forced ? 0 : Math.floor((match.roll?.() ?? 0) * remaining.length);
+        next = remaining.splice(pick, 1)[0];
+        changed = tryForm(match, a, next, visibleTo);
       }
     }
     if (changed) {

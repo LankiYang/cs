@@ -119,6 +119,34 @@ test('new room seed cannot cancel the second round Dust2 side swap', dustTests, 
   assert.equal(second.pads.hider, first.pads.hunter);
 });
 
+test('a bot passing the Dust II start cannot waste a quick tap when another disguise fits', dustTests, () => {
+  const m = match(0, 1);
+  m.link('1', true);
+  const a = m.actors.get('1');
+  // Place a passing bot beside the original hull, without depending on bot path timing.
+  const bot = [...m.actors.values()].find(p => p.bot && p.form);
+  const gap = (entityForm(bot.form).width + entityForm(a.form).width) / 2 + .01;
+  Object.assign(bot.body, { x: a.body.x + gap, y: a.body.y, z: a.body.z });
+  assert.ok(m.fitsForm(a, entityForm(a.form)));
+  const before = a.form;
+  const other = huntForms.filter(f => f.id !== before);
+  const blocked = other.find(f => !m.fitsForm(a, f));
+  assert.ok(blocked && other.some(f => m.fitsForm(a, f)));
+  const offset = (huntForms.indexOf(blocked) - huntForms.indexOf(entityForm(before)) + huntForms.length) % huntForms.length;
+  m.roll = () => (offset - .5) / (huntForms.length - 1);
+  const start = { x: a.body.x, z: a.body.z };
+  m.applyInput(a, { seq: 1, reload: true, yaw: a.body.yaw });
+  m.applyInput(a, { seq: 2, reload: false, yaw: a.body.yaw });
+  m.step();
+  assert.notEqual(a.form, before);
+  assert.notEqual(a.form, blocked.id);
+  assert.equal(a.rerolls, 2);
+  assert.ok(distance(a.body, start) < .02);
+  assert.ok(isHullClear(a.body, a.body.height, entityForm(a.form)));
+  assert.equal(cycleDisguise(m, a, m.state.time), false);
+  assert.equal(a.rerolls, 2);
+});
+
 test('grounded hiders can change between every pair of disguises on each Dust2 spawn', dustTests, () => {
   const m = match(12, 1);
   const a = m.actors.get('1');

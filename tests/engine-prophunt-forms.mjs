@@ -86,6 +86,22 @@ test('a hidden form change stays hidden, then only surviving anonymous props app
   assert.equal(a.form, huntForms[3].id);
 });
 
+test('no legal alternative in preparation leaves the hider and the reroll budget intact', () => {
+  const m = round(), a = m.actors.get('0');
+  const original = [a.form, a.formRevision, a.body.y, a.state.hp, a.rerolls, a.formReadyAt];
+  const seen = new Set();
+  m.fitsForm = (actor, shape) => {
+    assert.equal(actor, a);
+    seen.add(shape.id);
+    return false;
+  };
+  assert.equal(cycleDisguise(m, a, 4), false);
+  assert.equal(seen.size, huntForms.length - 1);
+  assert.ok(!seen.has(a.form));
+  assert.deepEqual([a.form, a.formRevision, a.body.y, a.state.hp, a.rerolls, a.formReadyAt], original);
+  assert.match(a.formHint, /空间/);
+});
+
 test('a blocked expansion preserves the current identity, hull and cooldown', () => {
   const m = round();
   const a = m.actors.get('0'), b = m.actors.get('1');
