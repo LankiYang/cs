@@ -1,5 +1,5 @@
 // Real Toy ZIP and real local rooms. Only endpoint values are replaced in memory.
-// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all|--hunt-only] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
+// Usage: npm run qa:toy -- <toy-growth.zip> <cdn-bundle> [--all|--hunt-only|--full-hunt] [--faults] [--repeat=5] [--webkit] [--embed] [--logic-only] [--rotate]
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -57,7 +57,9 @@ for (const name of [rt.assetManifestName, rt.assetManifestMobileName]) {
 }
 const ids = JSON.parse(read(rt.catalogPath.replace(/^\.\//, ''))).maps.map(m => m.id);
 const hunt = !!rt.prophuntConfigPath;
-const huntOnly = process.argv.includes('--hunt-only');
+const fullHunt = process.argv.includes('--full-hunt');
+const huntOnly = fullHunt || process.argv.includes('--hunt-only');
+assert.ok(!fullHunt || (!rotate && !faults && repeat === 1), '--full-hunt is one real-time session');
 assert.ok(!huntOnly || !all, 'Choose either --hunt-only or --all');
 if (huntOnly) { cacheFaults.length = 0; controlFaults.length = 0; }
 assert.equal(ids.includes('de_hidedust2'), hunt, 'Toy Hunt catalog/config mismatch');
@@ -166,7 +168,9 @@ try {
   });
   console.log('Browser', browser.browserType().name(), browser.version());
   for (const [mode, map] of modes) {
-    if (rotate) {
+    if (fullHunt) {
+      await play(mode, map, useWebKit);
+    } else if (rotate) {
       for (const screen of screens) await play(mode, map, true, '', screen);
     } else {
       for (const touch of [false, true]) await play(mode, map, touch);
@@ -181,7 +185,7 @@ try {
     for (const fault of cacheFaults) await play('deathmatch', 'de_dust2', true, fault);
     for (const args of controlFaults) await play(...args);
   }
-  const variants = rotate ? screens.length : 2;
+  const variants = fullHunt ? 1 : rotate ? screens.length : 2;
   console.log('PASS', modes.length * variants, 'cold sessions and',
     variants * modes.reduce((n, pair) => n + visits(pair) - 1, 0), 'warm repeats,',
     faults ? (huntOnly ? 0 : 2) + mainModes.length + cacheFaults.length + controlFaults.length : 0, 'fault cases');
@@ -507,7 +511,9 @@ async function play(mode, map, touch, fault = '', screen = null) {
         assert.equal(await p.evaluate(() => window.permissionReads), 1, 'Repeated pointer lock probes after denial');
       if (repeat > 1) await p.waitForFunction(() => toyQA.frames >= 15);
       assert.equal(await p.evaluate(() => toyQA.contextLosses), 0, 'Lost WebGL context');
-      if (!await p.isVisible('#leave-button')) {
+      if (fullHunt) {
+        await playThroughHunt(page, p, touch, start);
+      } else if (!await p.isVisible('#leave-button')) {
         if (touch) await act('#touch-controls [data-action=menu]');
         else {
           const fullscreen = await p.evaluate(() => !!document.fullscreenElement);
@@ -521,15 +527,17 @@ async function play(mode, map, touch, fault = '', screen = null) {
           }
         }
       }
-      await p.waitForSelector('#leave-button:visible', { timeout: 4000 });
-      await act('#leave-button');
+      if (!fullHunt) {
+        await p.waitForSelector('#leave-button:visible', { timeout: 4000 });
+        await act('#leave-button');
+      }
       await p.waitForURL(u => u.pathname === base + 'index.html', {waitUntil: 'domcontentloaded'});
       if (embedded) assert.equal(page.url(), cdnOrigin + '/embed.html', 'Game navigated the host page');
       await p.waitForSelector('#openCustomModal');
       for (let n = 0; n < 50; n++) {
         const directory = await (await fetch(origin + '/perf/rooms.json')).json();
         if (directory.totalHumans === 0 && directory.totalRooms === 0) break;
-        assert.ok(n < 49, 'A room survived a voluntary exit');
+        assert.ok(n < 49, 'A room survived the return to the lobby');
         await delay(100);
       }
       if (cdp) await sampleLobby(cdp, tag, i + 1, readyMs);
@@ -553,4 +561,38 @@ async function play(mode, map, touch, fault = '', screen = null) {
     await context.close();
     if (profile) await rm(profile, {recursive: true, force: true});
   }
+}
+
+// The worker owns both clocks. Use real inputs, never change server step or room state.
+async function playThroughHunt(page, frame, touch, start) {
+  const elapsed = () => Math.round((performance.now() - start) / 1000);
+  for (const round of [1, 2]) {
+    const phase = stage => frame.locator('#phase').filter({ hasText: '第 ' + round + '/2 局' }).filter({ hasText: stage });
+    await phase('躲藏中').waitFor();
+    await frame.locator('#identity').filter({ hasText: round === 1 ? '躲藏者' : '猎人' }).waitFor();
+    console.log('Hunt round', round, 'hiding at', elapsed());
+    await phase('搜寻中').waitFor({ timeout: 80000 });
+    console.log('Hunt round', round, 'search at', elapsed());
+    // Leave the hider still to exercise AFK exemption. Actively move the hunter.
+    const end = phase('本局结束');
+    const limit = elapsed() + 335;
+    while (!await end.isVisible()) {
+      assert.ok(elapsed() < limit, 'Search did not finish in time');
+      if (round === 2) {
+        if (touch) await frame.tap('#touch-controls [data-action=jump]', { timeout: 4000 });
+        else await page.keyboard.press('KeyW', { delay: 160 });
+      }
+      await end.waitFor({ timeout: 15000 }).catch(error => {
+        if (error.name !== 'TimeoutError') throw error;
+      });
+      assert.equal(await frame.evaluate(() => window.toyQA?.welcome), 2, 'Unexpected disconnect or navigation');
+    }
+    const rows = frame.locator('.hunt-round');
+    await rows.nth(round - 1).waitFor({ timeout: 3000 });
+    assert.equal(await rows.count(), round);
+    assert.equal(await frame.evaluate(() => toyQA.contextLosses), 0);
+    console.log('Hunt round', round, 'result at', elapsed(), await rows.allTextContents());
+  }
+  await frame.waitForURL(u => u.pathname === base + 'index.html', { timeout: 15000, waitUntil: 'domcontentloaded' });
+  console.log('Hunt automatic return at', elapsed());
 }

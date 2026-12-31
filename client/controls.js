@@ -135,6 +135,9 @@ export class GameControls {
   }
   _mouseDown(event) {
     if (this.requireTrusted && event?.isTrusted === false) { this.onUntrusted?.('mousedown'); return; }
+    // TouchControls dispatches its own virtual input. Compatibility mouse
+    // events from the toolbar must never become a second action or a shot.
+    if (event.target?.closest?.('#touch-controls')) return;
     if (this._captureEvent(`Mouse${event.button}`, event)) return;
     if (this.mouse) this._press(`Mouse${event.button}`, event);
   }

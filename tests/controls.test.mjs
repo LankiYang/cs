@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GameControls, CONTROL_ACTIONS, DEFAULT_BINDINGS, formatBinding } from '../client/controls.js';
 
+test('compatibility mousedown from touch buttons cannot fire a shot or suppress click', () => {
+  const { controls, target, callbacks } = setup();
+  target.closest = selector => selector === '#touch-controls' ? target : null;
+  assert.equal(event(target, 'mousedown', { button: 0 }).defaultPrevented, false);
+  event(target, 'mouseup', { button: 0 });
+  assert.equal(callbacks.length, 0);
+  assert.equal(controls.down('fire'), false);
+  target.closest = () => null;
+  event(target, 'mousedown', { button: 0 });
+  assert.equal(controls.down('fire'), true);
+  controls.destroy();
+});
+
 class Target extends EventTarget { constructor() { super(); this.document = new EventTarget(); this.document.hidden = false; } }
 function storage(initial = null) { return { value: initial, getItem() { return this.value; }, setItem(key, value) { this.value = value; } }; }
 function event(target, type, fields = {}) {

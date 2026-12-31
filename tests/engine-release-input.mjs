@@ -155,7 +155,8 @@ test('touch panels open on a completed tap so WebKit cannot forward the same fin
   const pad = el('touch-controls');
   for (const [action, panel] of [['menu', 'pause-menu'], ['buy', 'buy-menu']]) {
     const button = { dataset: { action } };
-    const tap = { pointerId: 4, pointerType: 'touch', target: { closest: key => key.startsWith('button') ? button : null } };
+    const tap = { pointerId: 4, pointerType: 'touch', target: { closest: key => key.startsWith('button') ? button : null },
+      preventDefault() { if (this.type === 'pointerdown') assert.fail('WebKit needs an uncancelled tap for click'); } };
     pad.emit('pointerdown', tap);
     pad.emit('pointercancel', tap);
     assert.equal(el(panel).hidden, true);

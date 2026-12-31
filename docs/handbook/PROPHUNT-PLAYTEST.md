@@ -18,10 +18,13 @@ npm run play:prophunt
 ```sh
 node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --hunt-only --faults
 node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --hunt-only --rotate --webkit
+node scripts/qa-toy-match.mjs output/hunt-rc/deploy/toy-growth.zip artifacts/deploy/cdn-bundle --embed --logic-only --full-hunt
 node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 1800
 ```
 
 也可以用 `npm run maps:preview -- de_dust2 prophunt` 直接进入沙城。大厅、自建房和邀请链接都使用同一房间入口。旧版日轮石室躲猫猫邀请已失效，需重新建房。
+
+`--full-hunt` 单独运行约 2 至 13 分钟。它不修改游戏时钟，验证首局躲藏、下局当猎人、两局个人成绩、自动回大厅和房间清理。默认用桌面键鼠，加 `--webkit` 用触控。
 
 ## 纯逻辑服复验
 

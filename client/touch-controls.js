@@ -73,8 +73,11 @@ export class TouchControls {
    if(e?.isTrusted===false)return;
    if(this.previewOnly||!this.active||!this.enabled||e.pointerType==='mouse'&&this.settings.mode!=='on')return;
    const target=e.target.closest('button,[data-touch-kind]');if(!target||target.disabled)return;
-   e.preventDefault();e.stopPropagation();
-   if(opensPanel(target))return;
+   e.stopPropagation();
+   // Newer WebKit suppresses click when pointerdown was cancelled. Leave
+   // the native tap intact for click-only controls, including fullscreen.
+   if(opensPanel(target)||target.dataset.touchCommand==='fullscreen')return;
+   e.preventDefault();
    if(target.dataset.touchCommand){const command=target.dataset.touchCommand;if(command==='cancel'){this.clear();this.onCancel();}return;}
    if(target.dataset.throw){this.clear();this.onCancel();this.throwMode=target.dataset.throw;this.drawThrow();return;}
    const action=target.dataset.action;
