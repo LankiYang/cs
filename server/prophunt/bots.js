@@ -133,8 +133,7 @@ function hunt(a, m, nav, items, behavior) {
 function settle(a, m, active) {
   a.route = m.goal = null;
   m.fleeing = false;
-  // Stay small through tight passages. Cycle into a chosen disguise at
-  // rest via normal skill presses, including the second press for a chest.
+  // Once at rest, try to match a prop using the same limited rerolls as humans.
   if (!active) m.disguise = huntForms[Math.floor(m.random() * huntForms.length)].id;
   m.walkAt = a.now + 48 + m.random() * 45;
 }
@@ -154,7 +153,7 @@ function hide(a, m, nav, items, active, remaining) {
     return;
   }
   if (a.now < m.walkAt) {
-    if (!active && m.disguise && m.disguise !== a.form && a.now >= (a.formReadyAt ?? 0)) {
+    if (!active && a.rerolls > 0 && m.disguise && m.disguise !== a.form && a.now >= (a.formReadyAt ?? 0)) {
       // After a rejected expansion there is no reason to retry in place.
       if (m.lastForm === a.form) m.disguise = null;
       else {

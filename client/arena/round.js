@@ -22,6 +22,7 @@ import { feedback } from './feedback.js';
 import { preferences } from '../persistence.js';
 import { Crosshair } from '../crosshair.js';
 import { shopControls } from '../engine/shop-controls.js';
+import { upgradeSelect } from '../tactical-select.js';
 import { WeaponShop } from '../shop.js';
 import { readLocalEquipment } from '../toy-cloud-progress.js';
 import * as T from 'three';
@@ -104,6 +105,8 @@ export function createArenaRound({
     disposed = true;
     playing = connected = false;
     entry.removeEventListener('abort', dispose);
+    hostControl?.dispose();
+    modeView?.dispose();
     modeHUD?.dispose();
     models?.dispose();
     models = null;
@@ -200,6 +203,20 @@ export function createArenaRound({
     resume: () => input.shop(false),
   });
   const modeLabel = matchModes.labels[mode];
+  const botLimit = matchModes.modes[mode].botLimit;
+  let hostControl, shownBots;
+  if (botLimit != null) {
+    const select = $('host-bots');
+    while (select.options.length > botLimit + 1) select.remove(select.options.length - 1);
+    hostControl = upgradeSelect(select, {
+      variant: 'stepper', compact: true,
+      presets: [['0', '纯真人'], ['3', '3 名人机'], [String(botLimit), '自动补满']],
+    });
+    $('host-bots-apply').addEventListener('click', () => {
+      if (connected && canSend()) sendPacket({ type: 'setBots', bots: Number(select.value) });
+    }, { signal: lifetime.signal });
+  }
+  const modeView = presentation.createView?.({ world, camera, tone, T });
   const modeHUD = mountArenaHUD({ display, modeLabel, mode, presentation, world, observation });
   const teamOf = (p) => (config.catalog[p.role].team === 'human' ? 'CT' : 'T');
 
@@ -223,9 +240,9 @@ export function createArenaRound({
     stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump, me.form, state.props), 1 / tickRate
   );
   function send(fixedStep = false) {
-    if (!connected || !me || waiting || me.status !== 'alive' || !canSend()) return;
+    if (!connected || !me || waiting || state?.hunt?.waiting || me.status !== 'alive' || !canSend()) return;
     const packet = snapshots.attach(input.packet(recoil));
-    presentation.constrainInput?.(packet, state, me);
+    presentation.constrainInput?.(packet, state, me, meData);
     if (getWeapon(me.weapon).zoomFovs?.length > 1 && !zoomed()) packet.alt = false;
     sendPacket({
       type: 'input',
@@ -451,6 +468,10 @@ export function createArenaRound({
       ping = Math.max(0, Math.round(performance.now() - msg.time));
       return;
     }
+    if (msg.type === 'botsUpdated') {
+      notice(msg.message);
+      return true;
+    }
     if (msg.type === 'chat') return input.chat.receive(msg);
     if (msg.type === 'error' && msg.code === 'CHAT_REJECTED') {
       notice(msg.message);
@@ -527,6 +548,15 @@ export function createArenaRound({
       state.remaining !== prev?.remaining
     )
       tone(830 + (5 - state.remaining) * 90, 0.23, 0.15);
+    if (hostControl) {
+      const warm = state.phase === 'warmup';
+      $('host-bot-controls').hidden = msg.desiredBots == null || (!warm && state.round >= msg.totalRounds);
+      if (shownBots !== msg.desiredBots) {
+        shownBots = msg.desiredBots;
+        $('host-bots').value = String(shownBots);
+      }
+      text('host-bots-status', warm ? '最多 8 人 · 设为 0 时等待第二名玩家' : '下局生效 · 已设 ' + shownBots + ' 名人机');
+    }
     waiting = msg.waiting;
     meData = msg.me;
     const previousForm = me?.form;
@@ -558,6 +588,7 @@ export function createArenaRound({
       camera.position.set(me.x, me.y + me.height - 0.17, me.z);
     }
     prediction.expire(performance.now());
+    modeView?.frame(state, me, meData);
     hud(msg.wins, msg.totalRounds);
     const hit = presentation.privateHit?.(meData);
     if (hit?.seq > lastPrivateHit) {
@@ -620,7 +651,7 @@ export function createArenaRound({
       snapshotAge: Math.max(0, (t - lastFrame) * 1000),
       recoil,
     });
-    if (local || dest.distanceToSquared(camera.position) > 5) camera.position.copy(dest);
+    if (local || target.form || dest.distanceToSquared(camera.position) > 5) camera.position.copy(dest);
     else camera.position.lerp(dest, 1 - Math.exp(-dt * 23));
     camera.rotation.set(
       observer ? target.pitch : aimPitch(input.angles.pitch, recoil),
@@ -628,6 +659,7 @@ export function createArenaRound({
       0,
       'YXZ'
     );
+    modeView?.follow(pose, target);
     if (!waiting && spectator && roster) {
       display.radarFrame(
         roster,

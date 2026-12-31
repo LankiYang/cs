@@ -121,6 +121,14 @@ const customTargets = Object.fromEntries(matchModes.ids.filter(id=>rules[id].qui
 ]));
 let customTeam = ['auto', 'T', 'CT'].includes(saved.customTeam) ? saved.customTeam : 'auto';
 const activeCustomTarget = () => customTargets[customMode];
+let huntBots = Number.isInteger(saved.huntBots) && saved.huntBots >= 0 && saved.huntBots <= 7 ? saved.huntBots : 7;
+const selectedBots = () => customMode === 'prophunt' ? huntBots : customBots;
+function chooseBots(value) {
+  if (customMode === 'prophunt') huntBots = Math.max(0, Math.min(7, value));
+  else customBots = Math.max(0, Math.min(9, value));
+  syncCustomUI();
+  remember();
+}
 let customBots = Number.isInteger(saved.customBots) && saved.customBots >= 0 && saved.customBots <= 9 ? saved.customBots : 9;
 let customDifficulty = ['easy', 'normal', 'hard', 'vitality'].includes(saved.customDifficulty) ? saved.customDifficulty : 'normal';
 let previewFaction = saved.previewFaction === 'T' ? 'T' : 'CT';
@@ -1174,7 +1182,7 @@ function remember() {
       customTargets,
       ...Object.fromEntries(matchModes.ids.filter(id=>rules[id].savedTarget).map(id=>[rules[id].savedTarget,customTargets[id]])),
       customTeam,
-      customBots,
+      customBots, huntBots,
       customDifficulty,
       previewFaction,
     }));
@@ -1222,7 +1230,7 @@ function setStageMapVisual(map) {
   if ($('stageMapZh')) $('stageMapZh').textContent = hunt ? map.nameZh + ' · ' + modeLabels.prophunt : map.nameZh;
   if ($('stageMapEn')) $('stageMapEn').textContent = map.name;
   if ($('stageMapSize')) {
-    $('stageMapSize').textContent = hunt ? '4 对 4 · 两局换边'
+    $('stageMapSize').textContent = hunt ? '最多 8 人 · 两局轮换'
       : map.modes && rules[map.modes[0]] ? rules[map.modes[0]].info.label+' · '+modeLabels[map.modes[0]] : Number.isFinite(map.gzipBytes)
       ? `极速加载 · ${(map.gzipBytes / 1e6).toFixed(1)} MB`
       : '5v5 经典地图';
@@ -1382,15 +1390,14 @@ function renderCustomBotPips() {
     pip.type = 'button';
     pip.setAttribute('aria-label', `${i} 名人机`);
     pip.onclick = () => {
-      customBots = customBots === i ? i - 1 : i;
-      syncCustomUI();
-      remember();
+      chooseBots(selectedBots() === i ? i - 1 : i);
     };
     container.append(pip);
   }
   Array.from(container.children).forEach((pip, index) => {
-    pip.classList.toggle('filled', index < customBots);
-    pip.setAttribute('aria-pressed', String(index + 1 === customBots));
+    pip.hidden = index >= (rules[customMode].botLimit ?? 9);
+    pip.classList.toggle('filled', index < selectedBots());
+    pip.setAttribute('aria-pressed', String(index + 1 === selectedBots()));
   });
 }
 
@@ -1447,7 +1454,14 @@ function syncCustomUI() {
   syncGroup('match-type', customMatchType);
   syncGroup('mode', customMode);
   syncGroup('team', customTeam);
-  syncGroup('bots', customBots);
+  customModal.querySelectorAll('[data-custom-bots]').forEach((button, i) => {
+    const limit = rules[customMode].botLimit;
+    const count = (limit == null ? [0, 5, 9] : [0, 3, limit])[i];
+    button.dataset.customBots = String(count);
+    button.textContent = (limit == null ? ['1v1', '3v3', '5v5'] : ['纯真人', '3 名', '补满'])[i];
+    button.setAttribute('aria-label', count + ' 名人机，' + button.textContent);
+  });
+  syncGroup('bots', selectedBots());
   syncGroup('difficulty', customDifficulty);
   const map = mapForMode(customMode);
   const rule = rules[customMode];
@@ -1458,7 +1472,7 @@ function syncCustomUI() {
   $('customMapGrid').classList.toggle('single-map', singleMap);
   $('arenaCaption').hidden = !singleMap || !automatic;
   if (automatic && singleMap) {
-    $('arenaCapacity').textContent = customMode === 'prophunt' ? '4v4'
+    $('arenaCapacity').textContent = customMode === 'prophunt' ? '最多 8 人'
       : (customMode === 'pve' ? '1–' : '') + rule.capacity + ' 人';
     $('arenaRule').textContent = customMode === 'prophunt' ? `躲藏 ${rule.hideSeconds}s · 搜寻 ${rule.searchSeconds}s`
       : customMode === 'infection' ? '随机感染 · 人机补位'
@@ -1467,9 +1481,10 @@ function syncCustomUI() {
   document.querySelector('[data-custom-match-type="offline"]').closest('.cs-field').hidden = !rule.offline;
   $('customWinTargetField').hidden = !rule.options.length;
   for (const field of [ $('customBotMinus').closest('.cs-field'), document.querySelector('[data-custom-team]').closest('.cs-field')]) field.hidden = automatic;
-  $('primaryField').hidden = !map?.primaryWeapons?.length;
-  if (map?.primaryWeapons?.length) {
-    $('primaryLabel').textContent = customMode === 'prophunt' ? '猎人武器' : '初始武器';
+  if (rule.botLimit != null) $('customBotMinus').closest('.cs-field').hidden = false;
+  $('primaryField').hidden = !!rule.fixedPrimary || !map?.primaryWeapons?.length;
+  if (!rule.fixedPrimary && map?.primaryWeapons?.length) {
+    $('primaryLabel').textContent = '初始武器';
     syncPrimaryChoices(map.primaryWeapons);
   }
   const targetOpts = rule.options;
@@ -1503,10 +1518,10 @@ function syncCustomUI() {
   const pwField = $('customPasswordField');
   if (pwField) pwField.hidden = customMatchType === 'offline';
   const minus = $('customBotMinus'), plus = $('customBotPlus');
-  if (minus) minus.disabled = customBots <= 0;
-  if (plus) plus.disabled = customBots >= 9;
+  if (minus) minus.disabled = selectedBots() <= 0;
+  if (plus) plus.disabled = selectedBots() >= (rule.botLimit ?? 9);
   renderCustomBotPips();
-  $('customBotsReadout').textContent = customBots;
+  $('customBotsReadout').textContent = selectedBots();
   $('customLaunchBtn').querySelector('span').textContent = customMatchType === 'offline' ? '开始练习' : '创建并进入';
   if (map) {
     const modeTag = customMatchType === 'offline'
@@ -1517,7 +1532,9 @@ function syncCustomUI() {
     const summary=[modeTag,map.nameZh,modeLabels[customMode],curOpt.label+(curOpt.timeMinutes?' / '+curOpt.timeMinutes+'分钟':'')];
     if(!targetOpts.length && rule.hint) summary.push(rule.hint);
     if(!automatic) summary.push(teamLabels[customTeam],customBots+' 名人机');
-    if(map.primaryWeapons?.length) summary.push(primary.toUpperCase());
+    if(rule.botLimit != null) summary.push(selectedBots() ? selectedBots()+' 名人机' : '纯真人 · 至少 2 人');
+    if(rule.fixedPrimary) summary.push('M4A1-S');
+    else if(map.primaryWeapons?.length) summary.push(primary.toUpperCase());
     $('customLaunchSummary').textContent=summary.join(' · ')+pwTag;
   }
 }
@@ -1709,10 +1726,10 @@ document.querySelectorAll('[data-custom-team]').forEach(btn => {
   btn.addEventListener('click', () => { customTeam = btn.dataset.customTeam; syncCustomUI(); remember(); });
 });
 document.querySelectorAll('[data-custom-bots]').forEach(btn => {
-  btn.addEventListener('click', () => { customBots = Number(btn.dataset.customBots); syncCustomUI(); remember(); });
+  btn.addEventListener('click', () => { chooseBots(Number(btn.dataset.customBots)); });
 });
-$('customBotMinus')?.addEventListener('click', () => { if (customBots > 0) { customBots--; syncCustomUI(); remember(); } });
-$('customBotPlus')?.addEventListener('click', () => { if (customBots < 9) { customBots++; syncCustomUI(); remember(); } });
+$('customBotMinus')?.addEventListener('click', () => { chooseBots(selectedBots() - 1); });
+$('customBotPlus')?.addEventListener('click', () => { chooseBots(selectedBots() + 1); });
 $('customRoomPassword')?.addEventListener('input', () => syncCustomUI());
 
 $('customLaunchBtn')?.addEventListener('click', async () => {
@@ -1720,7 +1737,7 @@ $('customLaunchBtn')?.addEventListener('click', async () => {
   if (!map) return;
   const btn = $('customLaunchBtn');
   const winTarget = activeCustomTarget();
-  const params = matchModes.createParams(customMode,map,{primary,target:winTarget,bots:customBots,team:customTeam});
+  const params = matchModes.createParams(customMode,map,{primary,target:winTarget,bots:selectedBots(),team:customTeam});
   if(!rules[customMode].offline) customMatchType='online';
   if (customMatchType === 'offline') {
     stageRoomPassword(null);

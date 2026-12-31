@@ -249,7 +249,7 @@ export function mountPauseTabs({ pauseMenu, settingsUI, quickOnly = false }) {
   }
   if (hostBots) {
     hostBots.classList.add('pause-group');
-    matchPanel.append(hostBots);
+    (quickOnly ? quickPanel : matchPanel).append(hostBots);
   }
   if (diagBtn) {
     const diagGroup = document.createElement('div');

@@ -69,7 +69,7 @@ test('interaction priority respects pickup, life, match phase, bindings and touc
   assert.equal(arenaInteraction(args).skill, null);
 });
 
-test('only a hunting player is held for hiding time, only a disguised player loses fire', () => {
+test('only a hunting player is held for hiding time, a disguised player gets ability controls', () => {
   const presentation = arenaPresentation('prophunt');
   const state = { phase: 'warmup', drops: [], time: 0 };
   const packet = { forward: 1, right: 1, fire: true, yaw: 2 };
@@ -85,9 +85,9 @@ test('only a hunting player is held for hiding time, only a disguised player los
   assert.deepEqual(free, packet);
   const { skill, disguised } = arenaInteraction({ presentation, state, me: hider, alive: true, touch: true });
   const buttons = arenaTouchActions({ action: skill, disguised, alive: true, weapon: 'knife' });
-  assert.equal(buttons.inspect.label, '变形');
-  assert.equal(buttons.fire.hidden, true);
-  assert.equal(buttons.altFire.hidden, true);
+  assert.equal(buttons.inspect.label, '分身');
+  assert.equal(buttons.fire.disabled, true);
+  assert.equal(buttons.altFire.label, '鸣叫');
   assert.equal(buttons.buy.hidden, true);
 });
 

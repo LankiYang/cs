@@ -60,6 +60,23 @@ async function checkLobby(extra) {
           !el.scrollTop && el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth
         )), mode + ' settings overflow at ' + width);
         await checkControls(page, '#customModal button:visible, #customRoomPassword');
+        if (mode === 'prophunt') {
+          const count = page.locator('#customBotsReadout');
+          assert.equal(await count.innerText(), '7');
+          await page.click('[data-custom-bots="3"]');
+          assert.equal(await count.innerText(), '3');
+          await page.click('[data-custom-bots="7"]');
+          assert.equal(await count.innerText(), '7');
+          assert.ok(await page.isDisabled('#customBotPlus'));
+          assert.ok(await page.isHidden('#primaryField'));
+          for (let i = 0; i < 7; i++) await page.click('#customBotMinus');
+          assert.equal(await count.innerText(), '0');
+          assert.match(await page.innerText('#customLaunchSummary'), /至少 2 人/);
+          await page.click('[data-custom-mode=defuse]');
+          assert.equal(await count.innerText(), '9');
+          await page.click('[data-custom-mode=prophunt]');
+          assert.equal(await count.innerText(), '0');
+        }
         if (mode === 'infection') {
           const weapons = page.locator('#primaryChoices button');
           const icons = weapons.locator('img');

@@ -1,0 +1,94 @@
+import { huntRules as rules } from '../../shared/prophunt.js';
+import { entityForm } from '../../shared/entity-forms.js';
+import { arenaRules } from '../../shared/arena.js';
+import { distance, clearLine, eye } from '../engine/arena-world.js';
+
+export function clearClone(match, a) {
+  if (a.clone) match.removeProp(a.clone);
+  a.clone = a.pendingClone = null;
+}
+
+function hint(a, now, text) {
+  a.formHintUntil = now + 1.5;
+  a.formHint = text;
+}
+
+export function disguiseActions(match, a, now, released) {
+  const b = a.body, keys = a.input;
+  if (a.clone && !match.sceneProps.isBreakable(a.clone)) a.clone = null;
+  if (a.edges.skill) {
+    if (a.clone || a.pendingClone) hint(a, now, '分身已放置');
+    else if (b.grounded) {
+      a.pendingClone = { x: b.x, y: b.y, z: b.z, form: a.form, hp: 1 };
+      hint(a, now, '移开以留下分身');
+    } else hint(a, now, '落地后放置分身');
+  }
+  // Never put a solid collider inside the caster.
+  if (a.pendingClone && distance(b, a.pendingClone) > 1.25) {
+    a.clone = match.spawnProp(a.pendingClone);
+    a.pendingClone = null;
+    hint(a, now, a.clone ? '已留下分身' : '此处无法放置');
+  }
+  const sliding = !a.bot && a.anchored && keys.walk && b.grounded;
+  const moving = !sliding && !!(keys.forward || keys.right || keys.jump || !b.grounded);
+  if (moving) {
+    a.stillAt = now;
+    a.anchored = false;
+  } else if (a.toggleFreeze) {
+    a.anchored = !a.anchored;
+    a.stillAt = now;
+  } else if (now - a.stillAt >= rules.autoFreeze) a.anchored = true;
+  a.toggleFreeze = false;
+  if (!released) return;
+  if (now >= a.nextCall || (a.edges.call && now >= a.callReady)) {
+    a.callReady = now + 3;
+    a.nextCall = now + rules.tauntEvery;
+    for (const hunter of match.actors.values()) {
+      if (!hunter.spec.gun || hunter.state.status !== 'alive') continue;
+      const d = distance(b, hunter.body);
+      if (d > 45) continue;
+      hunter.calls ??= [];
+      hunter.calls.push({ at: now, x: Math.round(b.x / 4) * 4, z: Math.round(b.z / 4) * 4 });
+    }
+    hint(a, now, '已发出声响');
+  }
+  if (a.edges.flash && a.flashes && now >= a.flashReady) {
+    a.flashes--;
+    a.flashReady = now + 1;
+    const origin = eye(b);
+    for (const h of match.actors.values()) {
+      if (h.spec.gun && h.state.status === 'alive' && distance(origin, eye(h.body)) <= rules.flashRadius &&
+          clearLine(origin, eye(h.body), match.sceneProps.items)) {
+        blind(h, now + rules.flashSeconds);
+      }
+    }
+    hint(a, now, '闪光已释放');
+  }
+}
+
+export function blind(a, until) {
+  a.blindUntil = Math.max(a.blindUntil || 0, until);
+  a.input = {};
+  a.edges = {};
+  a.pending = a.hunt = null;
+}
+
+export function scan(match, a, now) {
+  if (a.scans < 1 || a.ready > now || a.kit.reload || a.pending) return;
+  const player = { ...a.body, id: a.id, lifeId: a.state.life, team: a.spec.team };
+  if (!match.utility.simulation.throwGrenade(player, 'hegrenade', a.input)) return;
+  a.scans--;
+  a.ready = a.throwUntil = now + arenaRules.throwRecovery;
+}
+
+export function scanMarkers(match) {
+  const points = [];
+  const add = (body, form) => {
+    if (distance(body, match.scan.center) <= rules.scanRadius) {
+      points.push([body.x, body.y + entityForm(form).height / 2, body.z].map(n => Math.round(n * 10) / 10));
+    }
+  };
+  for (const item of match.sceneProps.items) add(item, item.form);
+  for (const actor of match.actors.values()) if (actor.form && actor.state.status === 'alive') add(actor.body, actor.form);
+  return points.sort(([x,y,z],[u,v,w]) => x-u || z-w || y-v);
+}

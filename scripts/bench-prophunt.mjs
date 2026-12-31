@@ -28,14 +28,15 @@ for (let i = 0; i < seeds; i++) {
   const seed = 1 + 137 * i;
   const firstSide = new Map();
   for (const round of [1, 2]) {
-    const match = new PropHuntMatch({ map, nav, seed, round });
+    const previousHunters = [...firstSide.keys()].filter(id => firstSide.get(id) === 'hunter');
+    const match = new PropHuntMatch({ map, nav, seed, round, previousHunters, shuffleSeats: true });
     const { state } = match;
     assert.equal(match.actors.size, 8);
-    for (const role of ['hunter', 'hider']) assert.equal(state.players.filter(p => p.role === role).length, 4);
+    for (const role of ['hunter', 'hider']) assert.equal(state.players.filter(p => p.role === role).length, role === 'hunter' ? 2 : 6);
     for (const a of match.actors.values()) {
       assert.ok(a.bot);
       if (round === 1) firstSide.set(a.id, a.state.role);
-      else assert.equal(a.state.role, firstSide.get(a.id) === 'hunter' ? 'hider' : 'hunter');
+      else if (firstSide.get(a.id) === 'hunter') assert.equal(a.state.role, 'hider');
     }
     const samples = [];
     while (!state.winner && samples.length < Math.ceil(state.deadline * tickRate)) {

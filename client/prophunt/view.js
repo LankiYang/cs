@@ -1,0 +1,69 @@
+import { EntityViews } from '../entity-views.js';
+import { raycastWorld } from '../../shared/physics.js';
+
+// The local shape follows prediction. It is never inserted into the local collision list.
+export function huntView({ world, camera, tone, T }) {
+  const body = new EntityViews(world);
+  const back = new T.Vector3();
+  const mask = document.createElement('div');
+  mask.id = 'hunt-blind';
+  mask.hidden = true;
+  document.getElementById('hud').append(mask);
+  const markers = [];
+  let showing = false, heard = -1, round, selfId;
+  return {
+    frame(state, me, data) {
+      selfId = me.id;
+      if (round !== state.round) { round = state.round; heard = -1; }
+      const blind = !state.winner && data?.blind > 0;
+      mask.hidden = !blind;
+      if (blind) mask.textContent = '视野恢复 · ' + Math.ceil(data.blind);
+      const points = data?.markers || [];
+      for (let i = 0; i < Math.max(markers.length, points.length); i++) {
+        let box = markers[i];
+        if (!box) {
+          box = new T.Box3Helper(new T.Box3(), 0xffbd45);
+          box.material.depthTest = box.material.depthWrite = false;
+          box.material.transparent = true;
+          box.renderOrder = 100;
+          markers.push(box);
+          world.add(box);
+        }
+        box.visible = !!points[i];
+        if (box.visible) {
+          box.box.min.fromArray(points[i]).addScalar(-0.46);
+          box.box.max.fromArray(points[i]).addScalar(0.46);
+        }
+      }
+      for (const call of data?.calls || []) {
+        if (call.at <= heard) continue;
+        heard = call.at;
+        tone(620, 0.24, 0.16);
+      }
+    },
+    follow(pose, target) {
+      if (!target.form || target.status !== 'alive') {
+        if (showing) body.clear();
+        showing = false;
+        return;
+      }
+      camera.getWorldDirection(back).negate();
+      back.y += 0.26;
+      back.normalize();
+      const length = (raycastWorld(camera.position, back, 3.2) ?? 3.2) - 0.18;
+      if (length > 0.8) camera.position.addScaledVector(back, length);
+      if (length > 0.8 && target.id === selfId) {
+        body.sync([{ id: 'self', form: target.form, x: pose.x, y: pose.y, z: pose.z }]);
+        showing = true;
+      } else if (showing) {
+        body.clear();
+        showing = false;
+      }
+    },
+    dispose() {
+      body.dispose();
+      mask.remove();
+      for (const box of markers) { box.removeFromParent(); box.dispose(); }
+    },
+  };
+}

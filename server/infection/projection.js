@@ -42,7 +42,7 @@ export function arenaBatch(current, events, masked, projectiles) {
   };
   if (current.hunt) {
     const { hunters, hiders } = current.hunt;
-    state.hunt = { hunters, hiders };
+    state.hunt = { hunters, hiders, ...(current.hunt.waiting && { waiting: true }) };
     // A seeker cannot compare the static object list with the search frame.
     if (phase === 'warmup' && !players.some(p => p.role === 'hider')) state.props = [];
   }

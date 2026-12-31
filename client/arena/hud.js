@@ -53,7 +53,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       boardLabel: config.map.name + ' · ' + room + ' 号房',
       ping,
       labels: kit ? {
-        skin: '手雷 × ' + kit.grenades,
+        skin: state.hunt ? '扫描 × ' + meData.scans : '手雷 × ' + kit.grenades,
         hint: slot.id === 'knife' ? '轻击 / 重击' : input.bind('reload') + ' 换弹',
       } : presentation.unarmed(me, spec, meData),
     });
@@ -107,6 +107,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       winner: state.winner,
       action: skill,
       disguised,
+      hunt: state.hunt ? meData : null,
       near,
     };
   }

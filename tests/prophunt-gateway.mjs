@@ -48,7 +48,7 @@ async function gateway(t, enabled) {
   async function enter(fields = {}) {
     const ws = new WebSocket(base.replace('http:', 'ws:') + '/perf/' + play + 'ws', { origin: base });
     sockets.add(ws);
-    const signal = AbortSignal.timeout(45000);
+    const signal = AbortSignal.timeout(95000);
     const inbox = on(ws, 'message', { signal, close: ['close'] });
     const send = message => ws.send(JSON.stringify(message));
     const receiver = new SnapshotReceiver(ackSid => send({ type: 'snapAck', ackSid }));
@@ -82,7 +82,7 @@ test('Prop Hunt requires its own map opt-in even with both other Pyramid modes e
 });
 
 test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding through search and resume',
-  { timeout: 60000 }, async t => {
+  { timeout: 100000 }, async t => {
     const { get, json, enter } = await gateway(t, true);
     const { maps } = await json('catalog.json');
     assert.deepEqual(maps.find(map => map.id === mapId).modes, ['prophunt']);
@@ -101,7 +101,7 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     assert.deepEqual(config.models, {});
     assert.equal((await get(play + 'room-directory.json')).status, 404);
 
-    const hider = await enter({ winTarget: 13, bots: 0 });
+    const hider = await enter({ winTarget: 13, bots: 7 });
     const { room, id, resumeToken } = hider.welcome;
     assert.equal(hider.welcome.mode, 'prophunt');
     assert.equal(hider.welcome.capacity, 8);
@@ -112,16 +112,16 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     const self = hidden.players.find(p => p.id === id);
     assert.equal(own.totalRounds, 2);
     assert.equal(own.me.kit, null);
-    assert.equal(own.me.form, huntForms[0].id);
+    assert.ok(huntForms.some(form => form.id === own.me.form));
     assert.equal(self.role, 'hider');
     assert.ok(self.reportId);
     assert.equal(hidden.players.filter(p => p.role === 'hider').length, 1);
     const { packet: ready, state: blind } = await hunter.next((p, state) => state && p.state.type === 'snapshotDelta');
-    assert.equal(ready.me.buyAllowed, true);
+    assert.equal(ready.me.buyAllowed, false);
     assert.equal(ready.me.form, undefined);
     assert.equal(blind.phase, 'warmup');
-    assert.deepEqual(blind.hunt, { hunters: 4, hiders: 4 });
-    assert.equal(blind.players.length, 4);
+    assert.deepEqual(blind.hunt, { hunters: 2, hiders: 6 });
+    assert.equal(blind.players.length, 2);
     assert.ok(blind.players.every(p => p.role === 'hunter'));
     assert.deepEqual(blind.props, []);
 
@@ -153,7 +153,7 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     const active = (_, state) => state?.phase === 'active';
     const [seen, searched] = await Promise.all([hunter.next(active), hider.next(active)]);
     assert.equal(seen.packet.state.type, 'snapshot');
-    assert.equal(seen.state.props.length, hidden.props.length + 4);
+    assert.equal(seen.state.props.length, hidden.props.length + 6);
     assert.ok(seen.state.players.every(p => p.role === 'hunter'));
     assert.ok(!JSON.stringify(seen.packet).includes(self.reportId));
     const target = searched.state.players.find(p => p.id === id);

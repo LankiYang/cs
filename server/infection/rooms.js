@@ -36,6 +36,8 @@ export class Room {
     this.afk = afkLimits(afkKickMs, afkWarnMs);
     this.afkLastCheck = 0;
     this.options = { ...options, behavior: this.rules.Match.resolveBehavior(options.behavior) };
+    if (this.rules.botLimit != null && (!Number.isInteger(options.bots) || options.bots < 0 || options.bots > this.rules.botLimit))
+      this.options.bots = this.rules.botLimit;
     this.peers = new Map();
     this.round = 0;
     this.frame = 0;
@@ -134,7 +136,8 @@ export class Room {
       const socket = peer.socket;
       if (socket?.readyState !== 1) continue;
       const actor = this.match.actors.get(peer.id);
-      const playing = !peer.waiting && actor?.state.status === 'alive' && this.match.state.phase !== 'ended';
+      const playing = !peer.waiting && actor?.state.status === 'alive' && this.match.state.phase !== 'ended' &&
+        !this.rules.allowStill?.(this.match, actor);
       const kicked = advanceAfk(peer, wallNow, this.afk, playing, (code, message) =>
         socket.send(JSON.stringify({ type: 'error', code, message })));
       if (!kicked) continue;
@@ -253,7 +256,8 @@ export class Room {
   }
   start() {
     const { sceneProps = [], ...options } = this.options;
-    const match = new this.rules.Match({ ...options, seed: randomInt(0x100000000), round: this.round + 1 });
+    const match = new this.rules.Match({ ...options,
+      ...this.rules.nextRound?.(this.match), seed: randomInt(0x100000000), round: this.round + 1 });
     for (const [index, spec] of sceneProps.entries()) {
       if (!match.spawnProp(spec)) throw Error('Invalid scene prop at index ' + index);
     }
@@ -348,6 +352,22 @@ export class Room {
       })
     );
     return peer;
+  }
+  // Map insertion order preserves the host through a short disconnect.
+  // Only the owner gets settings, never disclose a masked host's seat ID.
+  setBots(peer, bots, now = Date.now()) {
+    const limit = this.rules.botLimit;
+    if (limit == null || !peer?.socket || this.peers.values().next().value !== peer)
+      return { ok: false, message: '只有房主可以设置人机数量' };
+    if (!Number.isInteger(bots) || bots < 0 || bots > limit)
+      return { ok: false, message: '人机数量超出范围' };
+    if (now - (peer.setBotsAt ?? -Infinity) < 250) return { ok: false, message: '设置过于频繁' };
+    if (this.match.state.phase !== 'warmup' && this.round >= this.totalRounds)
+      return { ok: false, message: '末局已开始' };
+    this.match.setBots(bots);
+    peer.setBotsAt = now;
+    this.options.bots = bots;
+    return { ok: true, message: this.match.state.phase === 'warmup' ? '人机数量已更新' : '人机数量将在下局更新' };
   }
   release(peer) {
     if (peer.socket || this.peers.get(peer.secret) !== peer) return;
@@ -528,6 +548,8 @@ export class Room {
           type: 'frame',
           state,
           me: peer.waiting ? null : this.match.personal(peer.id),
+          ...(this.rules.botLimit != null && this.peers.values().next().value === peer &&
+            { desiredBots: this.options.bots }),
           totalRounds: this.totalRounds,
           wins: this.wins,
           waiting: peer.waiting,

@@ -67,12 +67,14 @@ export const modeDefinitions = [
     id: 'prophunt',
     runtime: 'arena',
     label: '躲猫猫',
-    summary: '4 对 4 · 伪装与搜寻',
+    summary: '最多 8 人 · 伪装与搜寻',
     autoRoster: true,
     capacity: 8,
-    hideSeconds: 20,
-    searchSeconds: 90,
-    hint: '两局换边 · 空位自动补人机',
+    hideSeconds: 60,
+    searchSeconds: 300,
+    botLimit: 7,
+    fixedPrimary: 'm4a1',
+    hint: '两局轮换 · 空位可补人机',
   },
 ];
 
@@ -160,11 +162,12 @@ export function createModeRegistry(definitions) {
       const mode = modes[id];
       const params = new URLSearchParams({ autostart: '1', matchMode: id });
       if (mode.options.length) params.set('winTarget', String(targetFor(id, target).value));
+      if (mode.botLimit != null && Number.isInteger(bots)) params.set('bots', String(Math.max(0, Math.min(mode.botLimit, bots))));
       if (!mode.autoRoster) {
         if (bots != null) params.set('bots', String(bots));
         if (team) params.set('team', team);
       }
-      if (map.primaryWeapons?.length)
+      if (!mode.fixedPrimary && map.primaryWeapons?.length)
         params.set('primary', map.primaryWeapons.includes(primary) ? primary : map.primaryWeapons[0]);
       return params;
     },

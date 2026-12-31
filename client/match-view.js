@@ -70,7 +70,7 @@ export class MatchView {
   }
   candidates(player, snapshot) {
     if (!player || player.alive) return [];
-    if (snapshot?.mode === 'infection') {
+    if (snapshot?.mode === 'infection' || snapshot?.mode === 'prophunt') {
       // A late joiner has no team until the next round. Eliminated players watch allies only.
       return snapshot.players.filter(p => p.alive && (player.waiting || (p.id !== player.id && p.team === player.team)));
     }

@@ -703,7 +703,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
       for (const p of state.players) {
         if (props && !roster.has(p.id)) continue;
         let r = remoteById.get(p.id);
-        if (p.id === me.id || p.status !== 'alive') {
+        if (p.id === me.id || p.form || p.status !== 'alive') {
           if (r) r.node.visible = false;
           continue;
         }

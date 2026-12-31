@@ -28,17 +28,17 @@ const modes = new Map([
   }],
   ['prophunt', {
     Match: PropHuntMatch,
+    botLimit: matchModes.modes.prophunt.botLimit,
     roleCatalog: () => huntRoles,
+    nextRound: match => ({ shuffleSeats: true, previousHunters: match?.state.players.filter(p => p.role === 'hunter' && p.status !== 'idle').map(p => p.id) }),
     mapKey: 'pyramid',
     rounds: () => 2,
     seats: match => [...match.actors.keys()],
     canJoin: (match, lastRound) => !lastRound || match.state.phase === 'warmup',
     waitsForRound: match => match.state.phase !== 'warmup',
     release: (match, id) => match.release(id),
-    directory: (match, humans) => ({ bots: match.actors.size - humans }),
-    // Count wins for the original squads, even when their jobs reverse.
-    winningSide: (winner, round) => round === 1 || winner === 'draw' ? winner
-      : winner === 'survivors' ? 'infected' : 'survivors',
+    directory: (match, humans) => ({ bots: Math.min(match.botLimit, match.playerIds.length - humans) }),
+    allowStill: (match, actor) => !actor.spec.gun || match.state.phase === 'warmup',
   }],
   ['pve', {
     Match: PveMatch,

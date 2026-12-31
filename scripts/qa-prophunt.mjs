@@ -1,4 +1,4 @@
-// Two real browser contexts. Only fast-forward the local simulation between checks.
+// Three real browser contexts. Only fast-forward the local simulation between checks.
 import assert from 'node:assert/strict';
 import { launch } from '../server/infection/host.js';
 import { useMatchBuild } from './qa-match-page.mjs';
@@ -33,7 +33,7 @@ async function join(url, touch) {
   return page;
 }
 function until(room, ready) {
-  const limit = room.frame + 4000;
+  const limit = room.frame + 12500;
   while (!ready() && room.frame < limit) room.advance();
   assert(ready(), 'Room did not advance to the expected stage');
   room.publish();
@@ -42,9 +42,22 @@ try {
   host = await launch({ mode: 'prophunt', port: 0 });
   const pc = await join('http://127.0.0.1:' + host.port +
     '/play.html?map=de_hidepyramid&matchMode=prophunt&autostart=1', false);
+  await pc.keyboard.press('Escape');
+  await pc.waitForSelector('#host-bot-controls:visible');
+  await screenshot(pc, 'host-settings');
+  await pc.click('#host-bot-controls [aria-label="减少"]');
+  await pc.click('#host-bots-apply');
+  await pc.waitForTimeout(450);
+  assert.equal([...host.rooms.values()][0].match.botLimit, 6);
+  await pc.click('#host-bot-controls [aria-label="增加"]');
+  await pc.click('#host-bots-apply');
+  await pc.waitForTimeout(350);
+  assert.equal([...host.rooms.values()][0].match.botLimit, 7);
+  await pc.click('#resume-button');
   await pc.keyboard.down('ShiftLeft');
-  await pc.keyboard.press('KeyF', { delay: 120 });
-  await pc.waitForSelector('#identity:has-text("日轮石座")');
+  const first = await pc.locator('#identity').innerText();
+  await pc.keyboard.press('KeyR', { delay: 120 });
+  await pc.waitForFunction(old => document.querySelector('#identity').innerText !== old, first);
   await pc.waitForTimeout(180);
   assert.ok([...host.rooms.values()][0].match.actors.get('1').input.walk, 'transform released held walk');
   await pc.keyboard.up('ShiftLeft');
@@ -57,26 +70,45 @@ try {
   until(room, () => room.match.state.phase === 'active');
   await mobile.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(mobile, 'seek-touch');
+  const late = await join(pc.url(), false);
+  await late.waitForSelector('#center-message:has-text("下局入场")');
+  assert.ok([...room.peers.values()][2].waiting);
+  await screenshot(late, 'late-spectator');
   until(room, () => room.match.state.winner);
   await pc.waitForSelector('#phase:has-text("本局结束")');
   until(room, () => room.round === 2);
+  assert.equal([...room.peers.values()][2].waiting, false);
+  await late.waitForSelector('#center-message', { state: 'hidden' });
+  assert.ok(await late.isHidden('#host-bot-controls'));
   await pc.waitForSelector('#identity:has-text("猎人")');
   await mobile.waitForSelector('#identity:has-text("躲藏者")');
-  await mobile.tap('#touch-controls [data-action="inspect"]');
-  await mobile.waitForSelector('#identity:has-text("日轮石座")');
-  assert.equal(await mobile.isVisible('#touch-controls [data-action="fire"]'), false);
+  const second = await mobile.locator('#identity').innerText();
+  await mobile.tap('#touch-controls [data-action="reload"]');
+  await mobile.waitForFunction(old => document.querySelector('#identity').innerText !== old, second);
+  assert.ok(await mobile.isVisible('#touch-controls [data-action="fire"]'));
   await screenshot(mobile, 'hide-touch');
+  const from = room.match.actors.get('1').start;
+  await pc.bringToFront();
+  await pc.keyboard.press('KeyE', { delay: 100 });
+  await pc.waitForTimeout(200);
+  assert.notDeepEqual(room.match.actors.get('1').start, from);
   await pc.keyboard.press('KeyB');
-  await pc.waitForSelector('#buy-menu');
+  assert.equal(await pc.isVisible('#buy-menu'), false);
   until(room, () => room.match.state.phase === 'active');
   await pc.waitForSelector('#buy-menu', { state: 'hidden' });
   await pc.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(pc, 'seek-desktop');
+  until(room, () => room.match.state.time >= 180 || room.complete);
+  if (!room.complete) {
+    await pc.waitForSelector('#hunt-blind:visible');
+    until(room, () => room.match.state.time >= 191 || room.complete);
+    await pc.waitForSelector('#hunt-blind', { state: 'hidden' });
+  }
   until(room, () => room.complete);
   await mobile.waitForSelector('#phase:has-text("本局结束")');
   assert.equal(room.wins.survivors + room.wins.infected, 2);
   assert.deepEqual(errors, []);
-  console.log('Two rounds, keyboard and touch, both sides, shop closes, no page or HTTP errors', room.wins);
+  console.log('Two rounds, keyboard and touch, both sides, fixed weapons, no page or HTTP errors', room.wins);
 } catch (error) {
   console.log(errors.slice(0, 5));
   for (const room of host?.rooms.values() ?? []) for (const { id } of room.peers.values()) {

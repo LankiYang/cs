@@ -1,7 +1,9 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
-import { loadout } from '../engine/arena-combat.js';
+import { huntRules as rules } from '../../shared/prophunt.js';
+import { syncRoster } from './roster.js';
+import { clearClone, blind, disguiseActions, scan, scanMarkers } from './abilities.js';
 import { resolveCombat } from '../engine/combat-events.js';
-import { actorState, applyHitImpulse, canAct, skillPressed } from '../engine/actor-effects.js';
+import { actorState, applyHitImpulse, canAct, startLife, damageHealth } from '../engine/actor-effects.js';
 import { propOrder } from '../engine/scene-props.js';
 import { arenaRules, tickRate } from '../../shared/arena.js';
 import { entityForm, huntForms } from '../../shared/entity-forms.js';
@@ -10,18 +12,18 @@ import { createPlayerState, isHullClear } from '../../shared/physics.js';
 import { huntBotDefaults, huntBotInput } from './bots.js';
 import { setupDisguises, cycleDisguise, revealDisguises } from './disguise.js';
 
-const { capacity, hideSeconds, searchSeconds } = matchModes.modes.prophunt;
+const { capacity, hideSeconds, searchSeconds, fixedPrimary } = matchModes.modes.prophunt;
 const seats = Object.freeze(Array.from({ length: capacity }, (_, i) => String(i + 1)));
 const body = { hp: 100, speed: 1, jump: 1, resist: 0, radius: 0.32 };
 export const huntRoles = Object.freeze({
   hunter: Object.freeze({
-    ...body, name: '猎人', team: 'human', base: 'scout', gun: true, blade: Object.freeze([75, 130]),
+    ...body, name: '猎人', team: 'human', base: 'scout', gun: true, missDamage: rules.missDamage, blade: Object.freeze([75, 130]),
   }),
-  hider: Object.freeze({ ...body, name: '躲藏者', team: 'infected' }),
+  hider: Object.freeze({ ...body, watchTeam: true, name: '躲藏者', team: 'infected' }),
 });
 
-function seatState(id, round) {
-  const role = Number(id) % 2 === round % 2 ? 'hider' : 'hunter';
+function seatState(id, priority) {
+  const role = priority.indexOf(id) < Math.round(capacity * .3) ? 'hunter' : 'hider';
   return actorState(id, role, huntRoles[role].hp);
 }
 
@@ -34,65 +36,132 @@ function transfer(a, bot, disconnectedAt) {
   a.triggerWasDown = false;
   a.route = a.pending = a.botTarget = a.hunt = null;
   a.huntHit = null;
+  a.changeNext = a.lastFlash = a.lastCall = a.toggleFreeze = false;
   a.lastInput = a.lastSeq = -1;
 }
 
 export class PropHuntMatch extends ArenaMatch {
   static botDefaults = huntBotDefaults;
 
-  constructor({ round = 1, seed = 1, onCombat, ...options }) {
-    const players = seats.map(id => seatState(id, round));
+  constructor({ round = 1, seed = 1, onCombat, bots, previousHunters = [], ...options }) {
+    // Give the first two arrivals opposing jobs in both rounds. Vary the other
+    // hunter among the remaining seats so the same friends do not always sit out.
+    const priority = round % 2 ? ['2','6','4','8','1','5','3','7'] : ['1','5','3','7','2','6','4','8'];
+    if (options.shuffleSeats) {
+      let n = seed >>> 0;
+      for (let i = priority.length - 1; i > 1; i--) {
+        n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+        const j = 1 + Math.floor((n / 4294967296) * i);
+        [priority[i], priority[j]] = [priority[j], priority[i]];
+      }
+      const other = round % 2 ? '1' : '2';
+      priority.push(...priority.splice(priority.indexOf(other), 1));
+    }
+    priority.sort((a,b) => Number(previousHunters.includes(a)) - Number(previousHunters.includes(b)));
+    const players = seats.map(id => seatState(id, priority));
     super({
-      ...options, round, seed, catalog: huntRoles, startingMoney: arenaRules.startingMoney, supplyStart: Infinity,
+      ...options, round, seed, weapon: fixedPrimary, catalog: huntRoles, startingMoney: arenaRules.startingMoney, supplyStart: Infinity,
       state: { players, time: 0, phase: 'warmup', winner: null, deadline: hideSeconds, morale: 0 },
     });
+    // Reuse grenade flight, bounce and visibility. This mode has no damaging grenades.
+    this.utility.simulation.onExplosion = center => {
+      this.scan = { center, until: this.state.time + rules.scanSeconds };
+    };
     this.playerIds = seats;
     this.seed = seed;
+    this.priority = priority;
+    this.botLimit = Number.isInteger(bots) && bots >= 0 && bots < capacity ? bots : capacity;
+    let random = (seed ^ Math.imul(round, 0x85ebca6b)) >>> 0;
+    this.roll = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
     this.onCombat = onCombat;
     this.botViews = new WeakMap();
     setupDisguises(this);
-    for (const a of this.actors.values()) {
-      if (a.spec.gun) {
-        a.anchored = true;
-        a.start = { x: a.body.x, y: a.body.y, z: a.body.z };
-      }
+    for (const a of this.actors.values()) this.prepareSeat(a);
+    if (this.botLimit < capacity) syncRoster(this);
+  }
+  prepareSeat(a) {
+    a.changeNext = a.lastFlash = a.lastCall = a.toggleFreeze = false;
+    a.hunt = null;
+    a.anchored = a.spec.gun === true && this.state.phase === 'warmup';
+    a.blindUntil = a.scans = 0;
+    a.calls = [];
+    a.deployAt = 0;
+    if (a.spec.gun) {
+      a.kit.grenades = 0;
+      a.start = { x: a.body.x, y: a.body.y, z: a.body.z };
     }
   }
   get remainingSeconds() {
     return this.state.winner ? 0 : Math.ceil(this.state.deadline - this.state.time);
   }
   acceptsInput(a, msg) {
-    return super.acceptsInput(a, msg) && canAct(a.state) && !this.state.winner;
+    return !this.lobby && super.acceptsInput(a, msg) && canAct(a.state) && !this.state.winner;
   }
   applyInput(a, i) {
     // Strip blocked actions before edge capture so no buffered jump, throw or
     // shot can carry through the countdown, even between simulation ticks.
-    if (a.spec.gun && this.state.phase === 'warmup') {
-      const { seq, yaw, pitch, slot } = i;
-      return super.applyInput(a, { seq, yaw, pitch, slot });
+    if (a.spec.gun && (this.state.phase === 'warmup' || a.blindUntil > this.state.time)) {
+      if (this.state.phase === 'warmup' && i.use && !a.input.use && this.state.time >= a.deployAt) {
+        a.deployAt = this.state.time + 0.4;
+        const points = this.map.spawns;
+        const start = points.findIndex(p => p.x === a.start.x && p.z === a.start.z);
+        for (let offset = 1; offset < points.length; offset++) {
+          const p = points[(start + offset) % points.length];
+          const previous = a.body;
+          a.body = createPlayerState(p);
+          if (this.fitsForm(a, null)) {
+            a.start = { x: p.x, y: p.y, z: p.z };
+            break;
+          }
+          a.body = previous;
+        }
+      }
+      const { seq, yaw, pitch, slot, use } = i;
+      return super.applyInput(a, { seq, yaw, pitch, slot, use });
     }
-    if (!a.spec.gun) i = { ...i, fire: false, alt: false, throw: false, reload: false, slot: undefined };
+    if (!a.spec.gun) {
+      if (i.use && !a.input.use) a.toggleFreeze = true;
+      if (i.fire && !a.lastFlash) a.edges.flash = true;
+      if (i.alt && !a.lastCall) a.edges.call = true;
+      a.lastFlash = i.fire;
+      a.lastCall = i.alt;
+      i = { ...i, fire: false, alt: false, throw: false, slot: undefined };
+    }
     return super.applyInput(a, i);
   }
   buyStatus(a) {
     if (a?.state.role === 'hider') return { buyAllowed: false, buyReason: '躲藏者不能购买武器。' };
-    return super.buyStatus(a);
+    return { buyAllowed: false, buyReason: '猎人统一配发 M4A1-S。' };
   }
   refund() {
     return { ok: false, message: '躲猫猫模式不支持退款。' };
   }
-  link(id, connected, weapon) {
+  setBots(limit) {
+    if (this.state.phase !== 'warmup') return false;
+    if (this.botLimit !== limit) {
+      this.botLimit = limit;
+      syncRoster(this);
+    }
+    return true;
+  }
+  link(id, connected) {
     const a = this.actors.get(id);
     if (!a || this.state.winner) return;
-    if (connected && a.bot && a.spec.gun && this.state.phase === 'warmup' && weapon) {
-      a.weapon = weapon;
-      a.kit = loadout(weapon);
-    }
     transfer(a, false, connected ? null : this.state.time);
+    if (this.state.phase === 'warmup' && this.botLimit < capacity) syncRoster(this);
   }
   release(id) {
     const a = this.actors.get(id);
-    if (a && !this.state.winner) transfer(a, true, null);
+    if (!a || this.state.winner) return;
+    transfer(a, true, null);
+    if (this.state.phase === 'warmup') syncRoster(this);
+    else if ([...this.actors.values()].filter(p => p.bot && p.state.status !== 'idle').length > this.botLimit) {
+      a.state.status = 'out';
+      a.state.respawnAt = 0;
+      clearClone(this, a);
+      if (a.spec.gun && !this.state.players.some(p => p.role === 'hunter' && ['alive','down'].includes(p.status)))
+        this.finish('infected');
+    }
   }
   resetEntityView(a) {
     // Room retirement normally strips temporary masks. Here the disguise
@@ -113,7 +182,7 @@ export class PropHuntMatch extends ArenaMatch {
   }
   prepareBots() {}
   botInput(a, _targets, { nav, world }) {
-    if (a.spec.gun && this.state.phase === 'warmup') {
+    if (a.spec.gun && (this.state.phase === 'warmup' || a.blindUntil > this.state.time)) {
       a.input = {};
       return;
     }
@@ -128,12 +197,26 @@ export class PropHuntMatch extends ArenaMatch {
       nav, world: view, phase: this.state.phase, remaining: this.state.deadline - a.now,
       now: a.now, seed: this.seed, behavior: this.behavior,
     });
-    if (!a.spec.gun) a.input.fire = a.input.alt = a.input.throw = false;
+    if (!a.spec.gun) {
+      a.input.fire = a.input.alt = a.input.throw = false;
+      a.changeNext = a.input.skill;
+      a.input.skill = false;
+    } else if (a.scans && a.hunt?.lock) scan(this, a, a.now);
   }
   resolve(now, commands) {
     if (this.state.phase !== 'active') return;
     for (const c of commands) {
       const a = this.actors.get(c.id), t = this.actors.get(c.target);
+      if (c.type === 'miss' && c.round === this.round && a?.spec.gun && live(a) && c.life === a.state.life) {
+        damageHealth(a.state, rules.missDamage);
+        if (!a.state.hp) {
+          a.state.status = 'down';
+          a.state.respawnAt = now + rules.respawnSeconds;
+          a.blindUntil = 0;
+          a.pending = null;
+        }
+        continue;
+      }
       if (c.round !== this.round || !a?.spec.gun || !live(a) || t?.state.role !== 'hider' ||
           this.factions.between(a, t) !== 'hostile') continue;
       const damage = c.type === 'blade' ? a.spec.blade[c.heavy ? 1 : 0] : c.type === 'shot' ? c.damage : 0;
@@ -153,6 +236,7 @@ export class PropHuntMatch extends ArenaMatch {
         };
         this.onCombat?.(event);
       });
+      if (result === 'eliminate') clearClone(this, t);
       if (result === 'hit') applyHitImpulse(t, c, a, now, false);
     }
   }
@@ -165,7 +249,7 @@ export class PropHuntMatch extends ArenaMatch {
     this.signal('result', winner);
   }
   step() {
-    if (this.state.winner) return;
+    if (this.state.winner || this.lobby) return;
     const now = this.state.time = ++this.frames / tickRate;
     if (this.state.phase === 'warmup' && now >= this.state.deadline) {
       this.state.phase = 'active';
@@ -173,15 +257,44 @@ export class PropHuntMatch extends ArenaMatch {
       for (const a of this.actors.values()) a.anchored = false;
       revealDisguises(this);
     }
-    // Commit form changes before building any movement or hit colliders.
+    const released = this.state.phase === 'active';
+    const switchNow = !this.switched && now >= rules.switchAt;
+    if (switchNow) this.switched = true;
+    if (rules.scanAt.includes(now)) {
+      const hunters = [...this.actors.values()].filter(a => a.spec.gun && canAct(a.state));
+      if (hunters.length) hunters[Math.floor(this.roll() * hunters.length)].scans++;
+    }
     for (const a of this.actors.values()) {
-      if (!a.spec.gun && canAct(a.state) && skillPressed(a)) cycleDisguise(this, a, now);
+      if (a.state.status === 'down' && a.state.respawnAt <= now) {
+        startLife(a.state, 100);
+        a.state.status = 'alive';
+        a.state.respawnAt = 0;
+        this.reset(a);
+        this.relocate(a);
+        this.prepareSeat(a);
+        if (this.switched && now < rules.switchAt + rules.blindSeconds)
+          blind(a, rules.switchAt + rules.blindSeconds);
+      }
+      if (!live(a)) continue;
+      if (a.spec.gun) {
+        if (a.calls.length) a.calls = a.calls.filter(call => now - call.at < 1.5);
+        if (switchNow) blind(a, rules.switchAt + rules.blindSeconds);
+        if (a.edges.throw && a.scans && released && now >= a.blindUntil) scan(this, a, now);
+      } else {
+        if (this.frames === (rules.switchAt - 1) * tickRate) a.flashes++;
+        if (switchNow) {
+          clearClone(this, a);
+          cycleDisguise(this, a, now, true);
+          a.hunt = null;
+        } else if (canAct(a.state) && (a.bot ? a.changeNext : a.edges.reload)) cycleDisguise(this, a, now);
+        if (canAct(a.state)) disguiseActions(this, a, now, released);
+      }
     }
     this.simulate(now);
     if (this.state.phase === 'warmup') {
       // Actor separation can push a stationary hunter even without any input.
       for (const a of this.actors.values()) {
-        if (a.spec.gun) Object.assign(a.body, a.start, { vx: 0, vy: 0, vz: 0 });
+        if (a.spec.gun && live(a)) Object.assign(a.body, a.start, { vx: 0, vy: 0, vz: 0 });
       }
       return;
     }
@@ -190,18 +303,37 @@ export class PropHuntMatch extends ArenaMatch {
   }
   snapshot() {
     const view = super.snapshot();
+    view.players = view.players.filter(p => p.status !== 'idle');
     const hunt = view.hunt = { hunters: 0, hiders: 0 };
     for (const p of view.players) {
       if (p.status === 'alive') hunt[p.role === 'hunter' ? 'hunters' : 'hiders']++;
     }
+    if (this.lobby) hunt.waiting = true;
     return view;
   }
   personal(id) {
     const view = super.personal(id);
     const a = this.actors.get(id);
-    if (a?.huntHit && this.state.time - a.huntHit.at < 0.5) view.huntHit = a.huntHit;
-    if (a?.state.role === 'hider') {
+    if (!a) return view;
+    if (a.spec.gun) {
+      view.blind = Math.max(0, a.blindUntil - this.state.time);
+      view.scans = a.scans;
+      if (!view.blind && live(a)) {
+        if (a.calls.length) view.calls = a.calls;
+        if (this.scan?.until > this.state.time) view.markers = scanMarkers(this);
+      }
+    }
+    if (this.state.winner === 'infected') {
+      view.markers = [...this.actors.values()].filter(p => p.form && live(p))
+        .map(p => [p.body.x, p.body.y + p.body.height / 2, p.body.z]);
+    }
+    if (a.huntHit && this.state.time - a.huntHit.at < 0.5) view.huntHit = a.huntHit;
+    if (a.state.role === 'hider') {
       view.form = a.form;
+      view.rerolls = a.rerolls;
+      view.frozen = a.anchored;
+      view.flashes = a.flashes;
+      view.clone = !!(a.clone || a.pendingClone);
       view.formReadyAt = a.formReadyAt ?? 0;
       view.formHintUntil = a.formHintUntil ?? 0;
       view.formHint = view.formHintUntil > this.state.time ? a.formHint : '';

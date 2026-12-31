@@ -75,12 +75,12 @@ test('Pyramid bots hide before release, patrol, and land real weapon hits across
     const hunters = all.filter(a => a.state.role === 'hunter'), hiders = all.filter(a => a.state.role === 'hider');
     const starts = new Map(all.map(a => [a, { ...a.body }]));
     const travel = a => Math.hypot(a.body.x - starts.get(a).x, a.body.z - starts.get(a).z);
-    for (let i = 1; i < 20 * tickRate; i++) game.step();
+    for (let i = 1; i < 60 * tickRate; i++) game.step();
     assert.equal(game.state.phase, 'warmup');
     assert.ok(hunters.every(a => !a.shots && !travel(a)));
     assert.ok(hiders.every(a => travel(a) > 2 && Math.hypot(a.body.vx, a.body.vz) < 0.1));
     const walked = new Map(hunters.map(a => [a, 0]));
-    while (!game.state.winner && game.frames < 110 * tickRate) {
+    while (!game.state.winner && game.frames < 360 * tickRate) {
       game.step();
       for (const a of hunters) {
         walked.set(a, walked.get(a) + travel(a));
@@ -102,7 +102,7 @@ test('Hiders clear the west ledges, guarded balcony and crate jumps, then change
     const hiders = [...game.actors.values()].filter(a => a.state.role === 'hider');
     const previous = new Map(hiders.map(a => [a, { form: a.form, ready: 0 }]));
     let jumps = 0;
-    for (let i = 1; i < 20 * tickRate; i++) {
+    for (let i = 1; i < 60 * tickRate; i++) {
       game.step();
       if (target.input.jump) jumps++;
       for (const a of hiders) {

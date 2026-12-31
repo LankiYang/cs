@@ -14,7 +14,7 @@ const bindings = mapRegistry.maps.filter(scene => scene.format === 'glb').flatMa
     root: resourceRoot,
     assets: Object.values(sceneFiles(scene.id)),
     flag: flags[mode],
-    map: { ...arenaMaps[route], primaryWeapons: arenaPrimaries },
+    map: { ...arenaMaps[route], primaryWeapons: matchModes.modes[mode].fixedPrimary ? [matchModes.modes[mode].fixedPrimary] : arenaPrimaries },
     mode,
     env: { INFECTION_MAP: scene.key, ARENA_MODE: mode },
   }))

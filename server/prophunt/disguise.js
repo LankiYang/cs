@@ -1,3 +1,6 @@
+import { matchModes } from '../../shared/match-modes.js';
+import { huntHp, huntRules } from '../../shared/prophunt.js';
+import { clearClone } from './abilities.js';
 import { useCooldown } from '../engine/actor-effects.js';
 import { huntForms } from '../../shared/entity-forms.js';
 import { createPlayerState, isHullClear } from '../../shared/physics.js';
@@ -48,28 +51,35 @@ function placeScenery(match) {
   }
 }
 
+export function prepareDisguise(match, a) {
+  // Some player spawns sit against a stair riser. Prefer a free pad with
+  // space for every form, without changing spawn data for other modes.
+  const fits = () => huntForms.every(shape =>
+    isHullClear(a.body, shape.height, shape) && match.fitsForm(a, shape));
+  if (!fits()) {
+    const original = a.body;
+    for (const spawn of match.map.spawns) {
+      a.body = createPlayerState(spawn);
+      if (fits()) break;
+      a.body = original;
+    }
+  }
+  a.formReadyAt = a.formHintUntil = 0;
+  a.formHint = '';
+  const options = { form: huntForms[Math.floor((match.roll?.() ?? 0) * huntForms.length)].id, visibleTo: hidden };
+  a.state.maxHp = a.state.hp = huntHp[options.form];
+  Object.assign(a, { rerolls: huntRules.rerolls, flashes: 1, flashReady: 0, stillAt: 0,
+    nextCall: huntRules.tauntEvery + matchModes.modes.prophunt.hideSeconds, callReady: 0 });
+  if (!match.setEntityView(a.id, options)) {
+    match.relocate(a);
+    if (!match.setEntityView(a.id, options)) throw Error('No valid disguise spawn');
+  }
+}
+
 export function setupDisguises(match) {
   for (const a of match.actors.values()) {
     if (a.state.role !== 'hider' || a.state.status !== 'alive') continue;
-    // Some player spawns sit against a stair riser. Prefer a free pad with
-    // space for every form, without changing spawn data for other modes.
-    const fits = () => huntForms.every(shape =>
-      isHullClear(a.body, shape.height, shape) && match.fitsForm(a, shape));
-    if (!fits()) {
-      const original = a.body;
-      for (const spawn of match.map.spawns) {
-        a.body = createPlayerState(spawn);
-        if (fits()) break;
-        a.body = original;
-      }
-    }
-    a.formReadyAt = a.formHintUntil = 0;
-    a.formHint = '';
-    const options = { form: huntForms[0].id, visibleTo: hidden };
-    if (!match.setEntityView(a.id, options)) {
-      match.relocate(a);
-      if (!match.setEntityView(a.id, options)) throw Error('No valid disguise spawn');
-    }
+    prepareDisguise(match, a);
   }
   placeScenery(match);
 }
@@ -81,16 +91,32 @@ export function revealDisguises(match) {
   }
 }
 
-export function cycleDisguise(match, a, now) {
+export function cycleDisguise(match, a, now, forced = false) {
   if (a?.state.role !== 'hider' || a.state.status !== 'alive') return false;
   const { phase } = match.state;
   if (phase !== 'warmup' && phase !== 'active') return false;
+  if (!forced && a.rerolls === 0) return false;
+  if (forced) a.formReadyAt = 0;
   return useCooldown(a, 'formReadyAt', now, cooldown, () => {
     const index = huntForms.findIndex(form => form.id === a.form);
     if (index < 0) return false;
-    const next = huntForms[(index + 1) % huntForms.length];
+    const offset = 1 + Math.floor((match.roll?.() ?? 0) * (huntForms.length - 1));
+    let next = huntForms[(index + offset) % huntForms.length];
     const visibleTo = phase === 'warmup' ? hidden : null;
-    const changed = match.setEntityView(a.id, { form: next.id, visibleTo });
+    let changed = match.setEntityView(a.id, { form: next.id, visibleTo });
+    if (forced && !changed) {
+      for (const candidate of huntForms) if (candidate.id !== a.form &&
+          match.setEntityView(a.id, { form: candidate.id, visibleTo })) {
+        next = candidate;
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      if (!forced && Number.isInteger(a.rerolls)) a.rerolls--;
+      a.state.maxHp = a.state.hp = huntHp[next.id];
+      clearClone(match, a);
+    }
     a.formHintUntil = now + 1.5;
     a.formHint = changed ? '已变成' + next.name : '空间不足，移到空处再变形';
     return changed;

@@ -333,7 +333,8 @@ async function createHost({
           if (!room) {
             if (rooms.size >= maxRooms) throw Error('服务器当前房间数量已达上限');
             room = new Room(newRoomCode(rooms), {
-              mode, map, nav, catalog, roster, behavior, sceneProps, password, winTarget: join.winTarget, antiCheat, telemetry,
+              mode, map, nav, catalog, roster, behavior, sceneProps, password, winTarget: join.winTarget,
+              ...(rules.botLimit != null && { bots: join.bots }), antiCheat, telemetry,
             });
           }
           const clientIpHash = gateway && /^[a-f0-9]{12}$/.test(request.headers['x-cs2-client-ip-hash'])
@@ -367,6 +368,9 @@ async function createHost({
             if (gateway && Number.isFinite(msg.b)) socket.gatewayBufferedBytes = Math.max(0, msg.b);
           }
           else if (msg?.type === 'input') room.input(peer, msg);
+          else if (msg?.type === 'setBots' && rules.botLimit != null) {
+            socket.send(JSON.stringify({ type: 'botsUpdated', ...room.setBots(peer, msg.bots) }));
+          }
           else if (msg?.type === 'chat') {
             const result = room.chat(peer, msg);
             if (!result.ok) socket.send(JSON.stringify({ type: 'error', code: 'CHAT_REJECTED', message: result.message }));

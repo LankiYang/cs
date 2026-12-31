@@ -101,6 +101,7 @@ function fireGun(a, targets, gun, signal, queue, history, sceneProps, factions) 
     origin: point(origin),
     ...(pellets.length === 1 ? pellets[0] : { pellets }),
   });
+  if (a.spec.missDamage && !results.size) queue(a, null, 'miss');
   const shotDamage = damage => Math.min(1000, Math.max(1, Math.round(damage * (a.kit.power > a.now ? 1.35 : 1))));
   // All pellets see the same cover, even when the first pellet would destroy it.
   if (propDamage) for (const [item, damage] of propDamage) sceneProps.damage(item.id, shotDamage(damage));
@@ -191,7 +192,9 @@ export function combat(a, targets, queue, signal, utility, history, sceneProps =
     } else {
       victims = targets.filter(t => (!meleeTarget || t.id === meleeTarget) && factions.between(a, t) === 'hostile');
     }
-    for (const t of withinArc(a, victims, profile, sceneProps?.items, !!(breach || meleeTarget))) {
+    const hits = withinArc(a, victims, profile, sceneProps?.items, !!(breach || meleeTarget));
+    if (spec.missDamage && !hits.some(t => !t.item)) queue(a, null, 'miss');
+    for (const t of hits) {
       if (t.item) sceneProps.damage(t.item.id, (spec.claw ?? spec.blade)[+heavy]);
       else queue(a, t, spec.claw ? 'claw' : 'blade', { heavy, impulse: 1.3 });
     }

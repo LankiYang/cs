@@ -25,10 +25,10 @@ function input(m, id, fields) {
   return m.input(id, { seq: a.lastSeq + 1, round: m.round, life: a.state.life, ...fields });
 }
 function startSearch(m) {
-  m.frames = tickRate * 20 - 1;
+  m.frames = tickRate * 60 - 1;
   m.step();
   assert.equal(m.state.phase, 'active');
-  assert.equal(m.remainingSeconds, 90);
+  assert.equal(m.remainingSeconds, 300);
 }
 function visible(m, viewer) {
   const { masked } = m.entityViews.scope(m.actors.get(viewer));
@@ -62,6 +62,7 @@ test('a disguised mover cannot pass through a frozen hunter or push it on the re
 test('private hits combine a lethal and a nonlethal blast without disclosing the targets', () => {
   const m = occupied();
   startSearch(m);
+  for (const id of ['1','3']) m.actors.get(id).state.hp = 100;
   m.resolve(m.state.time, [shot('1'), { ...shot('3'), damage: 47 }]);
   const { huntHit } = m.personal('2');
   assert.deepEqual(huntHit, { at: m.state.time, seq: m.serial, kills: 1, damage: 147 });
@@ -92,12 +93,14 @@ test('masked listeners hear gunfire and grenades across disguise changes without
   const before = rx.accept(frame.state);
   assert.deepEqual(before.events.map(e => e.shotId), [12]);
   fire(13);
-  assert.ok(m.setEntityView('3', { form: huntForms[1].id }));
+  const disguised = [...m.actors.values()].find(a => a.form && a.id !== '1');
+  const other = huntForms.find(f => f.id !== disguised.form);
+  assert.ok(m.setEntityView(disguised.id, { form: other.id }));
   fire(14);
   for (const kind of ['throw', 'bounce', 'blast'])
     m.signal(kind, kind === 'bounce' ? 0 : '2', { at: [4, 5, 6], target: '3' });
-  m.signal('shot', '3', { shotId: 15 });
-  m.signal('hit', '3', { by: '2' });
+  m.signal('shot', disguised.id, { shotId: 15 });
+  m.signal('hit', disguised.id, { by: '2' });
   m.frames += 2;
   r.publish();
   const after = rx.accept(frame.state);
@@ -108,20 +111,20 @@ test('masked listeners hear gunfire and grenades across disguise changes without
   ].map((event, index) => ({ seq: before.events[0].seq + index + 1, ...event })));
 });
 
-test('observer counts and team-relative scores survive hidden seats and a side swap', () => {
+test('observer counts and role scores survive hidden seats and a side swap', () => {
   const state = { round: 2, phase: 'warmup', players: [], time: 1, hunt: { hunters: 4, hiders: 3 } };
   const me = localViewer(state, '1', true, [0, 0]);
   const result = arenaFrame({ mode: 'prophunt', state, me, waiting: true, teamOf: () => 'CT' });
   assert.deepEqual(result.snapshot.scores, { CT: 4, T: 3 });
   assert.equal(result.viewer.alive, false);
   const wins = { survivors: 1, infected: 0 };
-  assert.match(huntStatus(state, { role: 'hunter' }, false, wins, 2).phase, /我方 0 : 1/);
-  assert.match(huntStatus(state, { role: 'hider' }, false, wins, 2).phase, /我方 1 : 0/);
+  assert.match(huntStatus(state, { role: 'hunter' }, false, wins, 2).phase, /猎人 1 : 0 躲藏/);
+  assert.match(huntStatus(state, { role: 'hider' }, false, wins, 2).phase, /猎人 1 : 0 躲藏/);
   const actions = arenaTouchActions({ alive: true, warm: true, action: disguiseAction, disguised: true });
-  assert.ok(actions.fire.hidden && actions.altFire.hidden && actions.buy.hidden && actions.reload.hidden);
-  assert.equal(actions.inspect.label, '变形');
+  assert.ok(actions.fire.disabled && actions.altFire.disabled && actions.buy.hidden && actions.reload.required);
+  assert.equal(actions.inspect.label, '分身');
   const hider = { role: 'hider', form: huntForms[0].id, status: 'alive' };
-  assert.equal(huntPrompt(state, hider, { formReadyAt: 0 }, false, () => 'Q'), 'Q → 日轮石座');
+  assert.match(huntPrompt(state, hider, { formReadyAt: 0, rerolls: 3 }, false, () => 'Q'), /Q 变形 ×3/);
   assert.equal(huntPrompt(state, hider, { formHint: '空间不足' }, true), '空间不足');
 });
 
@@ -130,15 +133,15 @@ test('eight bot seats switch sides together and only the owner can see their hid
     const m = create({ round });
     assert.ok(m instanceof ArenaMatch);
     assert.equal(m.actors.size, 8);
-    assert.deepEqual(m.snapshot().hunt, { hunters: 4, hiders: 4 });
+    assert.deepEqual(m.snapshot().hunt, { hunters: 2, hiders: 6 });
     for (const [id, a] of m.actors) {
-      const hides = Number(id) % 2 === round % 2;
+      const hides = !(round === 1 ? ['2','6'] : ['1','5']).includes(id);
       assert.equal(a.bot, true);
       assert.equal(a.state.role, hides ? 'hider' : 'hunter');
       assert.equal(a.spec, huntRoles[a.state.role]);
       assert.equal(a.spec.team, hides ? 'infected' : 'human');
       assert.equal(Boolean(a.kit), !hides);
-      if (hides) assert.equal(m.personal(id).form, huntForms[0].id);
+      if (hides) assert.ok(huntForms.some(f => f.id === m.personal(id).form));
       const view = visible(m, id);
       assert.equal(view.props.length, 0);
       assert.deepEqual(view.players.filter(p => p.role === 'hider').map(p => p.id), hides ? [id] : []);
@@ -146,11 +149,11 @@ test('eight bot seats switch sides together and only the owner can see their hid
   }
 });
 
-test('the hiding clock freezes hunter movement and buffers no attacks, but permits purchases', () => {
+test('the hiding clock freezes hunter movement and buffers no attacks, with fixed weapons', () => {
   const m = occupied(), a = m.actors.get('2'), h = m.actors.get('1');
   const start = { ...a.body };
-  assert.equal(m.remainingSeconds, 20);
-  assert.ok(m.buy(a.id, 'p90').ok);
+  assert.equal(m.remainingSeconds, 60);
+  assert.equal(m.buy(a.id, 'p90').ok, false);
   assert.equal(m.buy(h.id, 'p90').ok, false);
   assert.equal(m.refund(a.id).ok, false);
   const actions = { jump: true, right: 1, fire: true, alt: true, throw: true, crouch: true };
@@ -164,17 +167,17 @@ test('the hiding clock freezes hunter movement and buffers no attacks, but permi
   m.resolve(m.state.time, [shot('1')]);
   assert.equal(h.state.hp, h.state.maxHp);
   assert.ok(input(m, '2', actions));
-  m.frames = tickRate * 20 - 2;
+  m.frames = tickRate * 60 - 2;
   m.step();
   assert.equal(m.state.phase, 'warmup');
   assert.equal(visible(m, '2').props.length, 0);
   assert.ok(input(m, '2', actions));
   m.step();
   assert.equal(m.state.phase, 'active');
-  assert.equal(m.remainingSeconds, 90);
+  assert.equal(m.remainingSeconds, 300);
   assert.equal(m.buy('2', 'm4a4').ok, false);
   const view = visible(m, '2');
-  assert.equal(view.props.length, 4);
+  assert.equal(view.props.length, 6);
   assert.ok(view.players.every(p => p.role === 'hunter'));
   for (const p of view.props) {
     assert.deepEqual(Object.keys(p), ['id', 'form', 'x', 'y', 'z']);
@@ -189,20 +192,21 @@ test('the hiding clock freezes hunter movement and buffers no attacks, but permi
   assert.equal(m.events.some(e => ['swing', 'heavy', 'throw', 'shot'].includes(e.kind)), false);
 });
 
-test('skill edges work in both phases, preserve the cooldown and never change visibility on transfer', () => {
+test('reroll edges work in both phases, preserve the cooldown and never change visibility on transfer', () => {
   const m = occupied(), a = m.actors.get('1');
-  assert.ok(input(m, '1', { skill: true }));
-  assert.ok(input(m, '1', { skill: false }));
+  const initial = a.form;
+  assert.ok(input(m, '1', { reload: true }));
+  assert.ok(input(m, '1', { reload: false }));
   m.step();
   const own = m.personal('1');
-  assert.equal(own.form, huntForms[1].id);
+  assert.notEqual(own.form, initial);
   assert.ok(own.formReadyAt > m.state.time);
-  assert.ok(input(m, '1', { skill: true }));
+  assert.ok(input(m, '1', { reload: true }));
   m.step();
   assert.equal(m.personal('1').form, own.form);
   assert.equal(visible(m, '2').props.length, 0);
   m.link('1', false);
-  assert.equal(input(m, '1', { skill: true }), false);
+  assert.equal(input(m, '1', { reload: true }), false);
   m.resetEntityView(a);
   m.release('1');
   assert.equal(a.bot, true);
@@ -210,23 +214,25 @@ test('skill edges work in both phases, preserve the cooldown and never change vi
   assert.equal(visible(m, '2').props.length, 0);
   m.link('1', true);
   startSearch(m);
-  assert.ok(input(m, '1', { skill: true }));
+  assert.ok(input(m, '1', { reload: true }));
   m.step();
-  assert.equal(a.form, huntForms[2].id);
+  assert.notEqual(a.form, own.form);
+  const changed = a.form;
   const alias = visible(m, '2').props.find(p => p.form === a.form).id;
   m.relocate(a);
-  assert.equal(a.body.height, huntForms[2].height);
+  assert.equal(a.body.height, huntForms.find(f => f.id === changed).height);
   assert.equal(visible(m, '2').props.find(p => p.form === a.form).id, alias);
   // Holding the key through cooldown expiry must not trigger another change.
   while (m.state.time < a.formReadyAt) {
-    assert.ok(input(m, '1', { skill: true }));
+    assert.ok(input(m, '1', { reload: true }));
     m.step();
   }
-  assert.equal(a.form, huntForms[2].id);
-  assert.ok(input(m, '1', { skill: false }));
-  assert.ok(input(m, '1', { skill: true }));
+  assert.equal(a.form, changed);
+  assert.ok(input(m, '1', { reload: false }));
+  assert.ok(input(m, '1', { reload: true }));
   m.step();
-  assert.equal(a.form, huntForms[0].id);
+  assert.notEqual(a.form, changed);
+  assert.equal(a.rerolls, 0);
 });
 
 test('gunfire hits the prop and elimination survives disconnect, bot takeover and a late replacement', () => {
@@ -241,13 +247,13 @@ test('gunfire hits the prop and elimination survives disconnect, bot takeover an
   m.step();
   assert.equal(a.shots, 1);
   assert.deepEqual(facts.map(e => [e.kind, e.id, e.by, e.points]), [['hit', '1', '2', 0], ['eliminate', '1', '2', 1]]);
-  assert.deepEqual(m.snapshot().hunt, { hunters: 4, hiders: 3 });
-  assert.equal(visible(m, '2').props.length, 3);
+  assert.deepEqual(m.snapshot().hunt, { hunters: 2, hiders: 5 });
+  assert.equal(visible(m, '2').props.length, 5);
   const ammo = a.kit.slots[0].ammo;
   m.link('2', false);
   m.release('2');
   m.link('2', true, 'p90');
-  assert.equal(m.personal('2').kit.slots[0].id, 'ak47');
+  assert.equal(m.personal('2').kit.slots[0].id, 'm4a1');
   assert.equal(m.personal('2').kit.slots[0].ammo, ammo);
   m.link('1', false);
   m.link('1', true);
@@ -264,19 +270,19 @@ test('gunfire hits the prop and elimination survives disconnect, bot takeover an
     { ...shot('3'), life: 2 }, { ...shot('3'), targetLife: 2 },
   ]);
   assert.equal(facts.length, 2);
-  m.resolve(m.state.time, ['3', '5', '7'].map(shot));
+  m.resolve(m.state.time, ['3','4','5','7','8'].map(shot));
   m.step();
   assert.equal(m.state.winner, 'survivors');
-  assert.equal(a.state.score, 4);
+  assert.equal(a.state.score, 6);
   assert.equal(m.remainingSeconds, 0);
   assert.equal(input(m, '2', { fire: true }), false);
 });
 
-test('at 110 seconds only surviving hiders score, once, with no supplies or automatic revival', () => {
+test('at 360 seconds only surviving hiders score, once, with no supplies or automatic revival', () => {
   const m = occupied();
   startSearch(m);
   m.resolve(m.state.time, [shot('1')]);
-  m.frames = tickRate * 110 - 2;
+  m.frames = tickRate * 360 - 2;
   m.step();
   assert.equal(m.state.winner, null);
   assert.equal(m.remainingSeconds, 1);
@@ -285,8 +291,8 @@ test('at 110 seconds only surviving hiders score, once, with no supplies or auto
   assert.equal(m.state.winner, 'infected');
   assert.equal(m.remainingSeconds, 0);
   m.step();
-  assert.equal(m.state.time, 110);
+  assert.equal(m.state.time, 360);
   assert.deepEqual(m.snapshot().drops, []);
-  assert.deepEqual(m.state.players.map(p => p.score), [0, 1, 1, 0, 1, 0, 1, 0]);
+  assert.deepEqual(m.state.players.map(p => p.score), [0, 1, 1, 1, 1, 0, 1, 1]);
   assert.equal(m.events.filter(e => e.kind === 'result').length, 1);
 });

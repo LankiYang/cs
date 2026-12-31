@@ -535,7 +535,7 @@ export function controls({
   }
   let lastState,
     observing = false;
-  function update({ kit, alive, canCycle, warm, winner, action, near, disguised }) {
+  function update({ kit, alive, canCycle, warm, winner, action, near, disguised, hunt }) {
     observing = !alive;
     hasKit = !!kit;
     skill = action;
@@ -550,7 +550,7 @@ export function controls({
       slot,
       warm,
       winner,
-      action?.label,
+      action?.label, hunt?.scans, hunt?.flashes, hunt?.frozen, hunt?.rerolls, hunt?.clone,
       disguised,
       !!kit,
       !!near,
@@ -565,13 +565,13 @@ export function controls({
       alive,
       slot: kit ? slot + 1 : 3,
       slots: kit ? [1, 2, 3, 4] : [],
-      combat: alive && !warm && !winner,
+      combat: alive && (disguised || !warm) && !winner,
       moving: alive && !winner,
-      equipment: alive && hasKit,
+      equipment: alive && (hasKit || disguised),
       spectator: !alive,
       canCycle,
       actions: {
-        ...arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }),
+        ...arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised, hunt }),
         chatTeam: { hidden: !radioEnabled },
       },
     });

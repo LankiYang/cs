@@ -4,7 +4,7 @@
  * the underlying <select> element synchronized in DOM for full JS & test compatibility.
  */
 
-export function upgradeSelect(select, { variant = 'pills', compact = false } = {}) {
+export function upgradeSelect(select, { variant = 'pills', compact = false, presets } = {}) {
   if (!select || select.dataset.tacticalUpgraded === '1') return select?._tacticalControl || null;
   select.dataset.tacticalUpgraded = '1';
   select.hidden = true;
@@ -85,7 +85,7 @@ export function upgradeSelect(select, { variant = 'pills', compact = false } = {
 
     const quickRow = document.createElement('div');
     quickRow.className = 'tac-stepper-quick';
-    for (const [val, label] of [['0', '0 名 · 纯真人'], ['5', '5 名 · 3v3'], ['9', '9 名 · 5v5 满员']]) {
+    for (const [val, label] of presets ?? [['0', '0 名 · 纯真人'], ['5', '5 名 · 3v3'], ['9', '9 名 · 5v5 满员']]) {
       if (!options.some(o => o.value === val)) continue;
       const chip = document.createElement('button');
       chip.type = 'button';

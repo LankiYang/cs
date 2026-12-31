@@ -43,6 +43,7 @@ import { CS2_BASE_FOV, DEFAULT_SENSITIVITY, cs2FovToVertical, DEFAULT_CROSSHAIR,
 import { Crosshair } from './crosshair.js';
 import {mountBotSettings} from './bot-settings.js';
 import {BOT_DIFFICULTIES,normalizeBotDifficulty,botDifficultyName} from '../shared/bot-difficulty.js';
+import {matchModes} from '../shared/match-modes.js';
 import {isAllowedWinTarget,roomTimeLimitSeconds,QUICK_JOIN_WIN_TARGETS} from '../shared/match-rules.js';
 import {isAutoSwitchableJoinError,wsUrlForOrigin} from '../shared/quick-join-rank.js';
 import { mountSettings, mountMatchSettings } from './settings-ui.js';
@@ -220,7 +221,8 @@ const clientIntegrity=createClientIntegrity();
 const framePacer=new FramePacer();
 function useRtc(){return !isOfflineLocal&&new URLSearchParams(location.search).get('transport')==='udp'&&privateMap?.rtcEnabled!==false;}
 const requestedPrimary=arena && (new URLSearchParams(location.search).get('primary')||preferences.readJSON('duskrain.map-graphics.v1')?.primary);
-const arenaWeapon=arenaPrimary(requestedPrimary);
+const arenaRule=matchModes.modes[arenaMode];
+const arenaWeapon=arenaRule?.fixedPrimary ?? arenaPrimary(requestedPrimary);
 const audio=new GameAudio({context:globalThis.__DUSTII_BOOT_AUDIO_CONTEXT__||null,
   initialBanks:arena?[arenaWeapon,'deagle','knife','bodyHit','kill','headHit','heExplosion']:null});
 delete globalThis.__DUSTII_BOOT_AUDIO_CONTEXT__;
@@ -407,6 +409,7 @@ function recoverConnection(event,options){
 }
 
 function arenaMatch(){
+  const requestedBots=new URLSearchParams(location.search).get('bots');
   let totalRounds=Number(new URLSearchParams(location.search).get('winTarget'));
   let round,room,weapon=arenaWeapon,seat,watchdog,inputTimer,lastFrame;
   function disconnect(){
@@ -461,6 +464,7 @@ function arenaMatch(){
     lastFrame=performance.now();
     bindJoin(ws,entry,token=>{
       send({...joinFields(round.touch,token),mode:arenaMode,version:arenaProtocol,propMoves:1,
+        ...(!room&&arenaRule?.botLimit!=null&&/^[0-9]$/.test(requestedBots)&&Number(requestedBots)<=arenaRule.botLimit?{bots:Number(requestedBots)}:{}),
         ...(!room&&isAllowedWinTarget(arenaMode,totalRounds)?{winTarget:totalRounds}:{}),
         room,existing:!!room,resumeToken:resume,resumeOnly:Boolean(seat&&matchSession.recovering),weapon,password:pendingRoomPassword});
     });

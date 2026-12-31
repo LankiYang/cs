@@ -49,7 +49,11 @@ export function initArenaPhysics({ key, ladders, boxes, walls = [] }, positions)
 
 export function stepRole(body, input, jumpScale, formId = null, props = []) {
   const grounded = body.grounded;
-  stepPlayer(body, input, 1 / tickRate, entityForm(formId), propCollision(props));
+  // Prop precision movement is predicted and simulated with identical controls.
+  const shape = entityForm(formId);
+  if (shape && shape.id !== 'crate' && input.walk && grounded)
+    input = { ...input, speedScale: (input.speedScale ?? 1) * (input.jump ? 0.08 : 0.35), jump: false };
+  stepPlayer(body, input, 1 / tickRate, shape, propCollision(props));
   if (grounded && !body.grounded && body.vy > JUMP_SPEED - 1)
     body.vy += JUMP_SPEED * (Math.sqrt(jumpScale) - 1);
 }

@@ -67,12 +67,12 @@ export function arenaFrame({ mode, presentation = mode && arenaPresentation(mode
       tick: state.tick,
       time: now * 1000,
       round: { phase: state.phase, number: state.round },
-      ...(presentation?.snapshot?.(state, scores) ?? { scores }),
+      ...(presentation?.snapshot?.(state, scores, me) ?? { scores }),
     },
   };
 }
 
-export function arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised }) {
+export function arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised, hunt }) {
   const slot = { hidden: !kit };
   return {
     buy: { hidden: !alive, disabled: !warm },
@@ -86,8 +86,18 @@ export function arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, 
     knife: slot,
     bomb: { hidden: true },
     fire: alive && !kit ? { label: '轻击' } : undefined,
+    ...(hunt && {
+      buy: { hidden: true },
+      interact: { hidden: !kit || !warm, label: '换点' },
+      utility: { hidden: !kit, label: '扫描 ×' + hunt.scans, disabled: !hunt.scans || warm },
+    }),
     ...(disguised && alive && {
-      buy: { hidden: true }, fire: { hidden: true }, altFire: { hidden: true }, reload: { hidden: true },
+      buy: { hidden: true },
+      fire: { label: '闪光 ×' + (hunt?.flashes ?? 0), disabled: warm || !hunt?.flashes },
+      altFire: { label: '鸣叫', disabled: warm },
+      reload: { label: '变形 ×' + (hunt?.rerolls ?? 0), disabled: !hunt?.rerolls, required: true },
+      interact: { label: hunt?.frozen ? '解锁' : '固定' },
+      inspect: { ...action, disabled: !!hunt?.clone },
     }),
   };
 }

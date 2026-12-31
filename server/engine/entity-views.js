@@ -35,6 +35,7 @@ export class EntityViews {
 
   #representation(viewer, entry) {
     if (entry.actor === viewer) return 'player';
+    if (viewer?.spec?.watchTeam && viewer.state.status === 'out' && viewer.spec === entry.actor.spec) return 'player';
     if (entry.visibleTo && (!viewer || entry.visibleTo(viewer, entry.actor) !== true)) return 'hidden';
     return entry.form ? 'object' : 'player';
   }

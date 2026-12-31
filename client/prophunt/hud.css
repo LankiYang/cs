@@ -17,3 +17,14 @@
   padding: 0.35em 0.75em;
   white-space: nowrap;
 }
+#hunt-blind:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: #dce4ed;
+  color: #152333;
+  font: bold 22px system-ui;
+  pointer-events: none;
+}
