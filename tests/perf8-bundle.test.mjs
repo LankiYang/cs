@@ -79,7 +79,7 @@ test('P8B1 bundle parser validates header, slices, precision scale, and breakabl
     }
     verified++;
   }
-  assert.ok(verified >= 1, 'Expected at least 1 map.p8b bundle to validate');
+  assert.equal(verified, ALL_PERF8_MAPS.length, 'Run npm run setup:local -- --maps-only to install all Perf.8 maps');
 });
 
 test('static-runtime and privateConfig resolve bundledPerf8Maps seamlessly for unmodified servers', () => {

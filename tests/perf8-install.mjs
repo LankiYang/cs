@@ -89,6 +89,13 @@ test('an old base marker cannot skip an upgrade, or expose a partial one', async
   await cli('--keep-downloads');
   await cli('--check-maps');
   const data = JSON.parse(await readFile(manifest, 'utf8'));
+  assert.equal(data.schemaVersion, 3);
+  assert.equal(data.totalBrBytes, fixture.maps.de_dust2.totalBrBytes);
+  const original = await readFile(manifest, 'utf8');
+  await save(manifest, JSON.stringify({ ...data, schemaVersion: 2 }));
+  await assert.rejects(cli('--check-maps'), /清单/);
+  await cli('--keep-downloads');
+  assert.equal(await readFile(manifest, 'utf8'), original);
   assert.equal(data.perf8.path, paths.perf8);
   assert.equal(data.physics.path, paths.physics);
   assert.equal(data.mesh.path, paths.mesh);

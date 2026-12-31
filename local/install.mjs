@@ -59,7 +59,7 @@ async function download(release) {
       while (next < chunks.length) {
         const chunk = chunks[next++];
         if (!existsSync(chunk.file) || (await stat(chunk.file)).size !== chunk.end - chunk.start + 1) {
-          const status = await run('curl', ['-fLsS', '--retry', '4', '--retry-delay', '1', '--connect-timeout', '15', '--max-time', '240', '--range', chunk.start + '-' + chunk.end, '-o', chunk.file, '-w', '%{http_code}', url], true);
+          const status = await run('curl', ['-fLsS', '--retry', '4', '--retry-delay', '1', '--connect-timeout', '15', '--max-time', '600', '--range', chunk.start + '-' + chunk.end, '-o', chunk.file, '-w', '%{http_code}', url], true);
           if (status !== '206' || (await stat(chunk.file)).size !== chunk.end - chunk.start + 1) throw Error('Invalid byte range for ' + release.name);
         }
         completedBytes += chunk.end - chunk.start + 1;

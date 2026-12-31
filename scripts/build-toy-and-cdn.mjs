@@ -168,6 +168,10 @@ for (const name of licenseFiles.slice(1)) {
   }
 }
 
+if (growth && toyMapsMode !== 'none') {
+  const { syncPerf8Maps } = await import('../local/perf8-maps.mjs');
+  await syncPerf8Maps({ root: MAPS_SRC, cache: '.downloads', check: true });
+}
 const catalogBytes = toyArenaCatalog(fs.readFileSync(path.join(MAPS_SRC, 'catalog.json')), arenaPlan);
 fs.rmSync(TOY_OUT, { recursive: true, force: true });
 fs.mkdirSync(TOY_OUT, { recursive: true });

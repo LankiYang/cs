@@ -44,6 +44,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node --test tests/perf8-install.mjs
       - name: Supply a flat test floor for the equipment WebSocket room
         run: |
           mkdir -p public/assets/map

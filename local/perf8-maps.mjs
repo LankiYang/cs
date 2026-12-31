@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import lock from '../config/perf8-maps.json' with { type: 'json' };
 import { PERFORMANCE_MAPS } from '../shared/performance-map-pool.js';
@@ -24,9 +24,15 @@ export function hasBaseMaps(root) {
       .every(file => existsSync(path.join(root, id, file))));
 }
 
+function manifestFor(id, pin) {
+  const { mesh, physics, perf8, totalBrBytes, totalGzBytes } = pin;
+  return { schemaVersion: 3, id, mesh: { path: files.mesh, ...mesh },
+    physics: { path: files.physics, ...physics }, totalBrBytes, totalGzBytes,
+    perf8: { path: files.perf8, ...perf8 } };
+}
+
 function manifestMatches(data, id, pin) {
-  return data?.schemaVersion === 2 && data.id === id && Object.entries(files).every(([key, file]) =>
-    data[key]?.path === file && data[key].sha256 === pin[key].sha256 && data[key].bytes === pin[key].bytes);
+  return isDeepStrictEqual(data, manifestFor(id, pin));
 }
 
 // Startup stays offline. setup:maps and maps:check also verify every digest.
@@ -62,7 +68,7 @@ async function fetchPinned(source, relative, target, pin) {
       const url = new URL(relative, source.endsWith('/') ? source : source + '/');
       url.searchParams.set('v', pin.sha256);
       await run('curl', ['--proto', '=https', '-fsSL', '--compressed', '--connect-timeout', '15',
-        '--max-time', '240', '--retry', '3', '--max-filesize', String(pin.bytes), '-o', temp, url.href]);
+        '--max-time', '600', '--retry', '3', '--max-filesize', String(pin.bytes), '-o', temp, url.href]);
     } else {
       await copyFile(path.join(source, relative), temp);
     }
@@ -119,7 +125,7 @@ export async function syncPerf8Maps({ root, cache, downloadOnly = false, check =
   const cacheDir = path.join(cache, 'perf8');
   for (const { id } of PERFORMANCE_MAPS) {
     const dir = path.join(root, id), pin = lock.maps[id];
-    const next = { schemaVersion: 2, id };
+    const next = manifestFor(id, pin);
     if (!downloadOnly) {
       const ready = readJson(path.join(dir, 'READY.json'));
       if (ready.id !== id || ready.gameplaySha256 !== pin.sourceSha256 ||
@@ -129,7 +135,6 @@ export async function syncPerf8Maps({ root, cache, downloadOnly = false, check =
     }
     for (const [key, file] of Object.entries({ ...files, navAudit: navPath })) {
       const entry = pin[key], target = path.join(dir, file);
-      if (key !== 'navAudit') next[key] = { path: file, ...entry };
       if (!downloadOnly) {
         // The local gateway prefers compressed sidecars even when the raw file exists.
         for (const [extension, decode] of [['.br', brotliDecompressSync], ['.gz', gunzipSync]]) {
