@@ -67,6 +67,62 @@ export function buildStreetProp(id, { part, box }) {
       const ear = new TorusGeometry(.109, .031, 4, 9).scale(1.05, 1.23, 1.2).rotateZ(s * .60);
       part(ear, 0xa96a50, .301 * s, .799, 0);
     }
+  } else if (id === 'planter') {
+    // Unglazed terracotta, a narrow foot and two raised rings below the lip.
+    const clay = 0xb57859, rim = 0xd39a78, groove = 0x91523b;
+    cap(.262, 0, shade, 20, true);
+    courses(20, [[0, .262], [.03125, .288, groove], [.061, .285, clay]], null, null);
+    turned(20, [[.061, .285], [.195, .354], [.478, .431], [.763, .466]], clay);
+    courses(20, [
+      [.763, .466], [.781, .485, groove], [.806, .487, rim], [.825, .473, clay],
+      [.894, .479, clay], [.912, .5, groove], [.967, .5, clay], [1, .449, rim],
+    ], null, null);
+    hollow(.449, .245, .86, 0x86503f, 20);
+    cap(.245, .14, 0x54352b, 20);
+  } else if (id === 'trashBag') {
+    // Pinched plastic folds converge into a knot with two loose ends.
+    const plastic = 0x292d33;
+    const bag = new LatheGeometry([
+      [0, .319], [.071, .448], [.233, .5], [.428, .484],
+      [.573, .424], [.739, .255], [.819, .083],
+    ].map(([y, x]) => ({ x, y })), 24);
+    const p = bag.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), y = p.getY(i);
+      if (y < .3) continue;
+      const angle = Math.atan2(x, z);
+      const fold = 1 - (.05 + .13 * y) * Math.sin(5 * angle + y) ** 2;
+      const lean = (y - .3) * .15;
+      p.setXYZ(i, x * fold + lean, y + .019 * Math.sin(3 * angle + y), z * fold);
+    }
+    bag.computeVertexNormals();
+    part(bag, plastic, 0, 0, 0);
+    cap(.319, 0, 0x17191e, 24, true);
+    part(new SphereGeometry(.108, 10, 5).scale(1.23, .75, 1), 0x383c41, .078, .824, 0);
+    for (const s of [-1, 1]) {
+      const tie = new CylinderGeometry(.108, .038, .14, 7).scale(1, 1, .56).rotateZ(s * .69);
+      tie.computeBoundingBox();
+      part(tie, s > 0 ? plastic : 0x353a41, .078 - s * .081, 1 - tie.boundingBox.max.y, 0);
+    }
+  } else if (id === 'grainSack') {
+    // Chalky canvas with a turned-back cuff and a low mound of grain.
+    const canvas = 0xb7bfc5, cuff = 0xd4d6d4, wheat = 0xbca67a;
+    cap(.407, 0, 0x747981, 16, true);
+    turned(16, [
+      [0, .407], [.052, .476], [.173, .5], [.355, .472],
+      [.574, .487], [.788, .475], [.881, .493],
+    ], canvas);
+    courses(16, [
+      [.881, .493], [.902, .493, 0x959ca1], [.928, .478, cuff], [.952, .421, canvas],
+      [.975, .419, cuff], [1, .377, cuff],
+    ], null, null);
+    hollow(.377, .372, .048, 0x636773, 16);
+    courses(16, [[.952, .372], [.973, .254, wheat]], wheat, null);
+    for (let i = 0; i < 22; i++) {
+      const a = i * 2.4, r = .068 * Math.sqrt(i);
+      const seed = new SphereGeometry(.024, 5, 3).scale(1.55, .55, 1).rotateY(a);
+      part(seed, i % 2 ? 0xd8c390 : 0x95815f, Math.cos(a) * r, .973 - Math.max(0, r - .254) * .18, Math.sin(a) * r);
+    }
   } else if (id === 'supplyCrate') {
     // Recessed cedar boards, worn diagonal braces and two rope slings.
     box(.88, .865, .875, .48, seam);

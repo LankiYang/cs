@@ -11,8 +11,8 @@ export const huntForms = Object.freeze([
   disguise('oilDrum', '旧铁油桶', 0.76, 1.04, 0.76, 100),
   disguise('acUnit', '空调外机', 0.94, 0.64, 0.68, 50),
   disguise('basket', '芦苇编筐', 0.66, 0.56, 0.66, 25),
-  disguise('clayPot', '双耳陶壶', 0.54, 0.71, 0.54, 25),
-  disguise('supplyCrate', '绳捆木箱', 0.82, 0.76, 0.72, 50),
+  disguise('clayPot', '细口陶壶', 0.54, 0.71, 0.54, 25),
+  disguise('supplyCrate', '补给木箱', 0.82, 0.76, 0.72, 50),
   disguise('gasCylinder', '煤气罐', 0.74, 0.78, 0.74, 50),
   disguise('tireStack', '轮胎堆', 0.82, 0.96, 0.82, 100),
   disguise('timberCrate', '板条货箱', 0.80, 1.12, 0.68, 100),
@@ -25,6 +25,9 @@ export const huntForms = Object.freeze([
   disguise('wasteBin', '带轮垃圾桶', 0.66, 1.10, 0.78, 100),
   disguise('cementBags', '水泥袋堆', 0.90, 0.80, 0.68, 100),
   disguise('waterTank', '储水罐', 0.80, 1.09, 0.80, 100),
+  disguise('planter', '赤陶花盆', 0.58, 0.55, 0.58, 25),
+  disguise('trashBag', '打结垃圾袋', 0.80, 0.77, 0.62, 50),
+  disguise('grainSack', '敞口粮袋', 0.81, 1.12, 0.78, 100),
 ]);
 
 const forms = new Map([

@@ -214,7 +214,9 @@ function hide(a, m, nav, items, active, remaining) {
     let cost = Infinity, anchor;
     for (const p of items) {
       const d = distance(a.body, p);
-      if (hurry ? d < 1 || distance(m.startPad, p) < 7 : d < 5) continue;
+      // A blocked route can trigger a second long draw. Don't lead a
+      // disguised bot back to its own spawn, even before the hurry phase.
+      if (d < (hurry ? 1 : 5) || (!active && flat(m.startPad, p) < 7)) continue;
       const score = Math.abs(d - range) + (p.form === a.form ? 0 : 3) +
         (hurry ? Math.abs(p.y - a.body.y) * 4 : 0);
       if (score < cost || (score === cost && p.x < anchor.x)) {
@@ -225,7 +227,7 @@ function hide(a, m, nav, items, active, remaining) {
     anchor ??= circuit[Math.floor(m.random() * circuit.length)];
     const angle = m.random() * 2 * Math.PI;
     const goal = nav.nearest({ x: anchor.x + 1.4 * Math.cos(angle), y: anchor.y, z: anchor.z + 1.4 * Math.sin(angle) });
-    if (!goal || Math.abs(goal.y - anchor.y) > 0.5) {
+    if (!goal || Math.abs(goal.y - anchor.y) > 0.5 || (!active && flat(m.startPad, goal) < 5.5)) {
       m.walkAt = a.now + 0.5;
       return;
     }

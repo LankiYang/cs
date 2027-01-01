@@ -87,6 +87,18 @@ test('A miss penalty stops the routine burst but movement can trigger another in
   assert.ok(think(a, [item], 1.2).fire);
 });
 
+test('a blocked hiding route cannot send a bot back to matching scenery at its spawn', () => {
+  const a = { id: '2', form: 'clayPot', state: { role: 'hider', life: 1 },
+    body: createPlayerState({ x: 0, y: 0, z: 0 }) };
+  const world = { items: [{ ...prop('start', 1, 0), form: a.form }, prop('street', 11, 0)] };
+  const nav = { nearest: p => p, path: () => [] };
+  huntBotInput(a, { world, nav, now: 0, remaining: 30, phase: 'warmup', seed: 42 });
+  a.body.x = 20;
+  huntBotInput(a, { world, nav, now: 6, remaining: 24, phase: 'warmup', seed: 42 });
+  assert.equal(a.hunt.disguise, 'streetJar');
+  assert.equal(a.hunt.goal, null);
+});
+
 test('Dust II bots hide before release, patrol, and land real weapon hits across both sides', dustTests, () => {
   for (const seed of [1, 42]) for (const round of [1, 2]) {
     const game = new PropHuntMatch({ map, nav, seed, round });

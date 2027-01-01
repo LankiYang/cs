@@ -18,10 +18,12 @@ const hp = {
   streetJar: 25, basket: 25, clayPot: 25, paintPail: 25, marketFruit: 25, campCooler: 25,
   acUnit: 50, supplyCrate: 50, gasCylinder: 50, cableReel: 50, parcelStack: 50, streetHydrant: 50,
   oilDrum: 100, tireStack: 100, timberCrate: 100, wasteBin: 100, cementBags: 100, waterTank: 100,
+  planter: 25, trashBag: 50, grainSack: 100,
 };
 
-test('the disguise pool offers six distinct choices per health tier', () => {
+test('the disguise pool offers seven distinct choices per health tier', () => {
   assert.deepEqual(huntForms.map(f => f.id).sort(), Object.keys(hp).sort());
+  for (const tier of [25, 50, 100]) assert.equal(huntForms.filter(f => f.hp === tier).length, 7);
 });
 
 function checkContact({ id, width, height, depth }) {

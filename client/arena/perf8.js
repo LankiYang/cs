@@ -3,6 +3,7 @@ import { mapRegistry } from '../../shared/map-registry.js';
 import { disposePhysics, initPhysics } from '../../shared/physics.js';
 import { parseMatchRoute } from '../../shared/static-runtime.js';
 import { getStoredVisualStyle } from '../arena-look-presets.js';
+import { dustProps } from '../dust-props.js';
 import { attachReceiver } from '../light-receivers.js';
 import { mapLightingUniforms } from '../map-lighting.js';
 import { resolvePrivateConfig } from '../private-game-config.js';
@@ -36,7 +37,7 @@ export async function mountPerf8Arena(scene, map, signal, onProgress) {
   const navigation = MAP.nav;
   const { background, fog, userData } = scene;
   const { sky, attachReceiver: previousReceiver } = userData;
-  let result, physics = false;
+  let result, props, physics = false;
   function dispose() {
     signal?.removeEventListener('abort', dispose);
     // configurePrivateMap updates a shared object. A cancelled decode may
@@ -48,6 +49,10 @@ export async function mountPerf8Arena(scene, map, signal, onProgress) {
       Object.assign(MAP, original);
     }
     if (!result) return;
+    if (props) {
+      if (userData.streetAssets === props.assets) delete userData.streetAssets;
+      props.dispose();
+    }
     result.breakables?.dispose();
     result.sky.dispose();
     if (result.finishAtlas?.userData.mapTiles) result.finishAtlas.dispose();
@@ -72,6 +77,10 @@ export async function mountPerf8Arena(scene, map, signal, onProgress) {
     if (lighting) {
       lighting.set(getStoredVisualStyle() === 'competitive' ? 'lite' : 'daylight');
       userData.attachReceiver = material => attachReceiver(material, atelier, mapLightingUniforms(atelier));
+      if (config.id === 'de_dust2') {
+        props = dustProps(result.group, userData.attachReceiver);
+        userData.streetAssets = props.assets;
+      }
     }
     signal?.addEventListener('abort', dispose, { once: true });
     return lighting;

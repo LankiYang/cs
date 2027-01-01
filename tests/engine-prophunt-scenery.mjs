@@ -27,6 +27,8 @@ test('Dust2 mixes cargo clusters and loose items near walls on walkable ground a
     const first = match(seed, 1), second = match(seed, 2);
     assert.deepEqual(layout(first), layout(match(seed, 1)));
     assert.notDeepEqual(layout(first), layout(second));
+    const stock = m => m.sceneProps.items.map(p => p.form).sort();
+    assert.notDeepEqual(stock(first), stock(second), 'rotate extra copies between rounds');
     const reused = first.sceneProps.items.filter(p => second.sceneProps.items.some(q => distance(p, q) < .5));
     assert.ok(reused.length < first.sceneProps.items.length / 3, 'change positions as well as forms');
     for (const m of [first, second]) {
@@ -87,7 +89,7 @@ test('every Dust2 spawn retains an unobstructed bot route to A, B and mid', dust
 
 test('a cluster cannot seal the rear B alcove or the passage outside long doors', dustTests, () => {
   // A clear spot beside the prop is only useful if a player can walk there.
-  for (const [seed, round] of [[5, 1], [59, 2], [214, 1], [240, 1]]) {
+  for (const [seed, round] of [[5, 1], [59, 2], [90, 2], [214, 1], [240, 1]]) {
     const m = match(seed, round);
     const reachable = new Set([m.nav.nearest(map.spawns[0])]);
     for (const node of reachable) for (const { b } of node.edges) {

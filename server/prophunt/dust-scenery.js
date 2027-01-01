@@ -5,6 +5,7 @@ import { navigation } from '../engine/arena-navigation.js';
 import { circuit } from './bots.js';
 
 const sites = new WeakMap();
+const tiers = Map.groupBy(huntForms, form => form.hp);
 const directions = [{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 }];
 const near = (p, q, r) => (p.x - q.x) ** 2 + (p.z - q.z) ** 2 < r * r;
 const ground = { allowSlope: true };
@@ -13,6 +14,8 @@ const crossroads = [...circuit,
   // A small row can otherwise seal the two-cell throat behind B or either
   // approach to the long doors, despite clear sightlines at the row itself.
   { x: -52.4, y: .85, z: -77.6 }, { x: -51.6, y: .85, z: -75.2 },
+  // Keep the narrow ledge beside B's oil drums open to the approach.
+  { x: -44.8, y: .83, z: -66.4 },
   { x: 16, y: 0, z: -18.4 }, { x: 13.6, y: 0, z: -10.4 },
   // Two separate items can close both mouths of the alley south of B.
   { x: -44, y: .05, z: -46.4 }, { x: -37.6, y: .05, z: -46.4 },
@@ -32,21 +35,24 @@ const districts = [
 // Approximate centres of existing groups, in world metres. These are hints
 // for finding nearby streets, never positions at which to spawn a prop.
 const landmarks = [
-  { forms: ['cementBags'], centres: [[22, 2.4, -69], [33, 3, -72]] },
+  { forms: ['grainSack'], centres: [[22, 2.4, -69], [33, 3, -72]] },
+  { forms: ['cementBags'], centres: [[-23.8, -1, -63]] },
   { forms: ['basket'], centres: [[9, 2.4, -69], [14, 2.4, -65], [19, 2.4, -62]] },
   { forms: ['oilDrum'], centres: [
     [6, 0, -12], [-5.5, 0, -14], [3.5, .2, -2], [21, 0, -20.5],
     [-46.5, .8, -67.5], [-45, .8, -70.5], [-34.5, 0, -60], [-40, 3.3, 5],
   ] },
-  { forms: ['streetJar', 'clayPot'], centres: [[-25, 3.3, 5], [-9.5, 0, 5.5]] },
+  { forms: ['streetJar', 'clayPot'], centres: [[-25, 3.3, 5]] },
+  { forms: ['planter'], centres: [[-9.6, 0, 5.5]] },
   { forms: ['marketFruit'], centres: [[-28, 3.3, 5], [19, .2, 10]] },
-  { forms: ['wasteBin'], centres: [[-36.8, .2, .5], [20.5, 0, -28.2]] },
+  { forms: ['trashBag'], centres: [[-37.3, .2, 1.8]] },
+  { forms: ['wasteBin'], centres: [[20.5, 0, -28.2]] },
   { forms: ['tireStack'], centres: [[-32.5, 3.3, 6.5], [9.3, 0, 15.8]] },
 ];
-const market = ['streetJar', 'clayPot', 'basket', 'marketFruit', 'campCooler', 'parcelStack'];
-const cargo = ['oilDrum', 'supplyCrate', 'timberCrate', 'cementBags', 'cableReel', 'parcelStack'];
+const market = ['streetJar', 'clayPot', 'planter', 'basket', 'marketFruit', 'campCooler', 'parcelStack'];
+const cargo = ['oilDrum', 'supplyCrate', 'timberCrate', 'cementBags', 'grainSack', 'cableReel', 'parcelStack'];
 const workshop = ['waterTank', 'gasCylinder', 'paintPail', 'cableReel', 'oilDrum', 'tireStack'];
-const street = ['acUnit', 'wasteBin', 'streetHydrant', 'tireStack', 'gasCylinder', 'waterTank'];
+const street = ['acUnit', 'wasteBin', 'trashBag', 'streetHydrant', 'tireStack', 'gasCylinder', 'waterTank'];
 function theme(p) {
   if (p.z > 4 || (p.y > 2 && p.x < 20 && p.z < -60)) return market;
   if (p.y < -1.5 || (p.x < -30 && p.z >= -45)) return workshop;
@@ -140,9 +146,14 @@ export function placeScenery(match) {
     }
     return out;
   }
-  // Leave one solid decoy per hider. Stock every disguise equally.
-  const copies = Math.floor((maxSceneProps - 6) / huntForms.length);
-  const deck = shuffle(Array(copies).fill(huntForms).flat());
+  // Leave one solid decoy per hider. Rotate the extra copies within each
+  // HP tier before placement, so a blocked landmark cannot skew the mix.
+  const perTier = (maxSceneProps - 6) / tiers.size;
+  const deck = shuffle([...tiers.values()].flatMap(forms => {
+    const copies = Math.floor(perTier / forms.length);
+    const extra = shuffle(forms).slice(0, perTier % forms.length);
+    return [...Array(copies).fill(forms).flat(), ...extra];
+  }));
   // Include the original spawn pads, even those unsuitable for wide forms.
   const reserved = [...Object.values(MAP.spawns).flat(), ...match.reservedPositions,
     ...Array.from(match.actors.values(), a => a.body)];

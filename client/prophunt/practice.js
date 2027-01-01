@@ -1,16 +1,49 @@
-import { Color, Matrix4 } from 'three';
+import { Color, Matrix4, Vector2 } from 'three';
 import { huntForms } from '../../shared/entity-forms.js';
 import { streetGeometry } from '../street-geometry.js';
 
-// Draw the actual silhouettes once on demand. Never read the live scene, start
-// a second WebGL context or keep any mesh alive for this short warm-up.
-function icon(form) {
+// Read only the decoded albedo, capped to thumbnail resolution. Reuse the
+// icon canvas as scratch space; resizing it also clears a failed/tainted read.
+function mapSampler(asset, image, ctx) {
+  const map = asset?.material.map;
+  const source = map?.image;
+  if (!source?.width || !source.height || !asset.geometry.attributes.uv) return null;
+  const width = image.width = Math.min(256, source.width);
+  const height = image.height = Math.min(256, source.height);
+  let data;
+  try {
+    ctx.drawImage(source, 0, 0, width, height);
+    data = ctx.getImageData(0, 0, width, height).data;
+  } catch {
+    return null;
+  }
+  // GLTFLoader sets repeat and offset for KHR_texture_transform. The
+  // renderer may not have updated the shared texture's matrix yet.
+  const sampler = Object.create(map);
+  sampler.matrix = map.matrix.clone();
+  if (map.matrixAutoUpdate) sampler.updateMatrix();
+  const uv = new Vector2();
+  return (paint, u, v) => {
+    sampler.transformUv(uv.set(u, v));
+    const x = Math.min(width - 1, Math.floor(uv.x * width));
+    const y = Math.min(height - 1, Math.floor(uv.y * height));
+    const i = (y * width + x) * 4;
+    return paint.setRGB(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255)
+      .convertSRGBToLinear().multiply(asset.material.color);
+  };
+}
+
+// Draw once on demand. Project only a private copy of any shared map mesh.
+function icon(form, asset) {
   const image = document.createElement('canvas');
-  const size = image.width = image.height = 160;
-  const ctx = image.getContext('2d');
+  const ctx = image.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  const mesh = streetGeometry(form).rotateY(-.47).rotateX(.25);
-  const { position: p, color, normal } = mesh.attributes;
+  const sample = mapSampler(asset, image, ctx);
+  const size = image.width = image.height = 160;
+  const painted = asset?.material.vertexColors && asset.geometry.attributes.color;
+  const mesh = sample || painted ? asset.geometry.clone() : streetGeometry(form);
+  mesh.rotateY(-.47).rotateX(.25);
+  const { position: p, color, normal, uv } = mesh.attributes;
   mesh.computeBoundingBox();
   const { min, max } = mesh.boundingBox;
   const scale = (size - 6) / Math.max(max.x - min.x, max.y - min.y);
@@ -28,16 +61,22 @@ function icon(form) {
     const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
     if (area <= 0) continue;
     const lit = .68 + Math.max(0, normal.getY(a) * .88 - normal.getX(a) * .55 + normal.getZ(a) * .64);
-    paint.fromBufferAttribute(color, a).multiplyScalar(lit).convertLinearToSRGB();
+    if (!sample) paint.fromBufferAttribute(color, a).multiplyScalar(lit).convertLinearToSRGB();
     for (let y = Math.ceil(Math.min(y0, y1, y2)); y <= Math.max(y0, y1, y2); y++) {
       for (let x = Math.ceil(Math.min(x0, x1, x2)); x <= Math.max(x0, x1, x2); x++) {
         const u = ((x - x0) * (y2 - y0) - (y - y0) * (x2 - x0)) / area;
         const v = ((y - y0) * (x1 - x0) - (x - x0) * (y1 - y0)) / area;
         if (u < 0 || v < 0 || u + v > 1) continue;
-        const z = (1 - u - v) * p.getZ(a) + u * p.getZ(b) + v * p.getZ(c);
+        const w = 1 - u - v;
+        const z = w * p.getZ(a) + u * p.getZ(b) + v * p.getZ(c);
         const pixel = (size - 1 - y) * size + x;
         if (depth[pixel] >= z) continue;
         depth[pixel] = z;
+        if (sample) {
+          const s = w * uv.getX(a) + u * uv.getX(b) + v * uv.getX(c);
+          const t = w * uv.getY(a) + u * uv.getY(b) + v * uv.getY(c);
+          sample(paint, s, t).multiplyScalar(lit).convertLinearToSRGB();
+        }
         pixels.data[pixel * 4] = paint.r * 255;
         pixels.data[pixel * 4 + 1] = paint.g * 255;
         pixels.data[pixel * 4 + 2] = paint.b * 255;
@@ -58,7 +97,7 @@ function practiceQuestion(previous) {
   return { choices, answer: Math.floor(Math.random() * choices.length) };
 }
 
-export function createHuntPractice(hud) {
+export function createHuntPractice(hud, getAsset) {
   // Most clients enter as hiders. Don't mount, allocate canvases, or bind
   // anything until this client is actually preparing to hunt.
   let practice;
@@ -70,14 +109,14 @@ export function createHuntPractice(hud) {
     pick: index => practice?.pick(index) ?? false,
     update(state) {
       if (!state.active) return dispose();
-      if (!state.paused) practice ??= mountPractice(hud);
+      if (!state.paused) practice ??= mountPractice(hud, getAsset);
       practice?.update(state);
     },
     dispose,
   };
 }
 
-function mountPractice(hud) {
+function mountPractice(hud, getAsset) {
   const panel = document.createElement('section');
   panel.id = 'hunt-practice';
   panel.hidden = true;
@@ -106,7 +145,7 @@ function mountPractice(hud) {
     target.textContent = current.choices[current.answer].name;
     current.choices.forEach((form, i) => {
       const { button, caption, key } = cards[i];
-      if (!icons.has(form)) icons.set(form, icon(form));
+      if (!icons.has(form)) icons.set(form, icon(form, getAsset?.(form.id)));
       const image = icons.get(form);
       button.className = '';
       button.setAttribute('aria-label', form.name);

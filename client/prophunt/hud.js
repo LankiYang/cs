@@ -75,7 +75,7 @@ function mountDisguise(hud, identity) {
 
 // Extend the same phase, identity and result slots as the other arena modes.
 // The result has no click targets. The room owns the six-second transition.
-export function createHuntHUD(hud, phase) {
+export function createHuntHUD(hud, phase, world) {
   const identity = hud.querySelector('#identity');
   const banner = hud.querySelector('#center-message');
   const caption = part('span', 'hunt-stage');
@@ -83,7 +83,7 @@ export function createHuntHUD(hud, phase) {
   const score = part('span', 'hunt-score');
   const track = part('i', 'hunt-progress');
   const recap = part('div', 'hunt-recap');
-  const practice = createHuntPractice(hud);
+  const practice = createHuntPractice(hud, id => world?.userData?.streetAssets?.get(id));
   const disguise = mountDisguise(hud, identity);
   phase.append(round, caption, score, track);
   banner.append(recap);

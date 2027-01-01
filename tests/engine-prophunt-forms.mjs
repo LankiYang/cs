@@ -40,7 +40,11 @@ test('Dust II places varied scenery clear of spawn pads and ladders', dustTests,
     }
     const { items } = match.sceneProps;
     assert.equal(items.length, 90);
-    for (const form of huntForms) assert.equal(items.filter(p => p.form === form.id).length, 5);
+    for (const form of huntForms) {
+      const count = items.filter(p => p.form === form.id).length;
+      assert.ok(count === 4 || count === 5, form.id);
+    }
+    for (const hp of [25, 50, 100]) assert.equal(items.filter(p => entityForm(p.form).hp === hp).length, 30);
     for (const p of items) {
       const form = entityForm(p.form);
       assert.ok(isHullClear(p, form.height, form));

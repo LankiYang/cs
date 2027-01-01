@@ -9,22 +9,38 @@ import { PropHuntMatch } from '../server/prophunt/match.js';
 const map = dustTests.skip ? null : loadDustMap();
 const nav = map && navigation(map);
 const options = { map, nav, shuffleSeats: true };
-const stock = Array(5).fill(huntForms).flat().map(f => f.id).sort();
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function checkStock(items) {
+  assert.equal(items.length, 90);
+  assert.equal(maxSceneProps - items.length, 6);
+  const counts = Map.groupBy(items, p => p.form);
+  assert.equal(counts.size, huntForms.length);
+  for (const hp of [25, 50, 100]) {
+    const tier = huntForms.filter(form => form.hp === hp);
+    const copies = tier.map(form => counts.get(form.id)?.length).sort();
+    assert.deepEqual(copies, [4, 4, 4, 4, 4, 5, 5], '30 pieces at ' + hp + ' HP');
+  }
+}
 
 test('Dust II rotates matches near existing scenery and favours local stock across the map', dustTests, () => {
   const layouts = [];
   for (let seed = 0; seed < 16; seed++) for (const round of [1, 2]) {
     const { items } = new PropHuntMatch({ ...options, seed, round }).sceneProps;
-    assert.deepEqual(items.map(p => p.form).sort(), stock);
-    assert.equal(maxSceneProps - items.length, 6);
+    checkStock(items);
     layouts.push(items);
+  }
+  for (const { id } of huntForms) {
+    const counts = new Set(layouts.map(items => items.filter(p => p.form === id).length));
+    assert.deepEqual(counts, new Set([4, 5]), 'rotate the extra copies for ' + id);
   }
 
   // Independent samples on the same floor, including clustered and isolated
   // scenery. A preferred neighbourhood must still offer different hiding spots.
   for (const [x, y, z, ...forms] of [
-    [21.8, 2.44, -70.3, 'cementBags'], [14, 2.44, -65, 'basket'],
+    [21.8, 2.44, -70.3, 'grainSack'], [14, 2.44, -65, 'basket'],
+    [-23.8, -1, -63, 'cementBags'], [-9.6, 0, 5.5, 'planter'],
+    [-37.3, .2, 1.8, 'trashBag'], [33, 3, -72, 'grainSack'],
     [-46.2, .82, -67.7, 'oilDrum'], [3.6, .2, -1.7, 'oilDrum'],
     [-25, 3.25, 4.4, 'clayPot', 'streetJar'], [-32.5, 3.24, 6.6, 'tireStack'],
     [19.1, .2, 9.9, 'marketFruit'], [20.3, 0, -29.2, 'wasteBin'],
@@ -48,13 +64,13 @@ test('Dust II rotates matches near existing scenery and favours local stock acro
     assert.ok(matching.length > items.length / 2 && matching.length < items.length * .9, forms.join('/'));
   }
   checkArea(p => p.z > 4,
-    ['basket', 'marketFruit', 'streetJar', 'clayPot', 'campCooler', 'parcelStack']);
+    ['basket', 'marketFruit', 'streetJar', 'clayPot', 'planter', 'campCooler', 'parcelStack']);
   checkArea(p => (p.x > 20 && p.y > 2 && p.z < -60) || (p.x < -30 && p.z < -45),
-    ['timberCrate', 'supplyCrate', 'oilDrum', 'cementBags', 'parcelStack', 'cableReel']);
+    ['timberCrate', 'supplyCrate', 'oilDrum', 'cementBags', 'grainSack', 'parcelStack', 'cableReel']);
   checkArea(p => p.y < -1.5,
     ['gasCylinder', 'oilDrum', 'tireStack', 'waterTank', 'paintPail', 'cableReel']);
   checkArea(p => p.x > 20 && p.y > -1.5 && p.z >= -55 && p.z <= 0,
-    ['acUnit', 'streetHydrant', 'wasteBin', 'waterTank', 'gasCylinder', 'tireStack']);
+    ['acUnit', 'streetHydrant', 'wasteBin', 'trashBag', 'waterTank', 'gasCylinder', 'tireStack']);
 });
 
 test('reserving a preferred corner sends its stock elsewhere and leaves the B alley open', dustTests, () => {
@@ -66,7 +82,10 @@ test('reserving a preferred corner sends its stock elsewhere and leaves the B al
   }
   for (const round of [1, 2]) {
     const m = new WithReservedCorner({ ...options, seed: 22, round });
-    assert.deepEqual(m.sceneProps.items.map(p => p.form).sort(), stock);
+    checkStock(m.sceneProps.items);
+    const baseline = new PropHuntMatch({ ...options, seed: 22, round });
+    const forms = m => m.sceneProps.items.map(p => p.form).sort();
+    assert.deepEqual(forms(m), forms(baseline));
     assert.ok(m.sceneProps.items.every(p => pads.every(q => distance(p, q) > 2)));
     for (const x of [-44, -37.6]) {
       const entrance = { x, y: .05, z: -46.4 };

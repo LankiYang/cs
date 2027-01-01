@@ -118,15 +118,18 @@ export class EntityViews {
         // One instanced draw per silhouette, mixing scene and player props.
         let batch = this.batches.get(form.id);
         if (!batch) {
-          if (!this.streetMaterial) {
-            this.streetMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: .88, map: streetTexture() });
-            if (this.scene.userData.attachReceiver) {
-              this.scene.userData.attachReceiver(this.streetMaterial);
-              this.contacts = contactBatch();
-              this.batches.set('contacts', this.contacts);
-            }
+          const { attachReceiver, streetAssets } = this.scene.userData;
+          const asset = streetAssets?.get(form.id);
+          if (!this.contacts && attachReceiver) {
+            this.contacts = contactBatch();
+            this.batches.set('contacts', this.contacts);
           }
-          batch = new InstancedMesh(streetGeometry(form), this.streetMaterial, batchCapacity);
+          if (!asset && !this.streetMaterial) {
+            this.streetMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: .88, map: streetTexture() });
+            attachReceiver?.(this.streetMaterial);
+          }
+          batch = new InstancedMesh(asset?.geometry ?? streetGeometry(form), asset?.material ?? this.streetMaterial, batchCapacity);
+          batch.userData.borrowed = !!asset;
           batch.count = 0;
           this.batches.set(form.id, batch);
         }
@@ -186,7 +189,7 @@ export class EntityViews {
     if (!this.scene) return;
     this.clear();
     for (const batch of this.batches.values()) {
-      batch.geometry.dispose();
+      if (!batch.userData.borrowed) batch.geometry.dispose();
       batch.dispose();
     }
     this.batches.clear();

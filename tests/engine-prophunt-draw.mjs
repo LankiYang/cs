@@ -39,7 +39,7 @@ test('opening draws split evenly and three legal rerolls cover all sizes without
     assert.equal(new Set(draws.slice(0, 3).map(id => huntHp[id])).size, 3);
     assert.equal(cycleDisguise(m, a, 7), false);
   }
-  assert.deepEqual(counts, { 25: 6, 50: 6, 100: 6 });
+  assert.deepEqual(counts, { 25: 7, 50: 7, 100: 7 });
 });
 
 test('a cramped hiding spot only records successful draws and can fall back to the same size', () => {
