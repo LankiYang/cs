@@ -36,6 +36,38 @@ export class GroupSteering {
     }
   }
 
+  // Keep a gap before a crawl, never brake or turn inside the low opening.
+  spacePassage(a, world) {
+    const { body: b, input, route } = a;
+    if (!route || !b.grounded || b.ladderId || input.fire || !(input.forward || input.right)) return;
+    const { points, index } = route;
+    let k = index;
+    while (k < index + 5 && points[k] && !points[k].kind && !points[k].jump) k++;
+    const gate = points[k];
+    if (gate?.kind !== 'crawl' || points[k - 1]?.kind === 'crawl') return;
+    const offset = Math.hypot(b.x - gate.x, b.z - gate.z);
+    if (offset > 4 || offset < gate.tolerance) return;
+    const exit = points[k + 1];
+    if (exit?.kind !== 'crawl') return;
+    // Rank by the far side: a leader who has passed the entrance is
+    // still ahead of someone approaching it. Stable IDs break ties.
+    const remaining = Math.hypot(b.x - exit.x, b.z - exit.z);
+    let throttle = 1;
+    for (const other of this.#poses) {
+      if (other.actor === a || !world.canIdentify(a, other.actor) ||
+          this.factions.between(a, other.actor) !== 'ally' || Math.abs(other.y - b.y) > 0.4) continue;
+      const ahead = Math.hypot(other.x - exit.x, other.z - exit.z);
+      if (ahead > remaining || (ahead === remaining && other.actor.id >= a.id)) continue;
+      const gap = Math.hypot(other.x - b.x, other.z - b.z);
+      // Leave braking room at running speed, but keep creeping so a
+      // stalled leader cannot indefinitely reserve the passage.
+      throttle = Math.min(throttle, Math.max(0.12, (gap - 1.4) * 1.5));
+    }
+    if (throttle < 1) input.jump = false;
+    input.forward = (input.forward ?? 0) * throttle;
+    input.right = (input.right ?? 0) * throttle;
+  }
+
   steer(a, world, goal) {
     const { body: b, input } = a;
     // At a breach the final approach can include sideways input. Brake

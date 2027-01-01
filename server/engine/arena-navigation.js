@@ -97,8 +97,9 @@ export function navigation(map) {
     })),
   ];
   const landings = [];
-  for (const { kind, points, both } of passages) {
-    const route = points.map((v, index) => ({ ...point(v), kind, jump: kind === 'hop' && index > 0 }));
+  for (const { kind, points, both, tolerance } of passages) {
+    const near = tolerance ?? (kind === 'hop' ? 0.26 : kind === 'crawl' ? 0.18 : 0.36);
+    const route = points.map((v, index) => ({ ...point(v), kind, tolerance: near, jump: kind === 'hop' && index > 0 }));
     const a = nearest(route[0]),
       b = nearest(route.at(-1));
     if (!a || !b || a === b) continue;
@@ -369,7 +370,7 @@ export function follow(a, nav, goal, aiming = false) {
   let next = r.points[r.index];
   while (r.index < r.points.length - 1) {
     if (next.kind === 'hop' && (!b.grounded || Math.abs(b.y - next.y) > 0.2)) break;
-    const near = next.kind === 'hop' ? 0.26 : next.kind === 'crawl' ? 0.18 : next.kind ? 0.36 : 0.55;
+    const near = next.tolerance ?? 0.55;
     if (flat(b, next) > near || Math.abs(b.y - next.y) > 0.62 || b.ladderId) break;
     if (layout && nav.cutsCorner(b, r.points[r.index + 1], goal)) break;
     r.index++;
@@ -389,6 +390,12 @@ export function follow(a, nav, goal, aiming = false) {
   if (next.kind === 'hop' && next.jump) {
     const start = r.points[r.index - 1];
     const gap = next.y === start.y;
+    // Knockback can put us a whole flight below the takeoff. Reacquire
+    // the approach from the floor rather than steering into the wall.
+    if (b.grounded && b.y < start.y - STEP_HEIGHT) {
+      a.route = null;
+      return false;
+    }
     if (gap && b.grounded && flat(b, start) < 0.55 && Math.abs(b.y - start.y) < 0.2) {
       if (now < a.nextHop) return true;
       steer(b, i, next);

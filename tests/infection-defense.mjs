@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import { createPlayerState } from '../shared/physics.js';
 import { loadMap, maps } from '../server/infection/maps.js';
 import { navigation, think } from '../server/infection/bots.js';
-import { distance } from '../server/engine/arena-world.js';
+import { clearLine, distance, eye } from '../server/engine/arena-world.js';
+import { follow } from '../server/engine/arena-navigation.js';
 import { InfectionMatch } from '../server/infection/match.js';
 
 const root = fileURLToPath(new URL('../resources/', import.meta.url));
@@ -45,6 +46,74 @@ test('pyramid bot routes with real collision and movement', { skip }, async (t) 
         }
         assert.ok(crossed && bot.body.y >= 6.9 && target.spec.claw, `pad ${x}, bridge ${bridge}`);
       }
+    }
+  });
+  await t.test('a solo alpha climbs from spawn without another bot pushing it onto the next box', () => {
+    const m = active();
+    for (const a of crew(m)) a.body = createPlayerState({ x: 15, y: 0, z: 39 });
+    const bot = crew(m).find(a => a.spec.base === 'alpha');
+    const target = crew(m).find(a => a.kit);
+    bot.bot = true;
+    bot.body = createPlayerState(map.spawns[0]);
+    target.body = createPlayerState({ x: -9.4, y: 6.975, z: -25.7 });
+    for (let i = 0; i < 360 && target.kit; i++) m.step();
+    assert.ok(target.spec.claw && bot.body.y >= 6.9);
+  });
+  await t.test('a fall below an authored jump invalidates the route only after landing', () => {
+    const goal = { x: -9.4, y: 6.975, z: -25.7 };
+    const body = createPlayerState({ x: -6, y: 0, z: -9 });
+    const points = nav.path(body, goal);
+    const index = points.findIndex(p => p.kind === 'hop' && p.y > 3);
+    assert.ok(index > 0);
+    const a = { body, input: { yaw: 0 }, now: 1, route: { goal, points, index, last: 1, replan: 2, best: Infinity } };
+    body.grounded = false;
+    assert.ok(follow(a, nav, goal));
+    body.grounded = true;
+    assert.equal(follow(a, nav, goal), false);
+    assert.equal(a.route, null);
+    assert.ok(follow(a, nav, goal));
+    assert.ok(a.route.points[0].y < 1);
+  });
+  await t.test('infected clear both rear pads and the low gate against sustained M249 fire', () => {
+    for (const [goal, x, y, z] of [
+      [{ x: -9.4, y: 6.975, z: -25.7 }, -6, 0, -9],
+      [{ x: 2.7, y: 6.975, z: -25.7 }, -6, 0, -9],
+      [cage.slots[1], 21, -1.375, 5],
+    ]) {
+      const m = new InfectionMatch({ map, nav, seed: 1, count: 7 });
+      for (const a of crew(m)) m.link(a.id, true, 'm249');
+      m.frames = 449;
+      m.step();
+      const target = crew(m).find(a => a.kit);
+      const alpha = crew(m).find(a => a.spec.claw);
+      m.resolve(m.state.time, crew(m).filter(a => a.kit && a !== target).map(a => ({
+        round: 1, type: 'claw', id: alpha.id, life: alpha.state.life, target: a.id, targetLife: a.state.life,
+      })));
+      target.body = createPlayerState(goal);
+      const attackers = crew(m).filter(a => a.spec.claw);
+      assert.equal(attackers.length, 6);
+      for (const [j, bot] of attackers.entries()) {
+        const [dx, dz] = [[0, 0], [-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1]][j];
+        bot.bot = true;
+        bot.body = createPlayerState({ x: x + dx * 0.85, y: y + 0.02, z: z + dz * 0.85 });
+      }
+      let shots = 0;
+      for (let seq = 1; seq <= 600 && target.kit; seq++) {
+        const from = eye(target.body);
+        const aim = attackers.filter(a => a.state.status === 'alive')
+          .sort((a, b) => distance(from, a.body) - distance(from, b.body))
+          .map(({ body: b }) => ({ x: b.x, y: b.y + b.height * 0.66, z: b.z }))
+          .find(p => clearLine(from, p));
+        const gun = target.kit.slots[0], ammo = gun.ammo;
+        m.input(target.id, {
+          round: 1, life: target.state.life, seq, fire: !!aim && ammo > 0, reload: !ammo,
+          yaw: aim ? Math.atan2(from.x - aim.x, from.z - aim.z) : 0,
+          pitch: aim ? Math.atan2(aim.y - from.y, Math.hypot(from.x - aim.x, from.z - aim.z)) : 0,
+        });
+        m.step();
+        if (gun.ammo < ammo) shots++;
+      }
+      assert.ok(shots > 10 && target.spec.claw, JSON.stringify({ goal, shots }));
     }
   });
   await t.test('warmup distributes unique positions, climbs and crawls before infection', () => {

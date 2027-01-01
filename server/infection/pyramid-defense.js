@@ -64,21 +64,22 @@ export const pyramidDefense = {
   passages: [
     // The stacked crates lead to the suspended bridge. Both rear pads require a gap jump.
     {
-      kind: 'hop',
+      // Use the inside lips so each riser can be cleared with limited air acceleration.
+      kind: 'hop', tolerance: 0.37,
       points: [
-        [-12.6, 0, -14.65],
+        [-11.98, 0, -14.65],
         [-10.95, 1.2, -14.65],
-        [-9.75, 2.4, -14.65],
-        [-8.55, 3.6, -14.65],
-        [-9.7, 4.775, -17.15],
-        [-8.4, 5.6, -19.65],
+        [-9.75, 2.4, -15.13],
+        [-9.45, 3.575, -16.12],
+        [-9.55, 4.775, -17.92],
+        [-7.55, 5.6, -20.2],
         [-6.2, 6.975, -20.65],
       ],
     },
     { kind: 'hop', points: [[-6, 6.975, -20.9], [-9.15, 6.975, -25.55]] },
     { kind: 'hop', points: [[2.7, 6.975, -20.9], [2.7, 6.975, -25.55]] },
     {
-      kind: 'crawl',
+      kind: 'crawl', tolerance: 0.36,
       both: true,
       points: [
         [24, -1.375, 7.65],

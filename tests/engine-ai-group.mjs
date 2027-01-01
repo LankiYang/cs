@@ -64,6 +64,32 @@ test('Pyramid dense columns spread out and every attacker reaches strike range',
   }
 });
 
+test('crawl traffic yields only to visible allies ahead and keeps moving inside the passage', () => {
+  const { m, group: [a, b] } = column(1);
+  const gate = { x: -2, z: -18, kind: 'crawl', tolerance: 0.36 };
+  const exit = { ...gate, z: -16 };
+  a.body.grounded = true;
+  b.body.z = -19.2;
+  a.route = { points: [gate, exit], index: 0 };
+  m.group.capture([a, b]);
+  const speed = () => {
+    a.input = { forward: 1, right: 0, jump: true };
+    m.group.spacePassage(a, m.world);
+    return a.input.forward;
+  };
+  const slow = speed();
+  assert.ok(slow > 0 && slow < 1 && !a.input.jump);
+  assert.ok(m.setEntityView(b.id, { visibleTo: () => false }));
+  assert.equal(speed(), 1);
+  m.entityViews.clear(b);
+  a.route.index++;
+  assert.equal(speed(), 1);
+  a.route.index = 0;
+  b.body.z = -21;
+  m.group.capture([a, b]);
+  assert.equal(speed(), 1);
+});
+
 test('Steering uses a room-local pose snapshot and the current viewer permissions', () => {
   const { m, group: [a, b] } = column(1);
   a.body.grounded = true;

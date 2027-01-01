@@ -4,6 +4,7 @@ import { infectionRoles, tickRate } from '../../shared/infection.js';
 import { loadout } from '../engine/arena-combat.js';
 import { applyHitImpulse, regenerationAmount } from '../engine/actor-effects.js';
 import { botDefaults, defenses, think } from './bots.js';
+import { GroupSteering } from '../engine/group-steering.js';
 
 const dt = 1 / tickRate;
 const regeneration = { delay: 4, intervalFrames: 6, movingSpeed: 0.3, moving: 10, stationary: 30 };
@@ -30,6 +31,7 @@ export class InfectionMatch extends ArenaMatch {
     this.game = game;
     this.hits = hits;
     this.defenses = defenses(this.nav, seed, this.world, this.customFactions ? this.factions : null);
+    this.group = new GroupSteering(null, this.factions);
     this.links = [];
   }
   reset(a) {
@@ -49,6 +51,8 @@ export class InfectionMatch extends ArenaMatch {
   }
   prepareBots(alive, now) {
     if (this.frames % 4 === 1) this.defenses?.update(alive, now);
+    // Mask or allegiance changes can force a decision before thinkAt.
+    this.group.capture(alive);
   }
   afterCombat(a, now, queue) {
     if (!a.spec.claw) return;
@@ -56,7 +60,10 @@ export class InfectionMatch extends ArenaMatch {
     if (amount) queue(a, null, 'heal', { amount });
   }
   botInput(a, targets, { nav, world } = this) {
+    // A held command is already spaced. Scale only fresh movement decisions.
+    const previous = a.input;
     think(a, targets, nav, this.state.phase, this.drops.boxes, world, this.customFactions, this.behavior);
+    if (a.spec.claw && previous !== a.input) this.group.spacePassage(a, world);
   }
   link(id, connected, weapon) {
     const a = this.actors.get(id);

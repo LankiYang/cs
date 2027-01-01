@@ -195,12 +195,16 @@ export function think(a, targets, nav, phase, drops, world, customFactions = fal
   const { d, t } = atk;
   const detour = seen && (!scout || d > 15) && world?.blocked(b, t.body);
   const close = d < (guard ? 2.72 : 2.06) && !detour;
+  const waypoint = a.route?.points[a.route.index];
   if (!scout) {
-    i.skill = a.spec.skill === 'shield' && !!seen && d < behavior.shieldRange;
+    // A hit on an exposed jump warrants protection even beyond melee approach range.
+    if (a.spec.skill === 'shield' && seen && behavior.shieldRange > 0) {
+      const exposed = waypoint?.kind === 'hop' && a.state.hp < a.state.maxHp && now - a.lastCombat < 0.5;
+      i.skill = d < behavior.shieldRange || exposed;
+    }
     i.fire = !!seen && close;
     i.alt = i.fire && guard && t.state.hp > a.spec.blade[0];
   }
-  const waypoint = a.route?.points[a.route.index];
   // Do not drop a jump or crawl midway just because a target came into view.
   const crossing = waypoint && (waypoint.kind || waypoint.jump || !b.grounded);
   const needsRoute = !scout && !close &&
