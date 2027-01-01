@@ -80,6 +80,8 @@ export function huntPrompt(state, me, personal, touch, bind, watching, canCycle)
     return key('interact', '解锁后可移动') + (canCycle ? '　·　' + key('primary', '观战队友') : '');
   if (warm && state.time < 7 && state.remaining > 5 && !touch)
     return '你是躲藏者　' + key('reload', '变形') + ' / ' + key('inspect', '分身') + ' / ' + key('interact', '锁定');
+  if (warm && state.time >= 8 && state.time < 12 && personal.rerolls)
+    return '准备期优先换到新体型 · 小巧易藏，大件耐打';
   if (touch) {
     if (warm && state.time < 8) return '你是躲藏者 · 混入同类物品中';
     if (warm && state.time < 15) return '跳起也能锁定 · 解锁后才能移动';
@@ -117,6 +119,9 @@ export function huntStatus(state, me, waiting, wins, totalRounds, personal) {
       || (hider && personal?.nextCall > state.time && personal.nextCall - state.time <= 6)) ? 'alert' : '';
   return {
     phase, message, cue, stage, round: state.round, totalRounds,
+    wins,
+    form: hider ? entityForm(me.form) : null,
+    rerolls: hider ? personal?.rerolls : undefined,
     progress: state.winner ? 0 : Math.ceil((state.remaining ?? 0) / (warm ? hideSeconds : searchSeconds) * 100),
     canWatch: !!(hider && personal?.frozen),
     pin: hider && personal?.frozen ? '已锁定' : '',

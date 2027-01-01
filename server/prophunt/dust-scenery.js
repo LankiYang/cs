@@ -14,6 +14,8 @@ const crossroads = [...circuit,
   // approach to the long doors, despite clear sightlines at the row itself.
   { x: -52.4, y: .85, z: -77.6 }, { x: -51.6, y: .85, z: -75.2 },
   { x: 16, y: 0, z: -18.4 }, { x: 13.6, y: 0, z: -10.4 },
+  // Two separate items can close both mouths of the alley south of B.
+  { x: -44, y: .05, z: -46.4 }, { x: -37.6, y: .05, z: -46.4 },
 ];
 // Keep the main encounter areas stocked even when the street draw
 // favours the outskirts. A blocked district yields its quota to the rest.
@@ -22,7 +24,46 @@ const districts = [
   { count: 5, inside: p => p.x < -30 && p.z < -45 },
   { count: 5, inside: p => Math.abs(p.x) < 14 && p.z < -30 && p.z > -39 },
   { count: 2, inside: p => p.x < -30 && p.z >= -40 && p.z < -17 },
+  { count: 1, inside: p => p.x > 33 && p.z < -25 },
+  { count: 1, inside: p => p.y < -1.5 && p.z < -45 },
+  { count: 1, inside: p => p.z > 9 && p.x < 0 },
 ];
+
+// Approximate centres of existing groups, in world metres. These are hints
+// for finding nearby streets, never positions at which to spawn a prop.
+const landmarks = [
+  { forms: ['cementBags'], centres: [[22, 2.4, -69], [33, 3, -72]] },
+  { forms: ['basket'], centres: [[9, 2.4, -69], [14, 2.4, -65], [19, 2.4, -62]] },
+  { forms: ['oilDrum'], centres: [
+    [6, 0, -12], [-5.5, 0, -14], [3.5, .2, -2], [21, 0, -20.5],
+    [-46.5, .8, -67.5], [-45, .8, -70.5], [-34.5, 0, -60], [-40, 3.3, 5],
+  ] },
+  { forms: ['streetJar', 'clayPot'], centres: [[-25, 3.3, 5], [-9.5, 0, 5.5]] },
+  { forms: ['marketFruit'], centres: [[-28, 3.3, 5], [19, .2, 10]] },
+  { forms: ['wasteBin'], centres: [[-36.8, .2, .5], [20.5, 0, -28.2]] },
+  { forms: ['tireStack'], centres: [[-32.5, 3.3, 6.5], [9.3, 0, 15.8]] },
+];
+const market = ['streetJar', 'clayPot', 'basket', 'marketFruit', 'campCooler', 'parcelStack'];
+const cargo = ['oilDrum', 'supplyCrate', 'timberCrate', 'cementBags', 'cableReel', 'parcelStack'];
+const workshop = ['waterTank', 'gasCylinder', 'paintPail', 'cableReel', 'oilDrum', 'tireStack'];
+const street = ['acUnit', 'wasteBin', 'streetHydrant', 'tireStack', 'gasCylinder', 'waterTank'];
+function theme(p) {
+  if (p.z > 4 || (p.y > 2 && p.x < 20 && p.z < -60)) return market;
+  if (p.y < -1.5 || (p.x < -30 && p.z >= -45)) return workshop;
+  if (p.z < -60 || (p.x < -30 && p.z < -45)) return cargo;
+  return street;
+}
+
+function beside(p, centre) {
+  // Stop short of the stack itself, but reject a wall between streets.
+  const x = centre.x - p.x, z = centre.z - p.z, d = Math.hypot(x, z);
+  const eye = { x: p.x, y: p.y + .35, z: p.z };
+  return d > .85 && d < 2.85 && raycastWorld(eye, { x, y: 0, z }, d - .8) === null;
+}
+
+function alongWall({ x, y, z, side }, offset) {
+  return { x: side < 2 ? x : x + offset, y, z: side < 2 ? z + offset : z, side };
+}
 
 // Index only reachable streets once per map. Keep the underpass separate
 // from the catwalk above it. Slopes and steps too steep in either axis
@@ -49,7 +90,15 @@ function streetIndex(match) {
   }
   const streets = [...cells.values()];
   const candidates = streets.flat();
-  const groups = { streets, districts: districts.map(d => candidates.filter(({ node }) => d.inside(node))) };
+  const groups = {
+    streets,
+    districts: districts.map(d => candidates.filter(({ node }) => d.inside(node))),
+    nearby: landmarks.flatMap(({ forms, centres }) => centres.map(([x, y, z]) => {
+      const centre = { x, y, z };
+      const entries = candidates.filter(({ node }) => Math.abs(node.y - y) < .55 && near(node, centre, 3));
+      return { forms, centre, entries };
+    })),
+  };
   sites.set(map, groups);
   return groups;
 }
@@ -103,39 +152,58 @@ export function placeScenery(match) {
   const groups = streetIndex(match);
   const cells = shuffle(groups.streets).map(shuffle);
   const anchors = [];
-  function place(p, side) {
+  function place(p, preferred) {
     if (reserved.some(q => near(p, q, 2.02)) ||
         crossroads.some(q => Math.abs(p.y - q.y) < 2 && near(p, q, 1.55))) return false;
+    // A miss (-1) draws the top of the same shuffled deck. Failed
+    // placements consume nothing, including the last copy of a form.
+    if (!preferred && random() < .55) preferred = theme(p);
+    const index = preferred ? deck.findLastIndex(f => preferred.includes(f.id)) : -1;
+    const form = deck.at(index).id;
     // The engine verifies support at nine points and rejects sudden steps.
-    const id = match.spawnProp({ ...p, form: deck.at(-1).id }, ground);
+    const id = match.spawnProp({ ...p, form }, ground);
     if (!id) return false;
     // A sloping base or centimetre rounding can lift a prop above low cover.
-    if (!againstWall(match.sceneProps.items.find(q => q.id === id), side)) {
+    if (!againstWall(match.sceneProps.items.find(q => q.id === id), p.side)) {
       match.removeProp(id);
       return false;
     }
-    deck.pop();
-    return true;
+    deck.splice(index, 1);
+    return form;
   }
-  function draw(cell, count = 1, district) {
+  function draw(cell, { count = 1, district, local } = {}) {
     while (deck.length && count > 0 && cell.length) {
       const entry = cell.pop();
-      const p = entry.site ??= anchor(entry.node);
-      if (!p || anchors.some(q => Math.abs(p.y - q.y) < 2 && near(p, q, 3.6)) || !place(p, p.side)) continue;
+      const site = entry.site ??= anchor(entry.node);
+      if (!site) continue;
+      // Vary even a landmark with only one suitable navigation cell.
+      const p = local ? alongWall(site, (random() - .5) * .7) : site;
+      if (local && !beside(p, local.centre)) continue;
+      if (anchors.some(q => Math.abs(p.y - q.y) < 2 && near(p, q, 3.6))) continue;
+      const form = place(p, local?.forms);
+      if (!form) continue;
       anchors.push(p);
       count--;
-      if (random() > (district ? .65 : .42)) continue;
+      if (local || random() > (district ? .65 : .42)) continue;
       for (const sign of [-1, 1]) {
         if (!deck.length) break;
         const offset = sign * (.96 + random() * .2);
-        const { x, y, z, side } = p;
-        const q = { x: side < 2 ? x : x + offset, y, z: side < 2 ? z + offset : z };
-        if (!againstWall(q, side) || !place(q, side)) continue;
+        const q = alongWall(p, offset);
+        const repeat = form !== 'streetHydrant' && random() < .45;
+        if (!againstWall(q, q.side) || !place(q, repeat ? [form] : null)) continue;
         if (district?.inside(q)) count--;
       }
     }
   }
-  for (const [i, district] of districts.entries()) draw(shuffle(groups.districts[i]), district.count, district);
+  // Rotate the selected landmarks. Allow one match per group and count it
+  // towards the district quota so the busy sites don't crowd out the rest.
+  for (const local of shuffle(groups.nearby)) {
+    if (random() < .55 && deck.some(f => local.forms.includes(f.id))) draw(shuffle(local.entries), { local });
+  }
+  for (const [i, district] of districts.entries()) {
+    const count = district.count - match.sceneProps.items.filter(district.inside).length;
+    draw(shuffle(groups.districts[i]), { count, district });
+  }
   // One opportunity per neighbourhood before drawing extras. Adjacent
   // pieces run along the same wall rather than across the street.
   while (deck.length && cells.some(cell => cell.length)) {

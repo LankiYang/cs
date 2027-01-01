@@ -1,4 +1,5 @@
 import { createHuntPractice } from './practice.js';
+import { huntRules } from '../../shared/prophunt.js';
 
 const practiceKeys = ['primary', 'secondary', 'knife'];
 
@@ -23,16 +24,68 @@ export function recapLines(results) {
   }));
 }
 
+const sizes = { 25: '小型', 50: '中型', 100: '大型' };
+
+// Move the existing health counter with the identity while disguised. The
+// shared HUD remains the only writer of HP, damage tint and health ratio.
+function mountDisguise(hud, identity) {
+  const health = hud.querySelector('#health');
+  const home = health.parentNode;
+  const next = health.nextSibling;
+  const bar = part('div', 'hunt-strip');
+  const life = part('span', 'hunt-life');
+  const max = part('span', 'hunt-max');
+  const tier = part('span', 'hunt-size');
+  const call = part('span', 'hunt-call');
+  const supply = part('span', 'hunt-rolls');
+  const count = part('b', 'hunt-count');
+  const ticks = Array.from({ length: huntRules.rerolls }, () => part('i', ''));
+  life.append(max);
+  supply.append(part('span', '', '变形'), count, ...ticks);
+  identity.before(bar);
+  bar.append(life, identity, tier, supply, call);
+  let equipped = false, left;
+  function equip(value) {
+    if (value === equipped) return;
+    equipped = value;
+    hud.classList.toggle('hunt-equipped', value);
+    if (value) life.prepend(health);
+    else home.insertBefore(health, next);
+  }
+  return {
+    update({ form, rerolls, call: seconds }, watching) {
+      equip(!!form && !watching);
+      if (!equipped) return;
+      setText(tier, sizes[form.hp] ?? '');
+      setText(max, '/ ' + form.hp);
+      setText(call, seconds ? '鸣叫 ' + seconds + 's' : '');
+      if (rerolls !== left) {
+        left = rerolls;
+        setText(count, String(left ?? 0));
+        ticks.forEach((tick, i) => tick.classList.toggle('full', i < left));
+      }
+    },
+    dispose() {
+      equip(false);
+      bar.before(identity);
+      bar.remove();
+    },
+  };
+}
+
 // Extend the same phase, identity and result slots as the other arena modes.
 // The result has no click targets. The room owns the six-second transition.
 export function createHuntHUD(hud, phase) {
   const identity = hud.querySelector('#identity');
   const banner = hud.querySelector('#center-message');
   const caption = part('span', 'hunt-stage');
+  const round = part('span', 'hunt-round-number');
+  const score = part('span', 'hunt-score');
   const track = part('i', 'hunt-progress');
   const recap = part('div', 'hunt-recap');
   const practice = createHuntPractice(hud);
-  phase.append(caption, track);
+  const disguise = mountDisguise(hud, identity);
+  phase.append(round, caption, score, track);
   banner.append(recap);
   let previous, previousProgress;
   function badge(name, text) {
@@ -45,12 +98,15 @@ export function createHuntHUD(hud, phase) {
       const index = practiceKeys.indexOf(action);
       return index >= 0 && !source.startsWith('Virtual:') && practice.pick(index);
     },
-    update(status, input, touch) {
+    update(status, input, touch, watching) {
       practice.update({
         round: status.round, active: status.practice, paused: !input.active, touch,
         bindings: status.practice && !touch ? practiceKeys.map(input.bind) : undefined,
       });
-      setText(caption, status.phase);
+      disguise.update(status, watching);
+      setText(round, '第 ' + status.round + '/' + status.totalRounds + ' 局');
+      setText(caption, status.stage);
+      setText(score, '猎人 ' + status.wins.survivors + ' : ' + status.wins.infected + ' 躲藏');
       if (previousProgress !== status.progress) {
         track.style.transform = 'scaleX(' + status.progress / 100 + ')';
         previousProgress = status.progress;
@@ -58,7 +114,7 @@ export function createHuntHUD(hud, phase) {
       if (hud.dataset.huntCue !== status.cue) hud.dataset.huntCue = status.cue;
       hud.classList.toggle('hunt-intro', status.intro);
       badge('pin', status.pin);
-      badge('call', status.call ? '鸣叫 ' + status.call + 's' : '');
+      badge('call', status.call && !watching ? '鸣叫 ' + status.call + 's' : '');
       const key = status.results?.length ? status.round : null;
       if (previous !== key) {
         previous = key;
@@ -80,6 +136,7 @@ export function createHuntHUD(hud, phase) {
       return status.phase;
     },
     dispose() {
+      disguise.dispose();
       practice.dispose();
       recap.remove();
       banner.classList.remove('hunt-ended');

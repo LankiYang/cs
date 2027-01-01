@@ -5,6 +5,7 @@ import { launch } from '../server/infection/host.js';
 import { useMatchBuild } from './qa-match-page.mjs';
 import { matchModes } from '../shared/match-modes.js';
 import { huntRules } from '../shared/prophunt.js';
+import { entityForm } from '../shared/entity-forms.js';
 
 const { hideSeconds } = matchModes.modes.prophunt;
 
@@ -16,9 +17,35 @@ const pages = [], errors = [];
 let host;
 const evidence = process.env.PROPHUNT_EVIDENCE;
 const mobileViewport = process.argv.includes('--portrait') ? { width: 375, height: 667 }
+  : process.argv.includes('--tablet') ? { width: 1024, height: 768 }
   : process.argv.includes('--compact') ? { width: 568, height: 320 } : { width: 844, height: 390 };
+const insets = process.argv.includes('--safe') ? ({
+  844: [0, 47, 21, 47], 375: [20, 0, 0, 0], 1024: [24, 0, 20, 0], 568: [0, 0, 0, 0],
+})[mobileViewport.width] : null;
 async function screenshot(page, name) {
   if (evidence) await page.screenshot({ path: evidence + '/' + name + '.jpg', quality: 88 });
+}
+async function checkDisguise(page, actor) {
+  const form = entityForm(actor.form);
+  const panel = page.locator('.hunt-strip');
+  await panel.locator('#health').waitFor();
+  assert.equal(await page.locator('#health').count(), 1);
+  assert.equal(await panel.locator('.hunt-size').innerText(), { 25: '小型', 50: '中型', 100: '大型' }[form.hp]);
+  assert.equal(await panel.locator('.hunt-max').innerText(), '/ ' + form.hp);
+  assert.equal(await panel.locator('.hunt-count').innerText(), String(actor.rerolls));
+  const overlap = await panel.evaluate((strip, safe) => {
+    const rect = strip.getBoundingClientRect();
+    const [top, right, bottom, left] = safe || [0, 0, 0, 0];
+    if (rect.left < left || rect.top < top || rect.right > innerWidth - right || rect.bottom > innerHeight - bottom)
+      return 'safe area';
+    for (const key of document.querySelectorAll('#touch-controls :is(button, .touch-joystick)')) {
+      const box = key.getBoundingClientRect();
+      if (box.width && box.height && box.left < rect.right && box.right > rect.left &&
+          box.top < rect.bottom && box.bottom > rect.top) return key.dataset.layoutId || key.className;
+    }
+    return null;
+  }, page.viewportSize().width === mobileViewport.width ? insets : null);
+  assert.equal(overlap, null, 'disguise HUD overlaps ' + overlap);
 }
 async function practice(page, touch) {
   await page.waitForSelector('#hunt-practice:visible');
@@ -37,6 +64,7 @@ async function watch(page, actor, touch) {
   const pin = '#identity[data-pin="已锁定"]';
   await press('KeyE', 'interact');
   await page.waitForSelector(pin);
+  await checkDisguise(page, actor);
   const spot = () => [actor.body.x, actor.body.y, actor.body.z];
   const before = spot();
   if (!touch) await page.keyboard.down('KeyW');
@@ -44,12 +72,15 @@ async function watch(page, actor, touch) {
   await press('Digit1', 'primary');
   if (!touch) await page.keyboard.down('KeyR');
   await page.waitForSelector(pin + ':has-text("观战 #")');
+  assert.equal(await page.isVisible('.hunt-size'), false);
+  assert.equal(await page.locator('.health-stat > #health').count(), 1);
   const first = await page.locator(pin).innerText();
   await press('Digit1', 'primary');
   await page.waitForFunction(old => document.querySelector('#identity')?.innerText !== old, first);
   await screenshot(page, 'watch-' + (touch ? 'touch' : 'desktop'));
   await press('Digit2', 'secondary');
   await page.waitForSelector(pin + ':has-text("躲藏者")');
+  await checkDisguise(page, actor);
   if (!touch) {
     await page.keyboard.up('KeyW');
     await page.waitForTimeout(150);
@@ -72,15 +103,28 @@ async function join(url, touch) {
   pages.push(page);
   page.setDefaultTimeout(11000);
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.text().startsWith('使用备用武器外观')) errors.push(message.text());
+  });
   const loaded = new Set();
   page.on('response', r => {
     if (r.status() >= 400) errors.push(r.status() + ' ' + r.url());
     if (r.ok()) loaded.add(new URL(r.url()).pathname);
   });
-  await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
+  // WebKit routes local blob URLs through this handler too. For those,
+  // hostname is empty, but origin still identifies the room that created them.
+  const origin = new URL(url).origin;
+  await page.route('**/*', route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
-  await useMatchBuild(page, new URL(url).origin);
+  await useMatchBuild(page, origin);
   await page.goto(url);
+  if (touch && insets) await page.evaluate(values => {
+    const root = document.documentElement;
+    for (const [i, side] of ['top', 'right', 'bottom', 'left'].entries())
+      root.style.setProperty('--toy-safe-' + side, values[i] + 'px', 'important');
+    document.body.classList.add('toy-host', 'toy-safe-ready');
+    window.dispatchEvent(new Event('resize'));
+  }, insets);
   if (touch) await page.tap('#resume-button');
   else await page.click('#resume-button');
   await page.waitForSelector('#identity:not(:empty)');
@@ -152,6 +196,8 @@ try {
   await late.waitForSelector('#center-message', { state: 'hidden' });
   assert.ok(await late.isHidden('#host-bot-controls'));
   await pc.waitForSelector('#identity:has-text("猎人")');
+  assert.equal(await pc.locator('.health-stat > #health').count(), 1);
+  assert.equal(await pc.isVisible('.hunt-rolls'), false);
   await mobile.waitForSelector('#identity:has-text("躲藏者")');
   const second = await mobile.locator('#identity').innerText();
   await mobile.tap('#touch-controls [data-action="reload"]');
@@ -187,9 +233,12 @@ try {
   await mobile.waitForSelector('#touch-controls:visible');
   await mobile.tap('#touch-controls [data-action="secondary"]');
   await mobile.waitForSelector('#identity[data-pin]:has-text("躲藏者")');
+  await checkDisguise(mobile, room.match.actors.get('2'));
+  await screenshot(mobile, 'locked-hider');
   await mobile.tap('#touch-controls [data-action="interact"]');
   await mobile.waitForSelector('#identity:not([data-pin])');
   await mobile.waitForSelector('#identity[data-call]');
+  await checkDisguise(mobile, room.match.actors.get('2'));
   await screenshot(mobile, 'active-hider');
   await until(room, () => room.match.state.time >= hideSeconds + huntRules.tauntEvery - 5 || room.complete);
   if (room.match.actors.get('2').state.status === 'alive' && !room.complete) {
@@ -229,8 +278,11 @@ try {
   }
   throw error;
 } finally {
-  await browser.close();
-  await host?.close();
+  try {
+    await Promise.all(pages.map(page => page.context().close()));
+  } finally {
+    await Promise.all([browser.close(), host?.close()]);
+  }
 }
 
 async function waitFor(ready) {

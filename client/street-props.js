@@ -1,4 +1,6 @@
-import { BoxGeometry, CircleGeometry, CylinderGeometry, SphereGeometry, TorusGeometry } from 'three';
+import {
+  BoxGeometry, CircleGeometry, CylinderGeometry, LatheGeometry, PlaneGeometry, SphereGeometry, TorusGeometry,
+} from 'three';
 
 const ochre = 0xb38a54, brass = 0x9c7449, rust = 0x794533, patina = 0x435856;
 const steel = 0x555b59, iron = 0x303538, seam = 0x50392a, shade = 0x755337;
@@ -20,56 +22,56 @@ export function buildStreetProp(id, { part, box }) {
     for (let i = 0; i < normals.length; i++) normals[i] *= -1;
     part(g, color, 0, 1 - depth / 2, 0);
   }
+  // Share normals over soft curves, keeping hard folds and lips separate.
+  function turned(sides, profile, color, surface) {
+    const g = new LatheGeometry(profile.map(([y, x]) => ({ x, y })), sides);
+    g.normalizeNormals();
+    part(g, color, 0, 0, 0, surface);
+  }
   function courses(sides, rings, top, bottom = shade) {
     if (bottom) cap(rings[0][1], rings[0][0], bottom, sides, true);
     for (let i = 1; i < rings.length; i++) {
-      const [low, base] = rings[i - 1], [high, rim, color] = rings[i];
+      const [low, base] = rings[i - 1], [high, rim, color, surface] = rings[i];
       const g = new CylinderGeometry(rim, base, high - low, sides, 1, true);
-      part(g, color, 0, (low + high) / 2, 0);
+      part(g, color, 0, (low + high) / 2, 0, surface);
     }
     if (top) cap(rings.at(-1)[1], rings.at(-1)[0], top, sides);
   }
 
   if (id === 'basket') {
-    // Stagger each row by half a reed. The top and bottom rings stay flush
-    // against the stout binding hoops and the lid lifts by a braided loop.
-    const reeds = new CylinderGeometry(.477, .373, .65, 16, 7, true);
-    const p = reeds.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const row = Math.floor(i / 17), strand = i % 17;
-      if (row === 0 || row === 7) continue;
-      const factor = (row + strand) % 2 ? .968 : 1.028;
-      p.setXYZ(i, p.getX(i) * factor, p.getY(i), p.getZ(i) * factor);
-    }
-    reeds.computeVertexNormals();
-    part(reeds, 0x9c794c, 0, .398, 0);
-    courses(16, [[0, .352], [.046, .39, shade], [.073, .373, 0x82623f]], null);
+    // A plump grass basket with two stitched cane bands and a bound lid.
+    const straw = 0xd9cfb5, cane = 0xbfb298, dyed = 0x948368;
+    courses(16, [[0, .307], [.045, .351, dyed], [.074, .346, cane]], null);
+    turned(16, [
+      [.074, .346], [.136, .362], [.246, .422], [.385, .481], [.493, .5], [.583, .49], [.666, .458],
+    ], straw, 'reed');
     courses(16, [
-      [.723, .477], [.75, .5, shade], [.80, .5, ochre], [.814, .468, seam],
-      [.848, .482, 0x88643f], [.914, .25, 0xa3875a], [.923, .14, shade],
-    ], ochre, null);
-    part(new TorusGeometry(.099, .023, 5, 8, halfTurn).scale(1, .8, 1), 0x775332, 0, .9024, 0);
+      [.666, .458], [.703, .444, dyed], [.72, .437, straw], [.746, .423, 0x807765],
+      [.795, .387, straw], [.81, .379, shade], [.827, .412, cane],
+      [.868, .412, straw], [.893, .386, cane], [.914, .31, straw], [.917, .25, cane], [.922, .094, straw],
+    ], dyed, null);
+    part(new TorusGeometry(.099, .023, 5, 8, halfTurn).scale(1, .8, 1), dyed, 0, .9024, 0);
   } else if (id === 'clayPot') {
-    // Tall, narrow-necked amphora with a recessed mouth and pulled handles.
-    const clay = 0x945336, slip = 0x723e2a;
-    courses(12, [
-      [0, .26], [.045, .30, slip], [.08, .284, clay], [.247, .405, 0x87462f],
-      [.454, .5, clay], [.527, .494, 0xa06242], [.552, .485, 0x62382a],
-      [.574, .477, 0xb08257], [.62, .455, slip], [.724, .32, clay],
-      [.769, .202, 0xa4613b], [.922, .191, clay], [.942, .239, slip],
-      [.988, .239, 0x885038], [1, .203, 0xaf714c],
-    ], null);
-    hollow(.203, .185, .089, slip);
-    cap(.185, .911, 0x281915, 12);
+    // A hand-thrown water jug with a narrow foot, a slip line and pulled ears.
+    const clay = 0xb77d63, slip = 0x995f4b;
+    courses(16, [[0, .226], [.028, .25, slip], [.052, .231, clay]], null);
+    turned(16, [
+      [.052, .231], [.131, .327], [.262, .431], [.456, .5], [.565, .489],
+    ], clay);
+    courses(16, [[.565, .489], [.59, .481, slip], [.605, .475, 0xd6aa83], [.625, .466, slip]], null, null);
+    turned(16, [[.625, .466], [.682, .428], [.743, .335], [.798, .208], [.931, .193]], clay);
+    courses(16, [[.931, .193], [.951, .231, slip], [.985, .235, clay], [1, .202, 0xce916d]], null, null);
+    hollow(.202, .176, .138, 0x724639, 16);
+    cap(.176, .862, 0x392520, 16);
     for (const s of [-1, 1]) {
-      const ear = new TorusGeometry(.109, .033, 5, 10).scale(1.05, 1.23, 1.2).rotateZ(s * .60);
-      part(ear, 0x87452d, .313 * s, .792, 0);
+      const ear = new TorusGeometry(.109, .031, 4, 9).scale(1.05, 1.23, 1.2).rotateZ(s * .60);
+      part(ear, 0xa96a50, .301 * s, .799, 0);
     }
   } else if (id === 'supplyCrate') {
     // Recessed cedar boards, worn diagonal braces and two rope slings.
     box(.88, .865, .875, .48, seam);
     for (let i = 0; i < 5; i++) {
-      box(.895, .154, .896, .167 + i * .16, [0x865132, 0x925d39, 0x804e31, 0x9b623c, 0x895435][i]);
+      box(.895, .154, .896, .167 + i * .16, [0x91613f, 0x9a6844, 0x8d5e3d, 0xa36d47, 0x996448][i]);
       box(.172, .048, .879, .929, i % 2 ? 0x8e5e39 : 0xa37246, (i - 2) * .178);
     }
     for (const h of [.058, .865]) box(.966, .116, .944, h, 0x65432e);
@@ -91,33 +93,34 @@ export function buildStreetProp(id, { part, box }) {
         box(.029, .041, .994, .9795, 0xb19569, s * .267 + offset);
     }
   } else if (id === 'streetJar') {
-    // Broad earthenware storage jar with whitewash and blue slip bands.
-    const earth = 0xc4885c, lime = 0xcfaf84, blue = 0x456b71;
+    // A wide, open storage vessel with faded mineral paint at the shoulder.
+    const earth = 0xc08969, lime = 0xd3b497, ash = 0x826652;
+    courses(16, [[0, .31], [.036, .333, ash], [.052, .325, earth]], null);
+    turned(16, [[.052, .325], [.21, .393], [.437, .476], [.568, .5], [.67, .495]], earth);
     courses(16, [
-      [0, .31], [.052, .338, 0x805033], [.074, .315, earth],
-      [.322, .463, 0xb0784e], [.527, .5, earth], [.615, .496, lime],
-      [.65, .481, blue], [.678, .47, lime], [.754, .431, blue],
-      [.794, .407, lime], [.864, .309, earth], [.915, .31, 0x956342],
-      [.939, .35, 0xb2754b], [.978, .35, earth], [1, .303, lime],
-    ], null);
-    hollow(.303, .286, .215, 0x6a4230, 16);
-    cap(.286, .785, 0x2b1f1a, 16);
+      [.67, .495], [.7, .488, lime], [.721, .482, 0x6a7d78], [.746, .474, lime],
+      [.813, .445, earth], [.868, .399, earth], [.921, .391, ash],
+      [.948, .428, earth], [.983, .431, earth], [1, .387, lime],
+    ], null, null);
+    hollow(.387, .332, .32, 0x80503e, 16);
+    cap(.332, .68, 0x372622, 16);
   } else if (id === 'oilDrum') {
-    // Rolled rims, weathered blue enamel, twin reinforcing ribs and bung plugs.
-    const blue = 0x476875, worn = 0x64818a, pale = 0xb8ab8f;
+    // Rolled sheet steel, a pair of pressed beads and a shallow inset lid.
+    const blue = 0x879da9, rubbed = 0x94a7ad, crease = 0x59686e;
     courses(16, [
-      [0, .48], [.012, .5, iron], [.035, .5, rust], [.044, .476, steel],
-      [.29, .476, blue], [.302, .499, iron], [.324, .499, worn], [.337, .476, steel],
-      [.43, .476, blue], [.565, .476, pale], [.662, .476, blue],
-      [.674, .499, iron], [.695, .499, worn], [.707, .476, steel],
-      [.955, .476, blue], [.972, .5, rust], [.993, .5, steel], [1, .456, 0x86786a],
+      [0, .472], [.012, .496, iron], [.033, .496, crease], [.041, .482, steel],
+      [.085, .482, crease], [.098, .49, crease], [.111, .482, blue],
+      [.318, .482, blue, 'enamel'], [.328, .5, crease], [.338, .5, rubbed], [.349, .482, blue],
+      [.642, .482, blue, 'enamel'], [.652, .5, crease], [.662, .5, rubbed], [.673, .482, blue],
+      [.9, .482, blue, 'enamel'], [.913, .49, crease], [.923, .482, blue],
+      [.974, .482, blue], [.981, .497, crease], [.995, .497, steel], [1, .471, 0x7a8181],
     ], null, iron);
-    hollow(.456, .456, .036, iron, 16);
-    cap(.456, .964, blue, 16);
+    hollow(.471, .47, .019, crease, 16);
+    cap(.47, .981, 0x778991, 16);
     for (const side of [-1, 1]) {
-      const r = side > 0 ? .071 : .05;
-      part(new CylinderGeometry(r, r * 1.23, .018, 8), rust, .331 * side, .972, 0);
-      part(new CylinderGeometry(r * .73, r * .73, .009, 6), steel, .331 * side, .985, 0);
+      const r = side > 0 ? .065 : .041;
+      part(new CylinderGeometry(r, r * 1.19, .009, 8), crease, .344 * side, .985, 0);
+      part(new CylinderGeometry(r * .76, r * .76, .009, 6), steel, .344 * side, .994, 0);
     }
   } else if (id === 'acUnit') {
     // Sun-bleached condenser, stand-off feet, perforated rear grille and fan.
@@ -156,13 +159,12 @@ export function buildStreetProp(id, { part, box }) {
     for (const x of [-.127, .127]) box(.013, .715, .013, .539, grille, x - .15, .4935);
   } else if (id === 'gasCylinder') {
     // Squat refillable bottle with a rolled foot, safety collar and handwheel.
-    const red = 0xa84f39, rubbed = 0xbd6448;
-    courses(16, [
-      [0, .363], [.019, .375, iron], [.095, .375, rust], [.125, .417, 0x833d2c],
-      [.183, .475, red], [.265, .494, red], [.395, .494, red],
-      [.405, .5, rust], [.424, .5, rubbed], [.43, .494, rust], [.593, .494, red],
-      [.676, .451, rubbed], [.735, .375, red], [.79, .219, red], [.802, .099, iron],
-    ], iron, iron);
+    const red = 0xa95441, rubbed = 0xb7624b;
+    courses(16, [[0, .363], [.019, .375, iron], [.095, .375, rust], [.125, .417, 0x833d2c]], null, iron);
+    turned(16, [[.125, .417], [.204, .494], [.395, .494]], red);
+    courses(16, [[.395, .494], [.405, .5, rust], [.424, .5, rubbed], [.43, .494, rust]], null, null);
+    turned(16, [[.43, .494], [.593, .494], [.701, .421], [.79, .219]], red);
+    courses(16, [[.79, .219], [.802, .099, iron]], iron, null);
     part(new CylinderGeometry(.064, .073, .114, 8), brass, 0, .853, 0);
     part(new CylinderGeometry(.089, .089, .029, 8), steel, 0, .919, 0);
     box(.06, .057, .183, .861, brass, 0, .063);
@@ -170,17 +172,16 @@ export function buildStreetProp(id, { part, box }) {
       box(.054, .219, .152, .864, red, .229 * side);
     part(new TorusGeometry(.231, .028, 5, 12).rotateX(quarter), red, 0, 1 - .028 * Math.sin(.4 * Math.PI), 0);
   } else if (id === 'tireStack') {
-    // Four sidewalls and rounded treads, sharing a single dark inner casing.
-    const rubber = 0x393a39, edge = 0x494945, groove = 0x222423;
+    // Compressed shoulders and a dusty scuff along the running surface.
+    const rubber = 0x514f4d, edge = 0x434444, sidewall = 0x303132;
     for (let i = 0; i < 4; i++) {
       const h = i * .25;
-      courses(12, [
-        [h, .278], [h + .012, .428, groove], [h + .046, .5, edge],
-        [h + .11, .5, rubber], [h + .126, .493, groove], [h + .194, .5, rubber],
-        [h + .236, .439, edge], [h + .25, .278, rubber],
-      ], null, null);
+      turned(16, [[h, .264], [h + .011, .462], [h + .033, .5]], sidewall);
+      courses(16, [[h + .033, .5], [h + .217, .5, rubber, 'tread']], null, null);
+      turned(16, [[h + .217, .5], [h + .239, .462], [h + .25, .264]],
+        i === 3 ? edge : sidewall);
     }
-    hollow(.278, .278, 1, 0x171919);
+    hollow(.264, .264, 1, 0x1f2021, 16);
   } else if (id === 'timberCrate') {
     // Vertical shipping crate with nailed slats, steel edging and a paper label.
     const pine = 0xb08b5e, tan = 0xa77e51, rail = 0x956b45;
@@ -237,11 +238,13 @@ export function buildStreetProp(id, { part, box }) {
       box(.26, .117, .022, .483, 0xdac79f, .15 * s, .484 * s);
       box(.172, .038, .02, .48, patina, .15 * s, .49 * s);
     }
-    const rind = [0xc97525, 0xd78a2d, 0xbec05a, 0xd28027];
+    const rind = [0xc67e37, 0xd8903c, 0xb9b05a, 0xcb8235, 0xc6712f];
     for (let i = 0; i < 16; i++) {
-      const x = (i % 4 - 1.5) * .22, z = (Math.floor(i / 4) - 1.5) * .225;
+      const x = (i % 4 - 1.5) * .22 + .015 * Math.sin(i * 7);
+      const z = (Math.floor(i / 4) - 1.5) * .224 + .012 * Math.cos(i * 3);
       const y = .776 + (i * 3 % 5) * .023;
-      part(new SphereGeometry(.11, 6, 4).scale(1, 1.2, 1), rind[(i + Math.floor(i / 4)) % 4], x, y, z);
+      const fruit = new SphereGeometry(.11, 6, 4).scale(1, 1.2, 1).rotateY(i);
+      part(fruit, rind[(i + Math.floor(i / 3)) % rind.length], x, y, z);
       if (i % 3 === 0) box(.113, .029, .055, y + .102, 0x646f37, x + .025, z, i % 2 ? -.25 : .25);
     }
   } else if (id === 'campCooler') {
@@ -270,8 +273,8 @@ export function buildStreetProp(id, { part, box }) {
     const cable = 0x373c3e, pin = 0x67503a;
     courses(16, [[0, .5], [.055, .5, shade], [.087, .468, ochre]], ochre);
     const turns = [[.087, .351]];
-    for (let i = 1; i <= 8; i++) {
-      const h = .087 + .826 * i / 8;
+    for (let i = 1; i <= 7; i++) {
+      const h = .087 + .826 * i / 7;
       turns.push([h - .052, .399, i === 6 ? rust : cable], [h, .351, iron]);
     }
     courses(16, turns, null, null);
@@ -318,7 +321,7 @@ export function buildStreetProp(id, { part, box }) {
     }
   } else if (id === 'wasteBin') {
     // Tapered bin, separate axle, moulded lid, hinges and tubular pull grip.
-    const green = 0x396557, lid = 0x4b7b65;
+    const green = 0x596e57, lid = 0x6b8068;
     const bin = new BoxGeometry(.913, .82, .898);
     const p = bin.attributes.position;
     for (let i = 0; i < p.count; i++) if (p.getY(i) < 0)
@@ -341,27 +344,41 @@ export function buildStreetProp(id, { part, box }) {
     box(.906, .042, .061, .979, iron, 0, -.466);
     box(.361, .061, .066, .878, patina, 0, .457);
   } else if (id === 'cementBags') {
-    // Bulging paper sacks with pinched ends, skewed on alternate courses.
-    const stripe = 0x915441;
-    for (let i = 0; i < 5; i++) {
-      const paper = i % 2 ? 0xbda784 : 0xc7b696;
-      const height = i * .2, x = (i % 2 ? 1 : -1) * .022;
-      const bag = new CylinderGeometry(1, 1, .2, 12, 4);
+    // Compressed sacks with tucked corners and offset factory seals.
+    const kraft = [
+      [0xc8bba6, -.022, .018, .021], [0xb5aa94, .011, -.018, -.014],
+      [0xcebea6, .022, .004, .012], [0xbeb6a5, -.013, .015, -.024], [0xcac3b0, .003, -.008, .018],
+    ];
+    for (let i = 0; i < kraft.length; i++) {
+      const [paper, x, z, skew] = kraft[i];
+      const height = i * .2 + .1;
+      const bag = new CylinderGeometry(1, 1, .2, 12, 3);
       const p = bag.attributes.position;
       for (let j = 0; j < p.count; j++) {
         const u = p.getX(j), v = p.getZ(j), y = p.getY(j);
-        const swell = 1 - (y / .1) ** 4 * .202;
-        const end = .478 * Math.sign(u) * Math.sqrt(Math.abs(u));
-        const side = .5 * Math.sign(v) * Math.sqrt(Math.abs(v));
-        p.setXYZ(j, end * swell, y, side * swell);
+        const fold = Math.abs(y) > .08;
+        // Flatten the seam and print panels. Leave a small clearance for
+        // their ink, including on the exposed top of the last sack.
+        const end = Math.abs(u) > .8 ? Math.sign(u) : u * 1.49;
+        const side = Math.abs(v) > .8 ? Math.sign(v) : v * 1.52;
+        const exposed = i === kraft.length - 1 && y > .08;
+        p.setXYZ(j,
+          end * (fold ? .428 : .475) - (Math.abs(u) > .8 ? 0 : v * skew),
+          exposed ? .097 : fold ? y : y + .01 * Math.sin(u * 6 + i),
+          side * (fold ? .425 : .479) + (Math.abs(v) > .8 ? 0 : u * skew));
       }
       bag.computeVertexNormals();
-      part(bag, paper, x, height + .1, 0);
+      part(bag, paper, x, height, z);
       for (const s of [-1, 1]) {
-        box(.195, .065, .032, height + .095, stripe, x + s * .026, s * .484);
-        box(.041, .068, .032, height + .095, patina, x - s * .114, s * .484);
+        const seal = new PlaneGeometry(.56, .032).rotateY(s * quarter);
+        part(seal, 0x948875, x + s * .478, height, z + s * skew);
+        const stamp = new PlaneGeometry(.183, .046).rotateY(s > 0 ? 0 : halfTurn);
+        part(stamp, 0x8f5d4b, x - s * .07, height, z + s * .482);
       }
     }
+    // Two faded ink bars on the flat top of the last sack.
+    for (const x of [-.216, .216])
+      part(new PlaneGeometry(.043, .55).rotateX(-quarter).rotateY(-.035), 0x986851, x, 1, 0);
   } else if (id === 'waterTank') {
     // Ribbed blue polyethylene cistern with a charcoal screw lid.
     const blue = 0x3d636f, lip = 0x537b83;

@@ -67,9 +67,9 @@ for (const [index, shape] of huntForms.entries()) {
     }
     const frame = viewer => arenaBatch(m.snapshot(), m.events, m.entityViews.scope(viewer).masked, m.grenades);
     const fire = () => tick(h, { fire: true, pitch: -Math.atan2(eye(h.body).y - a.body.height / 2, 3) });
-    function checkLife(form) {
+    function checkLife(form, health = hp[form.id]) {
       assert.equal(m.personal(a.id).form, form.id);
-      assert.equal(a.state.hp, hp[form.id]);
+      assert.equal(a.state.hp, health);
       assert.equal(a.state.maxHp, hp[form.id]);
       assert.equal(a.body.height, form.height);
     }
@@ -105,10 +105,13 @@ for (const [index, shape] of huntForms.entries()) {
     assert.equal(m.personal(a.id).clone, false);
     assert.deepEqual(frame(h).state.props.map(p => p.id).sort(), [alias, scenery].sort());
 
-    a.state.hp = 1;
+    // Retain enough health to exercise both lethal and non-lethal hits after changing.
+    a.state.hp = hp[shape.id] - 1;
+    const next = huntForms[(index + 1) % huntForms.length];
+    const health = Math.floor(a.state.hp * hp[next.id] / hp[shape.id]);
     m.roll = () => 0;
     tick(a, { reload: true });
-    checkLife(huntForms[(index + 1) % huntForms.length]);
+    checkLife(next, health);
     assert.equal(a.rerolls, huntRules.rerolls - 1);
     const changed = frame(h).state.props.find(p => p.x === 2);
     assert.notEqual(changed.id, alias);
@@ -118,7 +121,7 @@ for (const [index, shape] of huntForms.entries()) {
     fire();
     const hit = m.personal(h.id).huntHit;
     assert.ok(hit.damage > 0);
-    assert.equal(hit.damage, hp[a.form] - a.state.hp);
+    assert.equal(hit.damage, health - a.state.hp);
     assert.equal(hit.kills, Number(a.state.status === 'out'));
     assert.equal(h.state.hp, 100 - huntRules.missDamage);
     assert.deepEqual(Object.keys(hit).sort(), ['at', 'damage', 'kills', 'seq']);

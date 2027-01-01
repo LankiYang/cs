@@ -15,7 +15,7 @@
   background: linear-gradient(118deg, #101f2df5, #0d1722f5);
   box-shadow: 0 8px 26px #02070d50;
   color: #dce8f0;
-  font: 600 clamp(12px, 2.1vh, 16px)/1.5 system-ui;
+  font: 600 clamp(12px, 2.1vh, 16px)/1.5 var(--hunt-font);
   pointer-events: none;
 }
 .prophunt #hunt-practice[hidden],
@@ -29,6 +29,7 @@
    and the item cards on desktop. */
 body.prophunt:not(.touch-device):has(#hunt-practice:not([hidden])) #hud #toast {
   top: 70% !important;
+  bottom: auto;
   width: max-content;
   padding: 5px 10px;
 }
@@ -55,7 +56,7 @@ body.prophunt:not(.touch-device):has(#hunt-practice:not([hidden])) #hud #toast {
   padding: 0;
   border: 1px solid #ffffff30;
   border-radius: 2px;
-  background: radial-gradient(ellipse at 50% 65%, #456073, #233444);
+  background: radial-gradient(ellipse at 50% 68%, #4a6478, #253a4c 78%);
   color: #edf7ff;
   font: inherit;
   cursor: pointer;
@@ -84,7 +85,9 @@ body.prophunt:not(.touch-device):has(#hunt-practice:not([hidden])) #hud #toast {
   z-index: 1;
   padding: 0 .2em;
   font: inherit;
-  font-size: .85em;
+  font-size: .92em;
+  border: 1px solid #c9e5ff59;
+  border-radius: 3px;
 }
 #hunt-practice button span:not(:empty) {
   inset: auto 0 0;

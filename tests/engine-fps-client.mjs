@@ -92,17 +92,44 @@ test('only a hunting player is held for hiding time, a disguised player gets abi
 });
 
 test('repeated arena HUD mounts release their nodes and leave shared controls intact', t => {
-  const shared = { id: 'shared' }, children = new Set([shared]);
-  const recap = new Set();
-  const banner = {
-    append: (...items) => items.forEach(item => recap.add(item)),
-    classList: { remove() {} },
-  };
-  const parent = {
-    dataset: {}, classList: { remove() {} },
-    append: (...items) => items.forEach(item => children.add(item)),
-    querySelector: selector => selector === '#center-message' ? banner : [...children].find(item => '#' + item.id === selector),
-  };
+  function element(id) {
+    return {
+      id, children: [], dataset: {}, style: {}, classList: { toggle() {}, remove() {} },
+      get nextSibling() {
+        const children = this.parentNode.children;
+        return children[children.indexOf(this) + 1] ?? null;
+      },
+      insertBefore(node, next) {
+        node.remove();
+        node.parentNode = this;
+        this.children.splice(next ? this.children.indexOf(next) : this.children.length, 0, node);
+      },
+      before(node) { this.parentNode.insertBefore(node, this); },
+      append(...nodes) { for (const node of nodes) this.insertBefore(node, null); },
+      replaceChildren(...nodes) {
+        while (this.children.length) this.children[0].remove();
+        this.append(...nodes);
+      },
+      prepend(node) { this.insertBefore(node, this.children[0]); },
+      remove() {
+        if (!this.parentNode) return;
+        const children = this.parentNode.children;
+        children.splice(children.indexOf(this), 1);
+        this.parentNode = null;
+      },
+      querySelector(selector) {
+        if (selector === '#' + this.id) return this;
+        for (const child of this.children) {
+          const found = child.querySelector(selector);
+          if (found) return found;
+        }
+      },
+    };
+  }
+  const parent = element('hud'), shared = element('shared'), banner = element('center-message');
+  const health = element('health'), armor = element('armor');
+  shared.append(health, armor);
+  parent.append(shared, banner);
   const original = globalThis.document;
   t.after(() => {
     if (original === undefined) delete globalThis.document;
@@ -111,16 +138,29 @@ test('repeated arena HUD mounts release their nodes and leave shared controls in
   globalThis.document = {
     querySelector: () => ({}), querySelectorAll: () => [],
     getElementById: id => id === 'hud' ? parent : undefined,
-    createElement: () => ({ dataset: {}, append() {}, remove() { children.delete(this); recap.delete(this); } }),
+    createElement: () => element(),
   };
   for (const mode of ['infection', 'prophunt', 'infection']) {
     const hud = mountArenaHUD({ mode, presentation: arenaPresentation(mode) });
-    assert.deepEqual([...children].map(node => node.id), ['shared', 'phase', 'identity']);
-    assert.equal(recap.size, mode === 'prophunt' ? 1 : 0);
+    assert.ok(parent.querySelector('#phase'));
+    assert.ok(parent.querySelector('#identity'));
+    assert.equal(banner.children.length, mode === 'prophunt' ? 1 : 0);
     hud.dispose();
-    assert.equal(recap.size, 0);
-    assert.deepEqual([...children], [shared]);
+    assert.deepEqual(banner.children, []);
+    assert.deepEqual(parent.children, [shared, banner]);
+    assert.deepEqual(shared.children, [health, armor]);
   }
+  // A player can leave the room while still disguised, without a role swap.
+  parent.append(element('identity'));
+  const view = arenaPresentation('prophunt');
+  const overlay = view.createHUD(parent, element('phase'));
+  const status = view.status({ phase: 'warmup', time: 3, round: 1, remaining: 27 },
+    { role: 'hider', status: 'alive', form: 'basket' }, false, { survivors: 0, infected: 0 }, 2, { rerolls: 3 });
+  overlay.update(status, {}, true);
+  assert.equal(health.parentNode.className, 'hunt-life');
+  overlay.dispose();
+  assert.deepEqual(shared.children, [health, armor]);
+  assert.deepEqual(parent.children.map(node => node.id), ['shared', 'center-message', 'identity']);
 });
 
 test('shop restores input once, preserving pending orders only on deliberate close', () => {

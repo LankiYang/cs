@@ -1,5 +1,5 @@
 import { matchModes } from '../../shared/match-modes.js';
-import { huntHp, huntRules } from '../../shared/prophunt.js';
+import { huntRules } from '../../shared/prophunt.js';
 import { clearClone } from './abilities.js';
 import { placeScenery } from './dust-scenery.js';
 import { useCooldown } from '../engine/actor-effects.js';
@@ -8,6 +8,28 @@ import { createPlayerState, isHullClear, supportedFootY } from '../../shared/phy
 
 const hidden = () => false;
 const cooldown = 2;
+const sizes = Map.groupBy(huntForms, form => form.hp);
+const sizeWeight = huntForms.length / sizes.size;
+
+// Split each size's equal share among its own forms, even if its catalogue grows.
+// Keep one roll in catalogue order so existing round seeds still reproduce.
+function openingForm(match) {
+  let draw = (match.roll?.() ?? 0) * huntForms.length;
+  for (const form of huntForms) {
+    draw -= sizeWeight / sizes.get(form.hp).length;
+    if (draw < 0) return form;
+  }
+  return huntForms.at(-1);
+}
+
+function setFormHealth(a, form, keepWounds = false) {
+  // A survival minimum of 1/25 must not turn 1/100 into 4/100 on a return draw.
+  const { hp, maxHp } = a.unclampedHealth ?? a.state;
+  const remaining = keepWounds ? Math.floor(hp * form.hp / maxHp) : form.hp;
+  a.unclampedHealth = remaining === 0 ? { hp, maxHp } : null;
+  a.state.hp = Math.max(1, remaining);
+  a.state.maxHp = form.hp;
+}
 
 export function prepareDisguise(match, a) {
   // Some player spawns sit against a stair riser. Prefer a free pad with
@@ -24,8 +46,11 @@ export function prepareDisguise(match, a) {
   }
   a.formReadyAt = a.formHintUntil = 0;
   a.formHint = '';
-  const options = { form: huntForms[Math.floor((match.roll?.() ?? 0) * huntForms.length)].id, visibleTo: hidden };
-  a.state.maxHp = a.state.hp = huntHp[options.form];
+  const first = openingForm(match);
+  const options = { form: first.id, visibleTo: hidden };
+  // Tied to the seat's life. Control transfers keep these draws, a new life starts fresh.
+  a.hideDraws = [first];
+  setFormHealth(a, first);
   Object.assign(a, { rerolls: huntRules.rerolls, flashes: 1, flashReady: 0,
     nextCall: huntRules.tauntEvery + matchModes.modes.prophunt.hideSeconds, callReady: 0 });
   if (!match.setEntityView(a.id, options)) {
@@ -65,36 +90,59 @@ function tryForm(match, a, form, visibleTo) {
   return false;
 }
 
+function drawWhileHiding(match, a, current) {
+  const history = a.hideDraws ?? [current];
+  const seen = new Set(history.map(form => form.hp));
+  const unseen = [], other = [], otherUsed = [], same = [], sameUsed = [];
+  for (const form of huntForms) {
+    if (form === current) continue;
+    const used = history.includes(form);
+    if (!seen.has(form.hp)) unseen.push(form);
+    else if (form.hp !== current.hp) (used ? otherUsed : other).push(form);
+    else (used ? sameUsed : same).push(form);
+  }
+  // Exhaust legal alternatives in each group before repeating a size or item.
+  for (const pool of [unseen, other, otherUsed, same, sameUsed]) {
+    while (pool.length) {
+      const pick = Math.floor((match.roll?.() ?? 0) * pool.length);
+      const [next] = pool.splice(pick, 1);
+      if (tryForm(match, a, next, hidden)) {
+        a.hideDraws = [...history, next];
+        return next;
+      }
+    }
+  }
+}
+
+function drawForm(match, a, index, phase, forced) {
+  if (phase === 'warmup' && !forced) return drawWhileHiding(match, a, huntForms[index]);
+  const offset = 1 + Math.floor((match.roll?.() ?? 0) * (huntForms.length - 1));
+  const next = huntForms[(index + offset) % huntForms.length];
+  const visibleTo = phase === 'warmup' ? hidden : null;
+  if (tryForm(match, a, next, visibleTo)) return next;
+  if (forced) return huntForms.find(f => f.id !== a.form && f !== next && tryForm(match, a, f, visibleTo));
+}
+
 export function cycleDisguise(match, a, now, forced = false) {
   if (a?.state.role !== 'hider' || a.state.status !== 'alive') return false;
   const { phase } = match.state;
   if (phase !== 'warmup' && phase !== 'active') return false;
   if (!forced && a.rerolls === 0) return false;
+  const previousReady = a.formReadyAt;
   if (forced) a.formReadyAt = 0;
-  return useCooldown(a, 'formReadyAt', now, cooldown, () => {
+  const changed = useCooldown(a, 'formReadyAt', now, cooldown, () => {
     const index = huntForms.findIndex(form => form.id === a.form);
     if (index < 0) return false;
-    const offset = 1 + Math.floor((match.roll?.() ?? 0) * (huntForms.length - 1));
-    let next = huntForms[(index + offset) % huntForms.length];
-    const visibleTo = phase === 'warmup' ? hidden : null;
-    let changed = tryForm(match, a, next, visibleTo);
-    if (!changed && (forced || phase === 'warmup')) {
-      // A passing teammate can block a single wide prop at spawn. Draw
-      // without replacement and validate every candidate at the same feet.
-      const remaining = huntForms.filter(f => f.id !== a.form && f !== next);
-      while (remaining.length && !changed) {
-        const pick = forced ? 0 : Math.floor((match.roll?.() ?? 0) * remaining.length);
-        next = remaining.splice(pick, 1)[0];
-        changed = tryForm(match, a, next, visibleTo);
-      }
-    }
-    if (changed) {
+    const next = drawForm(match, a, index, phase, forced);
+    if (next) {
       if (!forced && Number.isInteger(a.rerolls)) a.rerolls--;
-      a.state.maxHp = a.state.hp = huntHp[next.id];
+      setFormHealth(a, next, phase === 'active' && !forced);
       clearClone(match, a);
     }
     a.formHintUntil = now + 1.5;
-    a.formHint = changed ? '已变成' + next.name : '空间不足，移到空处再变形';
-    return changed;
+    a.formHint = next ? '已变成' + next.name : '空间不足，移到空处再变形';
+    return !!next;
   });
+  if (forced && !changed) a.formReadyAt = previousReady;
+  return changed;
 }

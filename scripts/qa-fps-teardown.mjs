@@ -36,7 +36,7 @@ try {
     const targets = ['#crosshair svg', '#crosshair-preview-reticle svg', '#pause-device-row',
       '#touch-controls', '#dismiss-board', '#mouse-recovery', '#settings-menu', '#phase', '#identity',
       '#touch-layout-editor'];
-    if (hunt) targets.push('.hunt-progress', '.hunt-recap', '#hunt-blind');
+    if (hunt) targets.push('.hunt-progress', '.hunt-recap', '#hunt-blind', '.hunt-strip', '.hunt-life', '.hunt-rolls');
     window.teardownTargets = targets.map(name => [name, new WeakRef(document.querySelector(name))]);
     return targets.length;
   }, hunt);

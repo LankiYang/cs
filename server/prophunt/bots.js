@@ -181,8 +181,9 @@ function settle(a, m, active, remaining) {
 function hide(a, m, nav, items, active, remaining) {
   if (!nav) return;
   if (!active && !m.startPad) m.startPad = { x: a.body.x, y: a.body.y, z: a.body.z };
-  const hit = a.state.hp < m.hp;
-  m.hp = a.state.hp;
+  // Shrinking can lower absolute HP without taking a hit.
+  const hit = m.hit;
+  m.hit = false;
   if (hit && active && !m.fleeing) {
     m.goal = null;
     m.fleeing = true;

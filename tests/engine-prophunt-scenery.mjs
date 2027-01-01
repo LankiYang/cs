@@ -196,11 +196,10 @@ test('a bot passing the Dust II start cannot waste a quick tap when another disg
   Object.assign(bot.body, { x: a.body.x + gap, y: a.body.y, z: a.body.z });
   assert.ok(m.fitsForm(a, entityForm(a.form)));
   const before = a.form;
-  const other = huntForms.filter(f => f.id !== before);
+  const other = huntForms.filter(f => f.hp !== entityForm(before).hp);
   const blocked = other.find(f => !m.fitsForm(a, f));
   assert.ok(blocked && other.some(f => m.fitsForm(a, f)));
-  const offset = (huntForms.indexOf(blocked) - huntForms.indexOf(entityForm(before)) + huntForms.length) % huntForms.length;
-  m.roll = () => (offset - .5) / (huntForms.length - 1);
+  m.roll = () => (other.indexOf(blocked) + .5) / other.length;
   const start = { x: a.body.x, z: a.body.z };
   m.applyInput(a, { seq: 1, reload: true, yaw: a.body.yaw });
   m.applyInput(a, { seq: 2, reload: false, yaw: a.body.yaw });
@@ -216,6 +215,8 @@ test('a bot passing the Dust II start cannot waste a quick tap when another disg
 
 test('grounded hiders can change between every pair of disguises on each Dust2 spawn', dustTests, () => {
   const m = match(12, 1);
+  // Search draws can directly target every alternative, including the current size.
+  m.state.phase = 'active';
   const a = m.actors.get('1');
   for (const other of m.actors.values()) if (a !== other) other.state.status = 'idle';
   for (const pad of map.spawns) for (const [i, from] of huntForms.entries()) {
@@ -228,6 +229,7 @@ test('grounded hiders can change between every pair of disguises on each Dust2 s
       a.body = createPlayerState(pad);
       assert.ok(m.setEntityView(a.id, { form: from.id }));
       Object.assign(a.body, settled, { height: from.height });
+      a.state.hp = a.state.maxHp = from.hp;
       a.rerolls = 3;
       a.formReadyAt = 0;
       m.roll = () => (offset - .5) / (huntForms.length - 1);

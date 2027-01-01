@@ -287,7 +287,10 @@ export class PropHuntMatch extends ArenaMatch {
         t.anchored = false;
         clearClone(this, t);
       }
-      if (result === 'hit' && !t.anchored) applyHitImpulse(t, c, a, now, false);
+      if (result === 'hit') {
+        if (t.hunt) t.hunt.hit = true;
+        if (!t.anchored) applyHitImpulse(t, c, a, now, false);
+      }
     }
   }
   finish(winner) {

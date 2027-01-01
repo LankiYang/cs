@@ -3,9 +3,12 @@
 .prophunt #hud[data-side="hider"] #weapon-name {
   display: none;
 }
+.prophunt {
+  --hunt-font: CS2Stratum, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+}
 .prophunt #hud {
   --role-accent: #99d8ff;
-  --hunt-panel: linear-gradient(105deg, #0f1924f7, #112031d9);
+  --hunt-panel: linear-gradient(105deg, #0e1823f7, #142231e8);
 }
 .prophunt #hud[data-side="hider"] {
   --role-accent: #ffe095;
@@ -21,10 +24,36 @@
   -webkit-text-fill-color: currentColor;
   font-variant-numeric: tabular-nums;
 }
-.prophunt #hud #phase,
-.prophunt #hud #identity {
-  background: var(--hunt-panel);
+.prophunt #hud :is(#phase, .hunt-strip, #interact-text, .hunt-recap),
+.prophunt #touch-controls button {
+  font-family: var(--hunt-font);
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px #03080c80;
+  -webkit-font-smoothing: antialiased;
+}
+.prophunt #hud #phase,
+.prophunt .hunt-strip {
+  display: flex;
+  align-items: center;
+  line-height: 1.25;
+  background: var(--hunt-panel);
+  box-shadow: 0 2px 8px #08101b30;
+  color: #d9e4ee;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.prophunt #hud #phase {
+  padding: .4em .85em .46em;
+  gap: .8em;
+  font-size: clamp(12px, 1.65vh, 15px);
+  font-weight: 600;
+}
+.prophunt .hunt-stage {
+  color: var(--role-accent);
+  border-inline: 1px solid #ffffff38;
+  padding-inline: .8em;
+  font-weight: 800;
+  letter-spacing: .055em;
 }
 .prophunt .hunt-progress {
   position: absolute;
@@ -33,31 +62,138 @@
   background: var(--role-accent);
   transform-origin: left;
 }
+.prophunt .hunt-strip {
+  position: absolute;
+  bottom: 87px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 3px solid var(--role-accent);
+  padding: .45em .8em;
+  font-size: clamp(13px, 1.8vh, 16px);
+  font-weight: 600;
+  gap: .7em;
+}
 .prophunt #hud #identity {
+  position: static;
   display: flex;
   align-items: center;
-  border-inline-start: 3px solid var(--role-accent);
+  transform: none;
+  padding: 0;
+  background: none;
   color: var(--role-accent);
-  letter-spacing: 0.04em;
+  font-size: 1em;
+  letter-spacing: .03em;
 }
 .prophunt #identity[data-pin]::before,
-.prophunt #identity[data-call]::after {
-  font-size: .92em;
+.prophunt .hunt-call {
+  font-size: .93em;
   color: #e2edf6;
   letter-spacing: 0;
 }
 .prophunt #identity[data-pin]::before {
   content: attr(data-pin);
-  margin-right: .75em;
-  padding-right: .75em;
-  border-right: 1px solid #ffffff40;
+  margin-right: .7em;
   color: #91e5c1;
 }
-.prophunt #identity[data-call]::after {
-  content: attr(data-call);
-  margin-left: .75em;
-  padding-left: .75em;
+.prophunt .hunt-call {
+  padding-left: .7em;
   border-left: 1px solid #ffffff40;
+}
+.prophunt .hunt-call:empty,
+.prophunt #hud:not(.hunt-equipped) .hunt-strip > :not(#identity),
+.prophunt #hud.hunt-equipped .bottom-left {
+  display: none !important;
+}
+.prophunt #hud.hunt-equipped .hunt-strip {
+  bottom: max(22px, 3.5vh);
+  font-size: clamp(15px, 2vh, 18px);
+  padding: .6em 1em;
+}
+.prophunt .hunt-life {
+  display: flex;
+  position: relative;
+  align-items: baseline;
+  justify-content: center;
+  gap: .25em;
+  min-width: 4.1em;
+  padding-bottom: .28em;
+  line-height: 1;
+  color: #fff;
+}
+.prophunt .hunt-life::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #ffffff30;
+}
+.prophunt .hunt-life::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  transform: scaleX(var(--health-ratio));
+  transform-origin: left;
+  background: currentColor;
+}
+.prophunt #hud[data-low-health="true"] .hunt-life {
+  color: #ff8e7b;
+}
+.prophunt #hud .hunt-life #health {
+  font-size: 1.72em;
+  font-weight: 800;
+  line-height: 1;
+}
+.prophunt .hunt-max {
+  color: #c3d0dc;
+  font-size: .94em;
+}
+.prophunt .hunt-size {
+  color: #ffdf9b;
+  font-size: .88em;
+  padding: .15em .37em;
+  background: #ffce6e1a;
+  border: 1px solid #ffce6e4d;
+}
+.prophunt .hunt-rolls {
+  border-left: 1px solid #ffffff38;
+  padding-left: .8em;
+  display: flex;
+  gap: .14em;
+  align-items: center;
+  font-size: .95em;
+}
+.prophunt .hunt-count {
+  color: #fff;
+  font-size: 1.35em;
+  padding: 0 .25em;
+}
+.prophunt .hunt-rolls i {
+  background: #ffffff29;
+  width: .36em;
+  height: 1em;
+  transform: skew(-12deg);
+}
+.prophunt .hunt-rolls .full {
+  background: var(--role-accent);
+}
+.prophunt #hud.hunt-equipped #identity {
+  color: #fff;
+}
+.prophunt #hud.hunt-equipped #identity[data-pin]::before {
+  background: #58d6a81a;
+  padding: .16em .35em;
+  border: 1px solid #67d8b75e;
+}
+.prophunt #hud:not(.hunt-equipped) #identity[data-pin]::before {
+  content: "自身已锁定";
+}
+body.prophunt.arena-match #hud #toast {
+  top: auto !important;
+  bottom: calc(129px + var(--safe-bottom, 0px));
+  width: max-content;
+  padding: 5px 10px;
+  font-family: var(--hunt-font);
 }
 .prophunt #hud #interact-prompt {
   top: max(133px, 21%);
@@ -95,7 +231,7 @@
   display: none;
 }
 .prophunt:has(#center-message.hunt-ended) #touch-controls > :not(.touch-toolbar),
-.prophunt:has(#center-message.hunt-ended) #hud #identity {
+.prophunt:has(#center-message.hunt-ended) #hud .hunt-strip {
   visibility: hidden;
 }
 body.prophunt.arena-match #hud #center-message.hunt-ended {
@@ -153,6 +289,9 @@ body.prophunt #hud #center-message.hunt-ended > b {
   color: #c8d6e6;
 }
 @media (max-height: 540px), (max-width: 900px) {
+  .prophunt .hunt-strip {
+    bottom: 48px;
+  }
   .prophunt #hud #interact-prompt {
     top: max(84px, 21%);
     font-size: 12px;
@@ -165,6 +304,62 @@ body.prophunt #hud #center-message.hunt-ended > b {
     gap: 6px;
   }
 }
+/* Use the native score and clock at actual text size on phones. Scaling
+   the entire desktop header shrinks the team captions to about 6 px. */
+.prophunt.touch-device #hud .top-score {
+  transform: translateX(-50%) !important;
+  min-width: 0;
+  max-width: none;
+  align-items: center;
+  background: var(--hunt-panel);
+  font-family: var(--hunt-font);
+  backdrop-filter: none;
+}
+.prophunt.touch-device #hud .top-score > div {
+  padding: 0 7px;
+  min-width: 0;
+  gap: 5px;
+}
+.prophunt.touch-device #hud .round-center {
+  width: 62px;
+  background: #0003;
+}
+.prophunt.touch-device #hud .top-score b {
+  font: 800 19px/25px var(--hunt-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+.prophunt.touch-device #hud .top-score #mode-label {
+  display: none;
+}
+.prophunt.touch-device #hud :is(.ct-score, .t-score) small {
+  display: inline;
+  position: static;
+  padding: 0;
+  font-size: 11px;
+  background: none;
+}
+.prophunt.touch-device #hud #phase {
+  font-size: clamp(11px, 1.55vh, 14px);
+  padding: .28em .65em .38em;
+  gap: .65em;
+}
+.prophunt.touch-device #hud .hunt-strip,
+.prophunt.touch-device #hud.hunt-equipped .hunt-strip {
+  bottom: calc(46px + var(--safe-bottom, 0px));
+  padding: .35em .65em;
+  gap: .55em;
+  font-size: clamp(12px, 1.45vw, 15px);
+}
+.prophunt.touch-device .hunt-life {
+  min-width: 3.75em;
+}
+.prophunt.touch-device .hunt-size {
+  font-size: 1em;
+}
+.prophunt.touch-device .hunt-rolls i {
+  display: none;
+}
 .prophunt.touch-device #hud #interact-prompt {
   top: calc(64px + var(--safe-top, 0px));
 }
@@ -173,8 +368,86 @@ body.prophunt #hud #center-message.hunt-ended > b {
     top: max(calc(144px + var(--safe-top, 0px)), 23%);
     max-width: 85vw;
   }
-  .prophunt.touch-device #hud #identity {
-    bottom: calc(94px + var(--safe-bottom, 0px));
+  .prophunt.touch-device #hud .hunt-strip,
+  .prophunt.touch-device #hud.hunt-equipped .hunt-strip {
+    bottom: max(6px, var(--safe-bottom, 0px));
+    font-size: clamp(11px, 3.2vw, 15px);
+  }
+  body.prophunt.arena-match.touch-device #hud #toast {
+    top: calc(106px + var(--safe-top, 0px)) !important;
+    bottom: auto;
+  }
+}
+/* Between the left stick and the right-hand lock button, keep the form
+   name in one row and place the smaller counters directly underneath it. */
+@media (orientation: landscape) and (max-width: 929px), (orientation: portrait) and (max-width: 460px) {
+  .prophunt.touch-device #hud.hunt-equipped .hunt-strip {
+    display: grid;
+    grid-template-columns: auto auto auto auto;
+    gap: 2px 6px;
+    padding: 3px 7px;
+    font-size: 12px;
+  }
+  .prophunt.touch-device .hunt-life {
+    grid-row: span 2;
+    margin-right: 2px;
+  }
+  .prophunt.touch-device #hud.hunt-equipped #identity {
+    grid-column: 2 / -1;
+  }
+  .prophunt.touch-device :is(.hunt-size, .hunt-rolls, .hunt-call) {
+    font-size: 11px;
+    padding-block: 0;
+    line-height: 1.2;
+  }
+  .prophunt.touch-device .hunt-rolls,
+  .prophunt.touch-device .hunt-call {
+    padding-left: 5px;
+  }
+  .prophunt.touch-device .hunt-count {
+    font-size: 1.15em;
+    padding-right: 0;
+  }
+  .prophunt.touch-device #hud.hunt-equipped #identity[data-pin]::before {
+    padding: 0;
+    margin-right: .55em;
+    background: none;
+    border: 0;
+  }
+}
+@media (orientation: portrait) and (max-width: 410px) {
+  .prophunt.touch-device #hud .top-score > div {
+    padding-inline: 3px;
+    gap: 3px;
+  }
+  .prophunt.touch-device #hud .round-center {
+    width: 49px;
+  }
+  .prophunt.touch-device #hud .hunt-score {
+    display: none;
+  }
+  .prophunt.touch-device #hud .hunt-stage {
+    border-right: 0;
+    padding-right: 0;
+  }
+}
+@media (orientation: portrait) and (max-width: 350px) {
+  .prophunt.touch-device #hud :is(.ct-score, .t-score) small {
+    display: none;
+  }
+}
+@media (orientation: landscape) and (max-width: 599px) {
+  .prophunt.touch-device #hud .top-score > div {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+}
+@media (orientation: landscape) and (max-width: 689px) {
+  .prophunt.touch-device #hud .hunt-strip {
+    left: calc(50% - 34px + (var(--safe-left, 0px) - var(--safe-right, 0px)) / 2);
+  }
+  .prophunt.touch-device #hud #interact-prompt {
+    max-width: 66vw;
   }
 }
 @media (orientation: landscape) and (max-height: 340px) {
@@ -196,7 +469,7 @@ body.prophunt #hud #center-message.hunt-ended > b {
   place-items: center;
   background: #c7d4df;
   color: #152333;
-  font: bold clamp(15px, 2.1vw, 22px) system-ui;
+  font: bold clamp(15px, 2.1vw, 22px) var(--hunt-font);
   text-shadow: none;
   pointer-events: none;
 }

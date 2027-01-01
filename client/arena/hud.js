@@ -41,9 +41,6 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       Math.floor(state.remaining / 60) + ':' + String(state.remaining % 60).padStart(2, '0')
     );
     const status = presentation.status(state, me, waiting, wins, totalRounds, meData);
-    const phaseText = overlay ? overlay.update(status, input, touch) : status.phase;
-    if (!overlay) text('phase', phaseText);
-
     const { viewer, snapshot } = arenaFrame({ presentation, mode, state, me, kit, waiting, room, teamOf });
     const { players } = snapshot;
     if (status.canWatch) viewer.canWatch = true;
@@ -60,6 +57,8 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
     });
     sync(viewer, snapshot);
     const watching = players.find((p) => p.id === observation.targetId);
+    const phaseText = overlay ? overlay.update(status, input, touch, watching) : status.phase;
+    if (!overlay) text('phase', phaseText);
     text(
       'identity',
       watching
