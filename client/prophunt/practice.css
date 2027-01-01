@@ -178,7 +178,7 @@ body.prophunt:has(#hunt-practice:not([hidden])) #hud #toast {
 }
 .prophunt[data-hunt-theme="b"] #hunt-practice button.correct {
   --mark: var(--hunt-amber);
-  background: #124037a8;
+  background: var(--hunt-correct, #523d11a8);
 }
 .prophunt[data-hunt-theme="b"] #hunt-practice button.missed {
   background: #501817a8;

@@ -26,10 +26,16 @@
 }
 .prophunt[data-hunt-theme="b"] {
   --hunt-number: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
-  --hunt-amber: #a6ffe0;
-  --hunt-cyan: #93e3ff;
   --hunt-vital: clamp(19px, 5.8vh, 30px);
   --hunt-panel: linear-gradient(90deg,transparent,#0b151d7a 20% 80%,transparent);
+}
+.prophunt[data-hunt-palette="mint"] {
+  --hunt-amber: #a6ffe0;
+  --hunt-cyan: #93e3ff;
+  --hunt-team-pip: #ffdc96;
+  --hunt-action-key: #a6ffe0dc;
+  --hunt-action-rim: #b8ffe7da;
+  --hunt-correct: #124037a8;
 }
 .prophunt #hud {
   --role-accent: var(--hunt-cyan);
@@ -184,7 +190,7 @@ body.prophunt[data-hunt-theme=b] #hud #round-time {
 .prophunt[data-hunt-theme=b] #hud .top-score .ct-score { justify-content: flex-end; }
 .prophunt[data-hunt-theme=b] #hud .top-score .t-score { justify-content: flex-start; }
 .prophunt[data-hunt-theme=b] .ct-score::before { right: 0; --players: var(--hunt-hunters); --pip: var(--hunt-cyan); }
-.prophunt[data-hunt-theme=b] .t-score::after { left: 0; --players: var(--hunt-hiders); --pip: #ffdc96; }
+.prophunt[data-hunt-theme=b] .t-score::after { left: 0; --players: var(--hunt-hiders); --pip: var(--hunt-team-pip, var(--hunt-amber)); }
 .prophunt[data-hunt-theme=b] #hud .ct-score::before,
 .prophunt[data-hunt-theme=b] #hud .t-score::after {
   position: absolute;

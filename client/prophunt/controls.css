@@ -301,13 +301,14 @@ body.prophunt[data-hunt-theme="b"] #touch-controls .touch-toolbar button {
   background: transparent !important;
   filter: drop-shadow(0 1px 2px #030b0fcc) drop-shadow(0 0 4px #030b0f6b);
 }
-body.prophunt[data-hunt-theme="b"] #touch-controls .touch-weapons button:not([data-action="inspect"]) {
+body.prophunt[data-hunt-theme="b"] #touch-controls .touch-weapons button {
   border-radius: 6px !important;
   clip-path: none;
 }
 body.prophunt[data-hunt-theme="b"] #hud[data-side="hider"] ~ #touch-controls .touch-weapons
   :is([data-action="primary"], [data-action="secondary"]) {
   border-radius: 26px !important;
+  clip-path: none;
   background: linear-gradient(90deg,#0c192070,#08191f9c 60%,#0c192070) !important;
 }
 body.prophunt[data-hunt-theme="b"] #hud:has(#identity[data-pin]) ~ #touch-controls .touch-joystick i {
@@ -322,8 +323,8 @@ body.prophunt[data-hunt-theme="b"] #hud[data-side="hider"] ~ #touch-controls .to
   border-radius: 50% !important;
   color: #142320;
   text-shadow: none;
-  background: #a6ffe0dc !important;
-  outline: 1px solid #b8ffe7da;
+  background: var(--hunt-action-key, #ffc750dc) !important;
+  outline: 1px solid var(--hunt-action-rim, #ffdf92da);
   outline-offset: 3px;
   width: calc(var(--key) * 1.18);
   height: calc(var(--key) * 1.18);

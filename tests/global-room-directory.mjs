@@ -8,14 +8,16 @@ test('hunt themes stay in the same tab and blocked storage cannot prevent entry'
   const store = new Map();
   const tab = { sessionStorage: { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) } };
   const select = (value, ctx = tab) => huntTheme(new URLSearchParams(value), ctx);
-  assert.equal(select(''), 'a');
+  assert.equal(select(''), 'amber');
   assert.equal(select('huntTheme=b'), 'b');
   assert.equal(select('matchMode=prophunt'), 'b');
   assert.equal(select('huntTheme=other'), 'b');
-  assert.equal(select('', locked), 'a');
+  assert.equal(select('', locked), 'amber');
   assert.equal(select('huntTheme=b', locked), 'b');
   assert.equal(select('huntTheme=a'), 'a');
   assert.equal(select(''), 'a');
+  assert.equal(select('huntTheme=amber'), 'amber');
+  assert.equal(select('matchMode=prophunt'), 'amber');
 });
 
 const room = {mapId:'de_mirage', mapNameZh:'荒漠迷城', code:'ABCD', mode:'deathmatch', winTarget:40, remainingSeconds:660,

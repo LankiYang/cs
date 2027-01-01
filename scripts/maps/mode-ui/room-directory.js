@@ -10,13 +10,24 @@ export const modeLabels = matchModes.labels;
 // profile don't need a new field, and storage can be unavailable in WebViews.
 export function huntTheme(params, tab = globalThis) {
   const requested = params.get('huntTheme');
-  const key = 'cs.prophunt.theme.v1';
-  if (requested === 'a' || requested === 'b') {
+  const key = 'cs.prophunt.theme.v2';
+  const valid = value => value === 'a' || value === 'b' || value === 'amber';
+  if (valid(requested)) {
     try { tab.sessionStorage.setItem(key, requested); } catch {}
     return requested;
   }
-  try { return tab.sessionStorage.getItem(key) === 'b' ? 'b' : 'a'; }
-  catch { return 'a'; }
+  try {
+    const saved = tab.sessionStorage.getItem(key);
+    if (valid(saved)) return saved;
+  } catch {}
+  return 'amber';
+}
+
+// The default pairs B's line layout with A's sandstone palette.
+export function applyHuntTheme(params, body = document.body) {
+  const theme = huntTheme(params);
+  body.dataset.huntTheme = theme === 'a' ? 'a' : 'b';
+  body.dataset.huntPalette = theme === 'b' ? 'mint' : 'sand';
 }
 
 const BROAD_REGION_RULES = [

@@ -16,7 +16,7 @@ const browser = process.argv.includes('--webkit') ? await webkit.launch() : awai
 const pages = [], errors = [];
 let host;
 const evidence = process.env.PROPHUNT_EVIDENCE;
-const theme = process.argv.includes('--white-line') ? 'b' : 'a';
+const theme = process.argv.includes('--white-line') ? 'b' : process.argv.includes('--angular') ? 'a' : 'amber';
 const mobileViewport = process.argv.includes('--portrait') ? { width: 375, height: 667 }
   : process.argv.includes('--tablet') ? { width: 1024, height: 768 }
   : process.argv.includes('--compact') ? { width: 568, height: 320 } : { width: 844, height: 390 };
@@ -124,7 +124,7 @@ async function join(url, touch) {
     ? route.continue() : route.abort());
   await useMatchBuild(page, origin);
   const route = new URL(url);
-  route.searchParams.set('huntTheme', theme);
+  if (theme !== 'amber') route.searchParams.set('huntTheme', theme);
   await page.goto(route.href);
   if (touch && insets) await page.evaluate(values => {
     const root = document.documentElement;
@@ -136,7 +136,13 @@ async function join(url, touch) {
   if (touch) await page.tap('#resume-button');
   else await page.click('#resume-button');
   await page.waitForSelector('#identity:not(:empty)');
-  assert.equal(await page.locator('body').getAttribute('data-hunt-theme'), theme);
+  assert.equal(await page.locator('body').getAttribute('data-hunt-theme'), theme === 'a' ? 'a' : 'b');
+  assert.equal(await page.locator('body').getAttribute('data-hunt-palette'), theme === 'b' ? 'mint' : 'sand');
+  const colors = await page.locator('body').evaluate(body => {
+    const styles = getComputedStyle(body);
+    return ['--hunt-amber', '--hunt-cyan'].map(key => styles.getPropertyValue(key).trim().toLowerCase());
+  });
+  assert.deepEqual(colors, theme === 'b' ? ['#a6ffe0', '#93e3ff'] : ['#ffc750', '#7edaff']);
   assert.ok(loaded.has('/maps/de_dust2/render/map.p8b'), 'Expected the shared Perf.8 Dust2 map');
   assert.ok(![...loaded].some(path => path.includes('arena.glb')));
   console.log(await page.locator('#identity').innerText(), await page.locator('#phase').innerText());

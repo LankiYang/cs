@@ -1,4 +1,4 @@
-import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion, huntTheme} from './room-directory.js';
+import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion, applyHuntTheme} from './room-directory.js';
 import {ToyIdentity, seenVideos, videoNoticeKey} from './toy-identity.js';
 import {bindCheckedText, bindRoomConfirm, checkToyText} from './toy-input-safety.js';
 import {mountToyContainer} from './toy-container.js';
@@ -18,7 +18,7 @@ const ROOM_PASSWORD_KEY = 'cs.room.password.v1';
 const MAIL_CACHE_KEY = 'cs.mail.cache.v1';
 
 const $ = (id) => document.getElementById(id);
-document.body.dataset.huntTheme = huntTheme(new URLSearchParams(location.search));
+applyHuntTheme(new URLSearchParams(location.search));
 const RT = globalThis.__CS2_STATIC_RUNTIME__ && typeof globalThis.__CS2_STATIC_RUNTIME__ === 'object'
   ? globalThis.__CS2_STATIC_RUNTIME__
   : null;

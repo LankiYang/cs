@@ -8,7 +8,7 @@ import {hydrateHomeImages} from './image-asset-url.js';
 import { bootstrapPrivateMap } from './private-map-bootstrap.js';
 import {privateMapDownloads} from './private-map-download.js';
 import {mountPortalRoom} from './portal-room.js';
-import {consumeDirectoryJoin,huntTheme} from '../scripts/maps/mode-ui/room-directory.js';
+import {consumeDirectoryJoin,applyHuntTheme} from '../scripts/maps/mode-ui/room-directory.js';
 import {getStaticRuntime,getGameServerOrigins,fetchGameApi,lobbyHref,parseMatchRoute,setDynamicCdnConfig,getEffectiveCdnBases} from '../shared/static-runtime.js';
 
 // Single-lobby flow: /perf/ (or Toy ./) is the only lobby & armory/settings homepage.
@@ -57,7 +57,7 @@ async function configureMatch(){
  const mode=initialParams.get('matchMode')||'defuse';
  if(matchRuntime(mode,parsedMatchRoute?.mapId,isOfflineMode)==='arena'){
   document.body.classList.add('arena-match','portal-room',mode);
-  if(mode==='prophunt')document.body.dataset.huntTheme=huntTheme(initialParams);
+  if(mode==='prophunt')applyHuntTheme(initialParams);
   document.getElementById('menu').hidden=true;
   const pulse=document.createElement('div');
   pulse.id='pulse';

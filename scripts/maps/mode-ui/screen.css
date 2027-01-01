@@ -2259,14 +2259,19 @@ body[data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
 
 body[data-hunt-theme="b"][data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
 body[data-hunt-theme="b"] .cs-modal-overlay[data-room-mode="prophunt"] {
-  --hunt-prop: #a6ffe0;
-  --hunt-hunter: #93e3ff;
   --hunt-numbers: 500 1em/1 "Avenir Next","Helvetica Neue",var(--portal-font);
   --hunt-radius: 9px;
-  --hunt-active: #a6ffe015;
+  --hunt-rgb: 255, 199, 80;
+  --hunt-active: rgba(var(--hunt-rgb), .082);
   --hunt-line: none;
   --hunt-cut: none;
-  --hunt-action: #a6ffe0ee;
+  --hunt-action: rgba(var(--hunt-rgb), .933);
+}
+body[data-hunt-palette="mint"][data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
+body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
+  --hunt-prop: #a6ffe0;
+  --hunt-hunter: #93e3ff;
+  --hunt-rgb: 166, 255, 224;
 }
 
 [data-lobby-mode="prophunt"] .stage-map-row { container: hunt-dock / inline-size; }
@@ -2458,13 +2463,13 @@ body[data-hunt-theme="b"] .cs-modal-overlay[data-room-mode="prophunt"] {
 [data-hunt-theme="b"] #roomPasswordModal[data-room-mode="prophunt"] .cs-eyebrow { display: none; }
 [data-hunt-theme="b"][data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] a.directory-join:not(:hover) {
   background: var(--hunt-active);
-  border: 1px solid #a6ffe061;
+  border: 1px solid rgba(var(--hunt-rgb), .38);
   border-radius: var(--hunt-radius);
 }
 [data-hunt-theme="b"][data-lobby-mode="prophunt"] :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
 [data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] .room-presets button.active {
   border-radius: var(--hunt-radius);
-  box-shadow: inset 0 0 0 1px #a6ffe075;
+  box-shadow: inset 0 0 0 1px rgba(var(--hunt-rgb), .46);
 }
 [data-hunt-theme="b"][data-lobby-mode="prophunt"] .lobby-sidebar,
 [data-hunt-theme="b"] :is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] .cs-modal-card {

@@ -33,14 +33,22 @@ body.prophunt :is(#loading-screen, #game-chat, #pause-menu, #scoreboard, #settin
 /* White-line variant uses the same DOM and focus order. */
 body.prophunt[data-hunt-theme="b"] {
   --hunt-panel-radius: 16px;
+  --hunt-heading: 500;
+  --hunt-panel-cut: none;
+  --hunt-panel-edge: none;
+  --hunt-frame: 1px solid #fff3d839;
+  --hunt-wash: #ffc75029;
+  --hunt-tab: #ffc7501c;
+  --hunt-button: var(--hunt-amber);
+  --hunt-entry: radial-gradient(circle at 78% 20%, transparent 39%, #ffe5b142 40%, transparent 41% 53%, #ffe5b128 54%, transparent 55%);
+  --hunt-panel-glass: linear-gradient(135deg, #0a141dda, #10161ccc);
+}
+body.prophunt[data-hunt-palette="mint"] {
   --hunt-frame: 1px solid #defff739;
   --hunt-wash: #a6ffe029;
   --hunt-tab: #a6ffe01c;
   --hunt-button: #b8ffe6;
-  --hunt-heading: 500;
   --hunt-entry: radial-gradient(circle at 78% 20%, transparent 39%, #c8ffef42 40%, transparent 41% 53%, #c8ffef28 54%, transparent 55%);
-  --hunt-panel-cut: none;
-  --hunt-panel-edge: none;
   --hunt-panel-glass: linear-gradient(135deg, #091e26da, #0b1a23cc);
 }
 body.prophunt[data-hunt-theme="b"] :is(#loading-screen .loading-tactical > div,
