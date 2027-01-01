@@ -1,4 +1,4 @@
-import { matchModes } from '../shared/match-modes.js';
+import { huntPreset, matchModes } from '../shared/match-modes.js';
 import { normalizeWinTarget } from '../shared/match-rules.js';
 import { InfectionMatch } from './infection/match.js';
 import { resolveRoster } from './infection-round.js';
@@ -29,6 +29,7 @@ const modes = new Map([
   ['prophunt', {
     Match: PropHuntMatch,
     botLimit: matchModes.modes.prophunt.botLimit,
+    roomOptions: join => ({ hunterDifficulty: huntPreset(join.hunterDifficulty).id }),
     roleCatalog: () => huntRoles,
     nextRound: match => ({
       shuffleSeats: true,
@@ -42,7 +43,10 @@ const modes = new Map([
     canJoin: (match, lastRound) => !lastRound || match.state.phase === 'warmup',
     waitsForRound: match => match.state.phase !== 'warmup',
     release: (match, id) => match.release(id),
-    directory: (match, humans) => ({ bots: Math.min(match.botLimit, match.playerIds.length - humans) }),
+    directory: (match, humans) => ({
+      bots: Math.min(match.botLimit, match.playerIds.length - humans),
+      hunterDifficulty: match.preset.id,
+    }),
     allowStill: (match, actor) => !actor.spec.gun || match.state.phase === 'warmup',
   }],
   ['pve', {

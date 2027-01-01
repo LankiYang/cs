@@ -116,6 +116,23 @@ test('staged rollout uses a second enabled gateway when the first is full', { ..
   assert.deepEqual((await host.json(original)).wsOrigins, ['https://local.example.invalid']);
 });
 
+test('hunt creation fixes the preset for subsequent joiners and isolates rooms', { ...dustTests, timeout: 25000 }, async t => {
+  const { enter, json } = await gateway(t, true);
+  for (const [hunterDifficulty, expected, scenery, penalty] of [
+    ['easy', 'easy', 72, 8], ['challenge', 'challenge', 90, 15], [{ missDamage: 0 }, 'standard', 90, 10],
+  ]) {
+    const creator = await enter({ hunterDifficulty });
+    const { room } = creator.welcome;
+    const hunter = await enter({ room, hunterDifficulty: 'standard' });
+    const { state } = await creator.next((_, s) => s);
+    assert.equal(state.props.length, scenery);
+    const { packet } = await hunter.next((_, s) => s);
+    assert.equal(packet.me.missDamage ?? 10, penalty);
+    const listing = (await json('find-room.json?code=' + room)).room;
+    assert.equal(listing.hunterDifficulty, expected);
+  }
+});
+
 test('a full hunt worker distinguishes occupied rooms from exhausted room quota', { ...dustTests, timeout: 15000 }, async t => {
   const host = await launch({ mode: 'prophunt', port: 0, maxRooms: 1 });
   const sockets = [];

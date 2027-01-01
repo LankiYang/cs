@@ -11,7 +11,7 @@ export const huntLoading = {
   team: '猎人 / 躲藏者',
   equipment: '两局轮换',
   wordmark: '随时随地CS',
-  tip: '躲藏者可变形、放分身。猎人打空一次扣 ' + rules.missDamage + ' 点生命。',
+  tip: '躲藏者可变形、放分身。猎人开枪或挥刀打空都会扣血。',
   summary: '最多 8 人 · 两局轮换 · 躲藏 ' + hideSeconds + ' 秒，搜寻 ' + searchSeconds + ' 秒',
 };
 
@@ -41,13 +41,14 @@ export function huntPrompt(state, me, personal, touch, bind, watching, canCycle)
   const call = delay(personal.nextCall, state.time);
   const key = (action, label) => touch ? label : bind(action) + ' ' + label;
   if (me.role === 'hunter') {
+    const missDamage = personal.missDamage ?? rules.missDamage;
     if (personal.blind > 0) return '';
     if (warm) {
       if (state.remaining <= 5) return '准备出发　' + state.remaining;
       if (state.time < 8) return '你是猎人 · 倒计时结束后出发';
       // Fit the four tips between the role introduction and final countdown.
       const tip = Math.floor((state.time - 8) * 4 / (hideSeconds - 8 - 5));
-      if (tip === 1) return '仔细辨认 · 打空一次扣 ' + rules.missDamage + ' 点生命';
+      if (tip === 1) return '仔细辨认 · 打空一次扣 ' + missDamage + ' 点生命';
       if (tip === 2) return '每分钟听声辨位 · 靠近才听得见';
       return key('interact', '换出发点') + (tip === 3 ? ' · 和队友分路搜寻' : ' · 留意会移动的物品');
     }
@@ -60,7 +61,7 @@ export function huntPrompt(state, me, personal, touch, bind, watching, canCycle)
     if (approach && approach <= 5) return '全员换形倒计时　' + approach;
     const scan = delay(personal.scanUntil, state.time);
     if (scan) return '扫描中 · 标记不分真假　' + scan + 's';
-    if (state.time < hideSeconds + 4) return '开始搜寻 · 打空扣 ' + rules.missDamage + ' 点生命';
+    if (state.time < hideSeconds + 4) return '开始搜寻 · 打空扣 ' + missDamage + ' 点生命';
     return personal.scans && !touch ? key('utility', '投掷扫描雷') + ' ×' + personal.scans : '';
   }
   if (personal.frozen && watching) {

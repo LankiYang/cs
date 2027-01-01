@@ -5,7 +5,7 @@ import { Room } from '../server/infection/rooms.js';
 import { loadMap } from '../server/infection/maps.js';
 import { arenaProtocol, tickRate } from '../shared/arena.js';
 import { huntHp, huntRules } from '../shared/prophunt.js';
-import { matchModes } from '../shared/match-modes.js';
+import { huntPreset, matchModes } from '../shared/match-modes.js';
 import { huntControls, huntPresentation, huntPrompt, huntStatus } from '../client/prophunt/presentation.js';
 import { recapLines } from '../client/prophunt/hud.js';
 import { arenaTouchActions } from '../client/arena/presentation.js';
@@ -117,6 +117,35 @@ test('the 30-second countdown leaves all search events at the same offsets from 
   assert.equal(huntRules.switchAt, 150);
   assert.deepEqual(huntRules.scanAt, [210, 270]);
   assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /开始搜寻.*扣 10/);
+});
+
+test('hunter presets survive a side swap, control real shots and match both HUD prompts', () => {
+  const meta = { modes: ['prophunt'] };
+  for (const [id, damage] of [['easy', 8], ['standard', 10], ['challenge', 15]]) {
+    const query = matchModes.createParams('prophunt', meta, { hunterDifficulty: id });
+    assert.equal(huntPreset(query.get('hunterDifficulty')).id, id);
+    const room = new Room('TEST', { mode: 'prophunt', map, hunterDifficulty: id });
+    for (const round of [1, 2]) {
+      if (round === 2) room.start();
+      const m = room.match;
+      for (const seat of m.playerIds) m.link(seat, true);
+      const a = [...m.actors.values()].find(a => a.spec.gun);
+      assert.equal(room.directoryEntry().hunterDifficulty, id);
+      for (const time of [15, hideSeconds]) {
+        at(m, time);
+        assert.ok(huntPrompt(m.snapshot(), a.state, m.personal(a.id), true).includes('扣 ' + damage));
+      }
+      press(m, a.id, { fire: true, pitch: 1.4 });
+      m.step();
+      assert.equal(a.state.hp, 100 - damage);
+      assert.equal(m.personal(a.id).miss.lost, damage);
+    }
+  }
+  for (const hunterDifficulty of [undefined, 'constructor', ['easy'], { missDamage: 0 }, 99]) {
+    assert.equal(huntPreset(hunterDifficulty).id, 'standard');
+    assert.ok(!matchModes.createParams('prophunt', meta, { hunterDifficulty }).has('hunterDifficulty'));
+  }
+  assert.ok(!matchModes.createParams('defuse', {}, { hunterDifficulty: 'easy' }).has('hunterDifficulty'));
 });
 
 test('each missed round costs 10 HP, downing a full-health hunter only on the tenth shot', () => {

@@ -341,6 +341,7 @@ async function createHost({
             }
             room = new Room(newRoomCode(rooms), {
               mode, map, nav, catalog, roster, behavior, sceneProps, password, winTarget: join.winTarget,
+              ...rules.roomOptions?.(join),
               ...(rules.botLimit != null && { bots: join.bots }), antiCheat, telemetry,
             });
           }

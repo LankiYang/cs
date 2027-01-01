@@ -1,10 +1,16 @@
-import {matchModes} from '../../../shared/match-modes.js';
-export {matchModes};
+import {huntPreset, matchModes} from '../../../shared/match-modes.js';
+export {huntPreset, matchModes};
 import {fetchGameApi} from './origin-failover.js';
 
 const roomCode = /^[A-Z0-9]{4,12}$/;
 const mapId = /^de_[a-z0-9_]+$/;
 export const modeLabels = matchModes.labels;
+
+export function roomRuleTag(room) {
+  if (room.mode === 'prophunt' && room.hunterDifficulty)
+    return ' · ' + huntPreset(room.hunterDifficulty).label;
+  return matchModes.targetTag(room.mode, room.winTarget);
+}
 
 // Keep the visual choice in this tab only. The room URL, roster and player
 // profile don't need a new field, and storage can be unavailable in WebViews.
@@ -133,7 +139,7 @@ export function mountRoomDirectory(section, {
     const card = node('article', 'directory-room' + (locked ? ' is-locked' : ''), '');
     card.dataset.roomMode = room.mode;
     const name = room.mapNameZh || room.mapName || room.mapId;
-    const targetTag = matchModes.targetTag(room.mode,room.winTarget);
+    const targetTag = roomRuleTag(room);
     const heading = node('div', 'directory-match', '');
     const mode = node('div', 'directory-mode', '');
     mode.append(node('span', '', modeLabels[room.mode] + targetTag));

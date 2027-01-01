@@ -7,7 +7,7 @@ import { actorState, applyHitImpulse, canAct, startLife, damageHealth } from '..
 import { propOrder } from '../engine/scene-props.js';
 import { arenaRules, tickRate } from '../../shared/arena.js';
 import { entityForm, huntForms } from '../../shared/entity-forms.js';
-import { matchModes } from '../../shared/match-modes.js';
+import { huntPreset, matchModes } from '../../shared/match-modes.js';
 import { createPlayerState, isHullClear, supportedFootY } from '../../shared/physics.js';
 import { huntBotDefaults, huntBotInput } from './bots.js';
 import { setupDisguises, cycleDisguise, revealDisguises } from './disguise.js';
@@ -45,7 +45,7 @@ function transfer(a, bot, disconnectedAt) {
 export class PropHuntMatch extends ArenaMatch {
   static botDefaults = huntBotDefaults;
 
-  constructor({ round = 1, seed = 1, onCombat, bots, previousHunters = [], ...options }) {
+  constructor({ round = 1, seed = 1, onCombat, bots, hunterDifficulty, previousHunters = [], ...options }) {
     // Give the first two arrivals opposing jobs in both rounds. Vary the other
     // hunter among the remaining seats so the same friends do not always sit out.
     const priority = round % 2 ? ['2','6','4','8','1','5','3','7'] : ['1','5','3','7','2','6','4','8'];
@@ -61,14 +61,19 @@ export class PropHuntMatch extends ArenaMatch {
     }
     priority.sort((a,b) => Number(previousHunters.includes(a)) - Number(previousHunters.includes(b)));
     const players = seats.map(id => seatState(id, priority));
+    const preset = huntPreset(hunterDifficulty);
+    const catalog = preset === huntPreset() ? huntRoles : {
+      ...huntRoles, hunter: { ...huntRoles.hunter, missDamage: preset.missDamage },
+    };
     super({
-      ...options, round, seed, weapon: fixedPrimary, catalog: huntRoles, startingMoney: arenaRules.startingMoney, supplyStart: Infinity,
+      ...options, round, seed, weapon: fixedPrimary, catalog, startingMoney: arenaRules.startingMoney, supplyStart: Infinity,
       state: { players, time: 0, phase: 'warmup', winner: null, deadline: hideSeconds, morale: 0 },
     });
     // Reuse grenade flight, bounce and visibility. This mode has no damaging grenades.
     this.utility.simulation.onExplosion = center => {
       this.scan = { center, until: this.state.time + rules.scanSeconds };
     };
+    this.preset = preset;
     this.playerIds = seats;
     this.seed = seed;
     this.priority = priority;
@@ -252,7 +257,7 @@ export class PropHuntMatch extends ArenaMatch {
     for (const c of commands) {
       const a = this.actors.get(c.id), t = this.actors.get(c.target);
       if (c.type === 'miss' && c.round === this.round && a?.spec.gun && live(a) && c.life === a.state.life) {
-        const lost = damageHealth(a.state, rules.missDamage);
+        const lost = damageHealth(a.state, a.spec.missDamage);
         a.misses = (a.misses ?? 0) + 1;
         a.miss = { at: now, lost };
         if (!a.state.hp) {
@@ -386,6 +391,7 @@ export class PropHuntMatch extends ArenaMatch {
     if (!a) return view;
     if (a.spec.gun) {
       view.blind = this.concealSeconds(a);
+      if (a.spec.missDamage !== rules.missDamage) view.missDamage = a.spec.missDamage;
       view.scans = a.scans;
       if (a.miss && this.state.time - a.miss.at < 0.8) view.miss = a.miss;
       if (!view.blind && live(a)) {

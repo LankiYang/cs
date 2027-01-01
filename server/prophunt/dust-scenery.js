@@ -1,4 +1,5 @@
 import { huntForms, maxSceneProps } from '../../shared/entity-forms.js';
+import { huntPreset } from '../../shared/match-modes.js';
 import { MAP } from '../../shared/map-data.js';
 import { floorHeight, raycastWorld } from '../../shared/physics.js';
 import { navigation } from '../engine/arena-navigation.js';
@@ -148,7 +149,8 @@ export function placeScenery(match) {
   }
   // Leave one solid decoy per hider. Rotate the extra copies within each
   // HP tier before placement, so a blocked landmark cannot skew the mix.
-  const perTier = (maxSceneProps - 6) / tiers.size;
+  const count = Math.min((match.preset ?? huntPreset()).scenery, maxSceneProps - 6);
+  const perTier = count / tiers.size;
   const deck = shuffle([...tiers.values()].flatMap(forms => {
     const copies = Math.floor(perTier / forms.length);
     const extra = shuffle(forms).slice(0, perTier % forms.length);

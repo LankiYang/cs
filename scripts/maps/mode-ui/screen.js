@@ -1,4 +1,4 @@
-import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion, applyHuntTheme} from './room-directory.js';
+import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion, applyHuntTheme, huntPreset, roomRuleTag} from './room-directory.js';
 import {ToyIdentity, seenVideos, videoNoticeKey} from './toy-identity.js';
 import {bindCheckedText, bindRoomConfirm, checkToyText} from './toy-input-safety.js';
 import {mountToyContainer} from './toy-container.js';
@@ -128,6 +128,7 @@ const customTargets = Object.fromEntries(matchModes.ids.filter(id=>rules[id].qui
 ]));
 let customTeam = ['auto', 'T', 'CT'].includes(saved.customTeam) ? saved.customTeam : 'auto';
 const activeCustomTarget = () => customTargets[customMode];
+let selectedHuntPreset = huntPreset(saved.hunterDifficulty);
 let huntBots = Number.isInteger(saved.huntBots) && saved.huntBots >= 0 && saved.huntBots <= 7 ? saved.huntBots : 7;
 const selectedBots = () => customMode === 'prophunt' ? huntBots : customBots;
 function chooseBots(value) {
@@ -1198,6 +1199,7 @@ function remember() {
       ...Object.fromEntries(matchModes.ids.filter(id=>rules[id].savedTarget).map(id=>[rules[id].savedTarget,customTargets[id]])),
       customTeam,
       customBots, huntBots,
+      hunterDifficulty: selectedHuntPreset.id,
       customDifficulty,
       previewFaction,
     }));
@@ -1333,7 +1335,7 @@ function renderQuickJoinUI(rec) {
     const r = rec.room;
     const mapLabel = r.mapNameZh || r.mapName || r.mapId;
     const modeLabel = modeLabels[r.mode] || '对战';
-    const targetTag = matchModes.targetTag(r.mode,r.winTarget);
+    const targetTag = roomRuleTag(r);
     const regionLabel = formatBroadRegion(r.nodeLabel, r.nodeId);
     const nodeTag = regionLabel ? `${regionLabel} · ` : '';
     title.textContent = `快速加入 · ${mapLabel}`;
@@ -1484,6 +1486,12 @@ function syncCustomUI() {
   customModal.classList.toggle('auto-roster', automatic);
   customModal.dataset.roomMode = customMode;
   customModal.querySelector('.hunt-guide').hidden = customMode !== 'prophunt';
+  $('hunterDifficultyField').hidden = !rule.huntPresets;
+  if (rule.huntPresets) {
+    syncGroup('hunter', selectedHuntPreset.id);
+    $('hunterDifficultyNote').textContent =
+      `假物品 ${selectedHuntPreset.scenery} 件 · 打空扣 ${selectedHuntPreset.missDamage} 血`;
+  }
   syncModeMaps(modalMapCards, customMode);
   const singleMap = modalMapCards.filter(card => !card.hidden).length === 1;
   $('customMapGrid').classList.toggle('single-map', singleMap);
@@ -1548,6 +1556,7 @@ function syncCustomUI() {
     const pwTag = hasPw ? ' · 已设密码' : '';
     const summary=[modeTag,map.nameZh,modeLabels[customMode],curOpt.label+(curOpt.timeMinutes?' / '+curOpt.timeMinutes+'分钟':'')];
     if(!targetOpts.length && rule.hint) summary.push(rule.hint);
+    if(rule.huntPresets) summary.push('猎人难度' + selectedHuntPreset.label, $('hunterDifficultyNote').textContent);
     if(!automatic) summary.push(teamLabels[customTeam],customBots+' 名人机');
     if(rule.botLimit != null) summary.push(selectedBots() ? selectedBots()+' 名人机' : '纯真人 · 至少 2 人');
     if(rule.fixedPrimary) summary.push('M4A1-S');
@@ -1685,6 +1694,18 @@ function modeIcon(mode) {
 
 function renderModes(available) {
   if (available.includes('prophunt')) {
+    $('hunterDifficultyChoices').replaceChildren(...rules.prophunt.huntPresets.map(preset => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = preset.label;
+      button.dataset.customHunter = preset.id;
+      button.onclick = () => {
+        selectedHuntPreset = preset;
+        syncCustomUI();
+        remember();
+      };
+      return button;
+    }));
     const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     $('hideDuration').textContent = clock(rules.prophunt.hideSeconds);
     $('searchDuration').textContent = clock(rules.prophunt.searchSeconds);
@@ -1774,7 +1795,9 @@ $('customLaunchBtn')?.addEventListener('click', async () => {
   if (!map) return;
   const btn = $('customLaunchBtn');
   const winTarget = activeCustomTarget();
-  const params = matchModes.createParams(customMode,map,{primary,target:winTarget,bots:selectedBots(),team:customTeam});
+  const params = matchModes.createParams(customMode,map,{
+    primary, target:winTarget, bots:selectedBots(), team:customTeam, hunterDifficulty:selectedHuntPreset.id,
+  });
   if(!rules[customMode].offline) customMatchType='online';
   if (customMatchType === 'offline') {
     stageRoomPassword(null);

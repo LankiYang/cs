@@ -412,8 +412,10 @@ function recoverConnection(event,options){
 }
 
 function arenaMatch(){
-  const requestedBots=new URLSearchParams(location.search).get('bots');
-  let totalRounds=Number(new URLSearchParams(location.search).get('winTarget'));
+  const params=new URLSearchParams(location.search);
+  const requestedBots=params.get('bots');
+  const preset=arenaRule?.huntPresets?.find(p=>p.id===params.get('hunterDifficulty'));
+  let totalRounds=Number(params.get('winTarget'));
   let round,room,weapon=arenaWeapon,seat,watchdog,inputTimer,lastFrame;
   function disconnect(){
     clearInterval(inputTimer);
@@ -474,6 +476,7 @@ function arenaMatch(){
       send({...joinFields(round.touch,token),mode:arenaMode,version:arenaProtocol,propMoves:1,
         ...(!room&&arenaRule?.botLimit!=null&&/^[0-9]$/.test(requestedBots)&&Number(requestedBots)<=arenaRule.botLimit?{bots:Number(requestedBots)}:{}),
         ...(!room&&isAllowedWinTarget(arenaMode,totalRounds)?{winTarget:totalRounds}:{}),
+        ...(!room&&preset?{hunterDifficulty:preset.id}:{}),
         room,existing:!!room,resumeToken:resume,resumeOnly:Boolean(seat&&matchSession.recovering),weapon,password:pendingRoomPassword});
     });
     receivePackets(ws,async msg=>{

@@ -161,8 +161,9 @@ async function until(room, ready) {
 }
 try {
   host = await launch({ mode: 'prophunt', port: 0 });
+  const easy = process.argv.includes('--easy');
   const pc = await join('http://127.0.0.1:' + host.port +
-    '/play.html?map=de_hidedust2&matchMode=prophunt&autostart=1', false);
+    '/play.html?map=de_hidedust2&matchMode=prophunt&autostart=1' + (easy ? '&hunterDifficulty=easy' : ''), false);
   await pc.keyboard.press('Escape');
   await pc.waitForSelector('#host-bot-controls:visible');
   await screenshot(pc, 'host-settings');
@@ -186,6 +187,8 @@ try {
   const mobile = await join(pc.url(), true);
   assert.equal(host.rooms.size, 1);
   const [room] = host.rooms.values();
+  assert.equal(room.match.preset.id, easy ? 'easy' : 'standard');
+  assert.equal(room.match.sceneProps.items.length, easy ? 72 : 90);
   assert.equal(room.peers.size, 2);
   await screenshot(pc, 'hide-desktop');
   await practice(mobile, true);
@@ -207,6 +210,7 @@ try {
   await screenshot(pc, 'round-end');
   assert.equal(await late.locator('.hunt-round').count(), 0);
   await until(room, () => room.round === 2);
+  assert.equal(room.match.preset.id, easy ? 'easy' : 'standard');
   assert.equal([...room.peers.values()][2].waiting, false);
   await late.waitForSelector('#center-message', { state: 'hidden' });
   assert.ok(await late.isHidden('#host-bot-controls'));

@@ -2089,6 +2089,12 @@ html.arena-theme {
 }
 #customWinTargetField .room-label { flex-direction: column; align-items: flex-start; gap: 0; }
 #customTimeLimitNote { color: var(--muted); font-size: .8em; font-weight: 500; white-space: nowrap; }
+#hunterDifficultyNote {
+  grid-column: 2;
+  color: #bdcdda;
+  font-size: max(11px, .88em);
+  font-variant-numeric: tabular-nums;
+}
 .room-stepper { background: none; padding: 0; gap: var(--tile-gap); }
 #customModal .room-stepper > button { width: var(--row); font-size: 1.3em; background: #ffffff0b; }
 #customBotPips { flex: 1; display: flex; gap: 4px; }

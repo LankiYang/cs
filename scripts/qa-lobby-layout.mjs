@@ -71,7 +71,15 @@ async function checkLobby(extra) {
           !el.scrollTop && el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth
         )), mode + ' settings overflow at ' + width);
         await checkControls(page, '#customModal button:visible, #customRoomPassword');
+        assert.equal(await page.isVisible('#hunterDifficultyField'), mode === 'prophunt');
         if (mode === 'prophunt') {
+          const selected = page.locator('[data-custom-hunter][aria-pressed=true]');
+          assert.equal(await selected.innerText(), '标准');
+          for (const [level, count, damage] of [['standard',90,10], ['challenge',90,15], ['easy',72,8]]) {
+            await page.click('[data-custom-hunter=' + level + ']');
+            assert.equal(await selected.getAttribute('data-custom-hunter'), level);
+            assert.equal(await page.innerText('#hunterDifficultyNote'), `假物品 ${count} 件 · 打空扣 ${damage} 血`);
+          }
           const maps = page.locator('#customMapGrid .cs-map-card:visible');
           assert.deepEqual(await maps.evaluateAll(cards => cards.map(c => c.dataset.map)), ['de_hidedust2']);
           const count = page.locator('#customBotsReadout');
@@ -86,8 +94,10 @@ async function checkLobby(extra) {
           assert.equal(await count.innerText(), '0');
           assert.match(await page.innerText('#customLaunchSummary'), /至少 2 人/);
           await page.click('[data-custom-mode=defuse]');
+          assert.ok(await page.isHidden('#hunterDifficultyField'));
           assert.equal(await count.innerText(), '9');
           await page.click('[data-custom-mode=prophunt]');
+          assert.equal(await selected.innerText(), '轻松');
           assert.equal(await count.innerText(), '0');
         }
         if (mode === 'infection') {

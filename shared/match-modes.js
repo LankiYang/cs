@@ -1,3 +1,13 @@
+// A room sends only the preset ID. Both rounds resolve it against this list.
+const huntPresets = Object.freeze([
+  Object.freeze({ id: 'easy', label: '轻松', scenery: 72, missDamage: 8 }),
+  Object.freeze({ id: 'standard', label: '标准', scenery: 90, missDamage: 10 }),
+  Object.freeze({ id: 'challenge', label: '挑战', scenery: 90, missDamage: 15 }),
+]);
+export function huntPreset(id) {
+  return huntPresets.find(p => p.id === id) ?? huntPresets.find(p => p.id === 'standard');
+}
+
 // Browser-safe descriptors. Only maps that advertise a mode can enable it.
 // A shared pool permits fallback between compatible rules. New modes are isolated by default.
 export const modeDefinitions = [
@@ -73,6 +83,7 @@ export const modeDefinitions = [
     hideSeconds: 30,
     searchSeconds: 300,
     botLimit: 7,
+    huntPresets,
     fixedPrimary: 'm4a1',
     hint: '两局轮换 · 空位可补人机',
   },
@@ -158,10 +169,12 @@ export function createModeRegistry(definitions) {
       }
       return null;
     },
-    createParams(id, map, { primary, target, bots, team } = {}) {
+    createParams(id, map, { primary, target, bots, team, hunterDifficulty } = {}) {
       if (!supports(map, id)) throw Error('Unsupported map for ' + id);
       const mode = modes[id];
       const params = new URLSearchParams({ autostart: '1', matchMode: id });
+      if (mode.huntPresets && huntPreset(hunterDifficulty) !== huntPreset())
+        params.set('hunterDifficulty', hunterDifficulty);
       if (mode.options.length) params.set('winTarget', String(targetFor(id, target).value));
       if (mode.botLimit != null && Number.isInteger(bots)) params.set('bots', String(Math.max(0, Math.min(mode.botLimit, bots))));
       if (!mode.autoRoster) {
