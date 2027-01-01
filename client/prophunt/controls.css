@@ -67,19 +67,6 @@
   /* Keep the actual button text as the accessible name. */
   font-size: 0 !important;
 }
-.prophunt #touch-controls [data-action="scoreboard"] {
-  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 5h3m4 0h11M3 12h3m4 0h11M3 19h3m4 0h8'/%3E%3C/svg%3E");
-}
-.prophunt #touch-controls [data-action="chatTeam"] {
-  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' fill='none' stroke-linecap='round'%3E%3Cpath d='M3 3.5h18v13H11l-5.5 4v-4H3ZM7.3 10h.2m4.4 0h.2m4.4 0h.2'/%3E%3C/svg%3E");
-}
-.prophunt #touch-controls [data-touch-command="fullscreen"] {
-  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6'/%3E%3C/svg%3E");
-}
-.prophunt #touch-controls [data-action="menu"] {
-  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 5.5h18M3 12h18M3 18.5h18'/%3E%3C/svg%3E");
-}
-.prophunt #touch-controls .touch-toolbar button::before,
 .prophunt #hud.hunt-warm-hunter ~ #touch-controls .touch-use::before,
 .prophunt:not(.touch-spectator) #hud[data-side="hider"] ~ #touch-controls
     :is(.touch-fire, .touch-fire-left, .touch-use, .touch-alt, .touch-reload, [data-action="inspect"], [data-action="primary"])::before,

@@ -2243,35 +2243,34 @@ html.arena-theme {
   #customModal .cs-map-card { padding: 4px 6px; font-size: 11px; }
 }
 
-/* Sandstone / Prop Hunt. The stage, room editor and join dialog can each
-   represent a different mode. Keep the accents local to the active surface. */
-body[data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
-.cs-modal-overlay[data-room-mode="prophunt"] {
-  --hunt-prop: #ffc750;
-  --hunt-hunter: #7edaff;
-  --hunt-numbers: italic 800 1em/1 var(--portal-display);
-  --hunt-radius: 0;
-  --hunt-active: linear-gradient(105deg,#ffc75030,#ffc75012);
-  --hunt-line: linear-gradient(110deg,var(--hunt-hunter) 0 24%,var(--hunt-prop) 24% 100%) 1;
-  --hunt-cut: polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);
-  --hunt-action: linear-gradient(115deg,#ffe094,var(--hunt-prop) 56%,#ffb135);
+/* Keep the lobby and room editor consistent when switching modes. */
+body[data-lobby-mode] :is(.lobby-workspace, .lobby-command-bar),
+.cs-modal-overlay[data-room-mode] {
+  --stage-accent: var(--match-gold);
+  --stage-ice: var(--match-ice);
+  --stage-numbers: italic 800 1em/1 var(--portal-display);
+  --stage-radius: 0;
+  --stage-active: linear-gradient(105deg,#ffc75030,#ffc75012);
+  --stage-line: linear-gradient(110deg,var(--stage-ice) 0 24%,var(--stage-accent) 24% 100%) 1;
+  --stage-cut: polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);
+  --stage-action: linear-gradient(115deg,#ffe094,var(--stage-accent) 56%,#ffb135);
 }
 
-body[data-hunt-theme="b"][data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
-body[data-hunt-theme="b"] .cs-modal-overlay[data-room-mode="prophunt"] {
-  --hunt-numbers: 500 1em/1 "Avenir Next","Helvetica Neue",var(--portal-font);
-  --hunt-radius: 9px;
-  --hunt-rgb: 255, 199, 80;
-  --hunt-active: rgba(var(--hunt-rgb), .082);
-  --hunt-line: none;
-  --hunt-cut: none;
-  --hunt-action: rgba(var(--hunt-rgb), .933);
+body[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) :is(.lobby-workspace, .lobby-command-bar),
+body .cs-modal-overlay[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) {
+  --stage-numbers: 500 1em/1 var(--match-number);
+  --stage-radius: var(--match-radius);
+  --stage-rgb: var(--match-gold-rgb);
+  --stage-active: rgba(var(--stage-rgb), .082);
+  --stage-line: none;
+  --stage-cut: none;
+  --stage-action: rgba(var(--stage-rgb), .933);
 }
 body[data-hunt-palette="mint"][data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
 body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
-  --hunt-prop: #a6ffe0;
-  --hunt-hunter: #93e3ff;
-  --hunt-rgb: 166, 255, 224;
+  --stage-accent: #a6ffe0;
+  --stage-ice: #93e3ff;
+  --stage-rgb: 166, 255, 224;
 }
 
 [data-lobby-mode="prophunt"] .stage-map-row { container: hunt-dock / inline-size; }
@@ -2298,95 +2297,95 @@ body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
   align-items: center;
   gap: .6em;
   padding: 0 .85em;
-  color: var(--hunt-prop);
+  color: var(--stage-accent);
   background: linear-gradient(105deg,#291e11a1,#131416c7);
   border-bottom: 2px solid currentColor;
   clip-path: polygon(0 0,100% 0,100% 100%,8px 100%);
 }
 .hunt-clock span + span {
-  color: var(--hunt-hunter);
+  color: var(--stage-ice);
   background: linear-gradient(105deg,#0a121bc7,#102431a1);
-  clip-path: var(--hunt-cut);
+  clip-path: var(--stage-cut);
 }
-.hunt-clock b { font: var(--hunt-numbers); font-size: 1.95em; color: white; }
-[data-lobby-mode="prophunt"] .stage-map-zh i { background: var(--hunt-prop); box-shadow: .35em 0 #ffc75055; }
-[data-lobby-mode="prophunt"] .stage-map-zh { letter-spacing: .05em; }
-[data-lobby-mode="prophunt"] .stage-map-tile.active {
+.hunt-clock b { font: var(--stage-numbers); font-size: 1.95em; color: white; }
+[data-lobby-mode] .stage-map-zh i { background: var(--stage-accent); box-shadow: .35em 0 #ffc75055; }
+[data-lobby-mode] .stage-map-zh { letter-spacing: .05em; }
+[data-lobby-mode] .stage-map-tile.active {
   border: none;
-  box-shadow: inset 0 -2px var(--hunt-prop);
-  clip-path: var(--hunt-cut);
+  box-shadow: inset 0 -2px var(--stage-accent);
+  clip-path: var(--stage-cut);
 }
-[data-lobby-mode="prophunt"] .lobby-sidebar {
-  border-top: 2px solid var(--hunt-prop);
-  border-image: var(--hunt-line);
+[data-lobby-mode] .lobby-sidebar {
+  border-top: 2px solid var(--stage-accent);
+  border-image: var(--stage-line);
   background: linear-gradient(115deg,#0d1b29c9,#0b1119b3);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
-  clip-path: var(--hunt-cut);
+  clip-path: var(--stage-cut);
 }
-[data-lobby-mode="prophunt"] .lobby-command-bar { background: #0d131cd6; }
-[data-lobby-mode="prophunt"] :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
-#customModal[data-room-mode="prophunt"] .room-presets button.active {
-  color: var(--hunt-prop);
-  box-shadow: inset 0 -2px var(--hunt-prop);
+[data-lobby-mode] .lobby-command-bar { background: #0d131cd6; }
+[data-lobby-mode] :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
+#customModal[data-room-mode] .room-presets button.active {
+  color: var(--stage-accent);
+  box-shadow: inset 0 -2px var(--stage-accent);
   border-color: transparent;
-  background: var(--hunt-active);
-  clip-path: var(--hunt-cut);
+  background: var(--stage-active);
+  clip-path: var(--stage-cut);
 }
-[data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] .directory-mode {
-  color: var(--hunt-hunter);
+[data-lobby-mode] #onlineRooms [data-room-mode] .directory-mode {
+  color: var(--stage-ice);
   font-weight: 600;
 }
-[data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] a.directory-join:not(:hover) {
-  color: var(--hunt-prop);
+[data-lobby-mode] #onlineRooms [data-room-mode] a.directory-join:not(:hover) {
+  color: var(--stage-accent);
   background: #ffc75014;
   border-color: #ffc75059;
-  clip-path: var(--hunt-cut);
+  clip-path: var(--stage-cut);
 }
-[data-lobby-mode="prophunt"] .command-go-btn,
-#customModal[data-room-mode="prophunt"] #customLaunchBtn,
-#roomPasswordModal[data-room-mode="prophunt"] #roomPasswordSubmit {
-  background: var(--hunt-action);
-  clip-path: var(--hunt-cut);
-  border-radius: var(--hunt-radius);
+[data-lobby-mode] .command-go-btn,
+#customModal[data-room-mode] #customLaunchBtn,
+#roomPasswordModal[data-room-mode] #roomPasswordSubmit {
+  background: var(--stage-action);
+  clip-path: var(--stage-cut);
+  border-radius: var(--stage-radius);
 }
-:is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] {
-  --gold: var(--hunt-prop);
-  --portal-gold: var(--hunt-prop);
+:is(#customModal,#roomPasswordModal)[data-room-mode] {
+  --gold: var(--stage-accent);
+  --portal-gold: var(--stage-accent);
   /* Keep text beneath dialogs subdued even if the host skips the blur. */
   background: #050911bf;
   -webkit-backdrop-filter: blur(9px);
   backdrop-filter: blur(9px);
 }
-#roomPasswordModal[data-room-mode="prophunt"] .cs-modal-header { padding-bottom: 8px; }
-#roomPasswordModal[data-room-mode="prophunt"] .cs-password-wrap { border-radius: var(--hunt-radius); }
-:is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] .cs-modal-card {
-  border-top: 2px solid var(--hunt-prop);
-  border-image: var(--hunt-line);
+#roomPasswordModal[data-room-mode] .cs-modal-header { padding-bottom: 8px; }
+#roomPasswordModal[data-room-mode] .cs-password-wrap { border-radius: var(--stage-radius); }
+:is(#customModal,#roomPasswordModal)[data-room-mode] .cs-modal-card {
+  border-top: 2px solid var(--stage-accent);
+  border-image: var(--stage-line);
   border-width: 2px 0 0;
-  border-radius: var(--hunt-radius);
+  border-radius: var(--stage-radius);
   background: linear-gradient(120deg,#101e2aeb,#0a121cce);
-  clip-path: var(--hunt-cut);
+  clip-path: var(--stage-cut);
 }
-#customModal[data-room-mode="prophunt"] .single-map .cs-map-card {
-  border-radius: var(--hunt-radius);
-  clip-path: var(--hunt-cut);
+#customModal[data-room-mode] .single-map .cs-map-card {
+  border-radius: var(--stage-radius);
+  clip-path: var(--stage-cut);
 }
-#customModal[data-room-mode="prophunt"] .single-map strong {
+#customModal[data-room-mode] .single-map strong {
   border-left: .15em solid var(--gold);
   padding-left: .4em;
   line-height: 1;
 }
-#customModal[data-room-mode="prophunt"] :is(#arenaCaption svg, #arenaRule) { color: var(--hunt-hunter); }
-#customModal[data-room-mode="prophunt"] #customBotsReadout {
-  font: var(--hunt-numbers);
+#customModal[data-room-mode] :is(#arenaCaption svg, #arenaRule) { color: var(--stage-ice); }
+#customModal[data-room-mode] #customBotsReadout {
+  font: var(--stage-numbers);
   font-size: 1.55em;
 }
-#customModal[data-room-mode="prophunt"] #customBotPips button::before {
+#customModal[data-room-mode] #customBotPips button::before {
   border-radius: 0;
   transform: skewX(-14deg);
 }
-#customModal[data-room-mode="prophunt"] :is(.room-presets button,#customPasswordField,.room-stepper > button) { border-radius: 1px; }
+#customModal[data-room-mode] :is(.room-presets button,#customPasswordField,.room-stepper > button) { border-radius: 1px; }
 
 /* Take only the space left between the bot controls and password field.
    Controls stay accessible with a reduced viewport or open keyboard. */
@@ -2411,14 +2410,14 @@ body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
     grid-template-columns: 1.4em 4em 1fr;
     gap: .65em;
     align-items: center;
-    color: var(--hunt-prop);
+    color: var(--stage-accent);
     padding: .55em .75em;
     font-size: clamp(11px,3.15cqw,15px);
     border-left: 2px solid;
     background: linear-gradient(90deg,#ffc7501f,transparent);
   }
   .hunt-guide > div + div {
-    color: var(--hunt-hunter);
+    color: var(--stage-ice);
     background: linear-gradient(90deg,#7edaff1f,transparent);
   }
   .hunt-guide span { color: #dde6eb; }
@@ -2428,15 +2427,15 @@ body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
   .stage-map-row .hunt-clock b { font-size: 1.45em; }
 }
 
-/* White Line leaves the stage open and keeps thin mint and ice indicators. */
-[data-hunt-theme="b"][data-lobby-mode="prophunt"] .stage-map-en {
-  font-family: "Avenir Next","Helvetica Neue",var(--portal-font);
+/* White Line uses transparent surfaces and restrained team colours. */
+[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) .stage-map-en {
+  font-family: var(--match-number);
   font-style: normal;
   font-weight: 500;
   font-size: clamp(25px,min(6.3vw,10vh),81px);
   letter-spacing: -.04em;
 }
-[data-hunt-theme="b"][data-lobby-mode="prophunt"] .stage-map-zh i {
+[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) .stage-map-zh i {
   transform: none;
   box-shadow: none;
   width: .52em;
@@ -2455,36 +2454,36 @@ body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
 }
 [data-hunt-theme="b"] .hunt-clock span + span { border-left: 1px solid #ffffff57; }
 [data-hunt-theme="b"] .hunt-clock b { font-size: 1.45em; letter-spacing: -.02em; }
-[data-hunt-theme="b"][data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] .room-players {
-  font: var(--hunt-numbers);
+[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) #onlineRooms [data-room-mode] .room-players {
+  font: var(--stage-numbers);
   font-variant-numeric: tabular-nums;
   font-size: .92em;
 }
-[data-hunt-theme="b"] #roomPasswordModal[data-room-mode="prophunt"] .cs-eyebrow { display: none; }
-[data-hunt-theme="b"][data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] a.directory-join:not(:hover) {
-  background: var(--hunt-active);
-  border: 1px solid rgba(var(--hunt-rgb), .38);
-  border-radius: var(--hunt-radius);
+#roomPasswordModal[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) .cs-eyebrow { display: none; }
+[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) #onlineRooms [data-room-mode] a.directory-join:not(:hover) {
+  background: var(--stage-active);
+  border: 1px solid rgba(var(--stage-rgb), .38);
+  border-radius: var(--stage-radius);
 }
-[data-hunt-theme="b"][data-lobby-mode="prophunt"] :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
-[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] .room-presets button.active {
-  border-radius: var(--hunt-radius);
-  box-shadow: inset 0 0 0 1px rgba(var(--hunt-rgb), .46);
+[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
+#customModal[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) .room-presets button.active {
+  border-radius: var(--stage-radius);
+  box-shadow: inset 0 0 0 1px rgba(var(--stage-rgb), .46);
 }
-[data-hunt-theme="b"][data-lobby-mode="prophunt"] .lobby-sidebar,
-[data-hunt-theme="b"] :is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] .cs-modal-card {
+[data-lobby-mode]:not([data-hunt-theme="a"][data-lobby-mode="prophunt"]) .lobby-sidebar,
+:is(#customModal,#roomPasswordModal)[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) .cs-modal-card {
   background: linear-gradient(110deg,#0f1a22bb,#0c151cb8);
   border: 1px solid #ffffff30;
-  border-radius: var(--hunt-radius);
+  border-radius: var(--stage-radius);
 }
-[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] #customBotPips button::before {
+#customModal[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) #customBotPips button::before {
   border-radius: 8px;
   transform: none;
   height: 13%;
 }
-[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] #customModeChoices button.active { background: none; }
-[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] :is(#customPasswordField,.room-stepper > button) { border-radius: var(--hunt-radius); }
-[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] #customModalTitle::before {
+#customModal[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) #customModeChoices button.active { background: none; }
+#customModal[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) :is(#customPasswordField,.room-stepper > button) { border-radius: var(--stage-radius); }
+#customModal[data-room-mode]:not([data-hunt-theme="a"] [data-room-mode="prophunt"]) #customModalTitle::before {
   box-shadow: none;
   transform: none;
   width: 2px;
@@ -2495,5 +2494,5 @@ body[data-hunt-palette="mint"] .cs-modal-overlay[data-room-mode="prophunt"] {
   border-bottom: 1px solid #ffffff26;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] { background: #050911db; }
+  :is(#customModal,#roomPasswordModal)[data-room-mode] { background: #050911db; }
 }

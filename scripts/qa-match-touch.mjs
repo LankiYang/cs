@@ -61,7 +61,23 @@ try {
       console.log(mode, 'layout measurements in 24 steady frames', before);
       assert.equal(before, 0, 'idle touch UI remeasured without a layout change');
       const original = await p.evaluate(() => window.measurements);
-      await p.setViewportSize({ width: 390, height: 844 });
+      // Test the actual indicators and control bounds. Use getClientRects
+      // here so the test itself does not count as a layout editor read.
+      for (const [width, height] of [[568, 320], [1024, 768], [390, 844]]) {
+        await p.setViewportSize({ width, height });
+        const collisions = await p.evaluate(async () => {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const rects = selector => [...document.querySelectorAll(selector)].flatMap(el => [...el.getClientRects()]);
+          const overlaps = (a, b) => a && b && a.left < b.right && a.right > b.left &&
+            a.top < b.bottom && a.bottom > b.top;
+          return [
+            ['.top-score', '.touch-toolbar'], ['#round-state', '.touch-toolbar'],
+            ['#phase', '.touch-toolbar'], ['#health', '.touch-joystick'],
+            ['#health, #money, #armor', '.touch-weapons button'], ['.touch-portrait-note', '.touch-toolbar'],
+          ].filter(([a, b]) => rects(a).some(x => rects(b).some(y => overlaps(x, y))));
+        });
+        assert.deepEqual(collisions, [], mode + ' HUD overlap at ' + width + 'x' + height);
+      }
       await p.waitForFunction((n) => window.measurements > n, original);
       await p.setViewportSize({ width: 844, height: 390 });
       await button('knife').tap();

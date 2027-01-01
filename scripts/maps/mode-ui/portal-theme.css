@@ -6,6 +6,16 @@
   font-display: swap;
 }
 :root {
+  /* Shared lobby and match surfaces, including embedded play pages. */
+  --match-gold-rgb: 255, 199, 80;
+  --match-gold: #ffc750;
+  --match-ice: #7edaff;
+  --match-font: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --match-number: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --match-glass: linear-gradient(135deg, #0a141dda, #10161ccc);
+  --match-line: 1px solid #fff3d839;
+  --match-radius: 9px;
+
   /* =========================================================================
      Plan A — Modern Warfare Tactical Minimalism (90 / 8 / 2 Discipline)
      90% Pure Achromatic Charcoal & Bone-White · 8% Tactical Sand-Gold · 2% Micro Status

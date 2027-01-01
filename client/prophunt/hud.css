@@ -1,6 +1,5 @@
 @import './practice.css';
 @import './controls.css';
-@import './panels.css';
 @import './results.css';
 
 @font-face {
@@ -9,10 +8,10 @@
   font-display: swap;
 }
 .prophunt {
-  --hunt-font: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --hunt-font: var(--match-font);
   --hunt-number: HuntDigits, CS2Stratum, sans-serif;
-  --hunt-amber: #ffc750;
-  --hunt-cyan: #7edaff;
+  --hunt-amber: var(--match-gold);
+  --hunt-cyan: var(--match-ice);
   --hunt-reticle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='7.3'/%3E%3Cpath d='M12 1v6m0 10v6M1 12h6m10 0h6M11 12h2'/%3E%3C/svg%3E");
   --hunt-cube: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.6 4.5l9 5v4'/%3E%3C/svg%3E");
   --hunt-left: max(var(--safe-left, 0px), clamp(16px, 7vw - 14px, 56px));
@@ -25,13 +24,13 @@
   --hunt-panel: linear-gradient(110deg,#0b1219ab,#0c151d80);
 }
 .prophunt[data-hunt-theme="b"] {
-  --hunt-number: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --hunt-number: var(--match-number);
   --hunt-vital: clamp(19px, 5.8vh, 30px);
   --hunt-panel: linear-gradient(90deg,transparent,#0b151d7a 20% 80%,transparent);
 }
 .prophunt[data-hunt-palette="mint"] {
-  --hunt-amber: #a6ffe0;
-  --hunt-cyan: #93e3ff;
+  --match-gold: #a6ffe0;
+  --match-ice: #93e3ff;
   --hunt-team-pip: #ffdc96;
   --hunt-action-key: #a6ffe0dc;
   --hunt-action-rim: #b8ffe7da;
@@ -152,19 +151,10 @@ body.prophunt.arena-match #hud #round-time.danger { color: #ff8673; }
   background: var(--role-accent);
   transform-origin: left;
 }
-.prophunt #hud #radar { outline: 1px solid #fffa; outline-offset: 2px; opacity: .84; }
 body.prophunt.touch-device .radar-block { left: var(--hunt-left) !important; }
 body.prophunt.touch-device .radar-block #location {
   font-size: 10px !important;
   letter-spacing: .08em;
-}
-/* The minimal variant uses a shallow edge shade, not an opaque score card. */
-.prophunt[data-hunt-theme=b] #hud::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(#08151eaa,transparent clamp(85px,23vh,144px),transparent 76%,#06121b76);
 }
 body.prophunt[data-hunt-theme=b] #hud .top-score > div {
   background: none !important;
@@ -413,9 +403,9 @@ body.prophunt[data-hunt-theme=b] #hud :is(.hunt-life,.health-stat)::after {
   border: none;
   width: 100%;
   height: 100%;
-  background: conic-gradient(from 228deg,var(--hunt-hp) calc(264deg * var(--health-ratio)),#fff4 0 264deg,transparent 264deg);
-  -webkit-mask: radial-gradient(closest-side,transparent 84%,#000 86% 95%,transparent 97%);
-  mask: radial-gradient(closest-side,transparent 84%,#000 86% 95%,transparent 97%);
+  background: var(--life-ring);
+  -webkit-mask: var(--life-mask);
+  mask: var(--life-mask);
   transform: none;
 }
 body.prophunt[data-hunt-theme=b] #hud.hunt-equipped .hunt-strip::after { display: none; }

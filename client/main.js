@@ -104,6 +104,8 @@ import {recordRecentMatchPlayers,cleanHttpOrigin} from '../scripts/maps/mode-ui/
 
 import {expandGlassState} from '../shared/private-map-breakables.js';
 import './ingame-mw.css';
+import './match-panels.css';
+import './match-hud.css';
 import {arenaPrimary} from '../shared/arena-weapons.js';
 import {arenaRules, arenaProtocol, tickRate, snapshotTicks} from '../shared/arena.js';
 const privateMap=globalThis.__DUST2_PRIVATE_MAP__||null;

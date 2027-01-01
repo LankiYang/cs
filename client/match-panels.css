@@ -1,0 +1,516 @@
+/* Shared shell. The optional angular preview keeps the same DOM and focus order. */
+body.portal-room {
+  --match-panel-radius: 0;
+  --match-frame: 0;
+  --match-wash: #ffc75030;
+  --match-tab: linear-gradient(100deg, #ffc75033, #ffc7500d);
+  --match-button: linear-gradient(110deg, #ffe1a2, var(--match-gold) 70%);
+  --match-heading: 800;
+  --match-entry: repeating-linear-gradient(115deg, #ffffff0c 0 6px, transparent 6px 10px);
+  --match-panel-cut: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+  --match-panel-edge: linear-gradient(110deg, var(--match-ice) 0 30%, transparent 30.2% 30.8%,
+    var(--match-gold) 31% 100%);
+  --match-panel-glass: linear-gradient(116deg, #0a141dec, #10161cce 70%, #211d18da);
+}
+
+body.portal-room :is(#loading-screen, #game-chat, #pause-menu, #scoreboard, #settings-menu) {
+  --mw-accent: var(--match-gold);
+  --mw-accent-soft: var(--match-gold);
+  --mw-inset: #070d1473;
+  --mw-card: #24344468;
+  --mw-ink-2: #d1dbe4;
+  --mw-ink-3: #a3b0be;
+  --ig-bg: transparent;
+  --ig-bg-deep: #060e175c;
+  --ig-gold: var(--match-gold);
+  --ig-gold-soft: var(--match-gold);
+  --ig-ct: var(--match-ice);
+  --ig-ink-3: #aebac5;
+  font-family: var(--match-font);
+}
+
+/* White-line variant uses the same DOM and focus order. */
+body.portal-room:not([data-hunt-theme="a"]) {
+  --match-panel-radius: 16px;
+  --match-heading: 500;
+  --match-panel-cut: none;
+  --match-panel-edge: none;
+  --match-frame: var(--match-line);
+  --match-wash: #ffc75029;
+  --match-tab: #ffc7501c;
+  --match-button: var(--match-gold);
+  --match-entry: radial-gradient(circle at 78% 20%, transparent 39%, #ffe5b142 40%, transparent 41% 53%, #ffe5b128 54%, transparent 55%);
+  --match-panel-glass: var(--match-glass);
+}
+body.portal-room[data-hunt-palette="mint"] {
+  --match-frame: 1px solid #defff739;
+  --match-wash: #a6ffe029;
+  --match-tab: #a6ffe01c;
+  --match-button: #b8ffe6;
+  --match-entry: radial-gradient(circle at 78% 20%, transparent 39%, #c8ffef42 40%, transparent 41% 53%, #c8ffef28 54%, transparent 55%);
+  --match-panel-glass: linear-gradient(135deg, #091e26da, #0b1a23cc);
+}
+body.portal-room:not([data-hunt-theme="a"]) :is(#loading-screen .loading-tactical > div,
+  #loading-screen .loading-badges span, #game-chat button, #scoreboard #dismiss-board,
+  #pause-menu .pause-device-pills button, #pause-menu .pause-group, #settings-menu .settings-group) {
+  border-radius: 9px !important;
+}
+body.portal-room:not([data-hunt-theme="a"]) #loading-screen .load-track {
+  height: 3px;
+}
+body.portal-room:not([data-hunt-theme="a"]) #pause-menu :is(.pause-head .eyebrow, #pause-context) {
+  letter-spacing: .08em;
+  font-weight: 500;
+}
+body.portal-room:not([data-hunt-theme="a"]) #scoreboard .board-heading h2 {
+  border: 0;
+  padding-left: 0;
+}
+body.portal-room:not([data-hunt-theme="a"]) #scoreboard .board-heading h2::before {
+  content: "";
+  display: inline-block;
+  width: .48em;
+  height: .48em;
+  vertical-align: .12em;
+  margin-right: .55em;
+  border: 2px solid var(--match-gold);
+  border-radius: 50%;
+}
+body.portal-room:not([data-hunt-theme="a"]) #game-chat .chat-quick-panel {
+  backdrop-filter: blur(5px);
+}
+body.portal-room:not([data-hunt-theme="a"]) #pause-menu .pause-tabs button.selected,
+body.portal-room:not([data-hunt-theme="a"]) #settings-menu .config-tabs button.selected {
+  border-color: transparent !important;
+  border-radius: 9px;
+}
+
+/* Map loading */
+body.portal-room #loading-screen .loading-shade {
+  background: linear-gradient(90deg, #0c151fed, #12161724 67%, #12130f70),
+    linear-gradient(0deg, #070f16ea, transparent 62%);
+}
+body.portal-room #loading-screen :is(.loading-header, .loading-footer) {
+  background: #090f166e;
+  backdrop-filter: none;
+  border-color: #ffffff26;
+}
+body.portal-room #loading-screen .loading-map-title h1,
+body.portal-room #loading-screen #load-percent {
+  font-family: var(--match-number);
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: .02em;
+  text-shadow: 0 3px 8px #0005;
+}
+body.portal-room #loading-screen :is(.loading-location, .loading-tactical b, #load-percent, .loading-step-row .active) {
+  color: var(--match-gold);
+}
+body.portal-room #loading-screen :is(.loading-stage-row, .loading-stat-row, .loading-tactical p, .loading-map-title p) {
+  color: #edf4fa;
+}
+body.portal-room #loading-screen .loading-map-title .eyebrow {
+  color: var(--match-ice);
+}
+body.portal-room #loading-screen .loading-tactical > div {
+  padding: 10px 14px;
+  background: #0a141c99;
+  border: 0;
+  border-left: 2px solid var(--match-gold);
+  clip-path: var(--match-panel-cut);
+}
+body.portal-room .loading-tactical p {
+  margin-bottom: 0;
+}
+body.portal-room #loading-screen .load-track i {
+  background: linear-gradient(90deg, var(--match-ice), #e0f2ff 26%, var(--match-gold));
+}
+body.portal-room .loading-badges span {
+  background: #11182087;
+  border: 0;
+  border-left: 2px solid var(--match-gold);
+  color: #fff;
+}
+body.portal-room .loading-badges span + span {
+  border-color: var(--match-ice);
+}
+/* A short phone can trigger the site's narrow portrait rule even in
+   landscape. Reserve a row for the map title and the tactical tip. */
+@media (orientation: landscape) and (max-height: 480px) {
+  body.portal-room #loading-screen .loading-main {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: min-content;
+    gap: 12px;
+  }
+  body.portal-room #loading-screen .loading-badges {
+    flex-direction: row;
+  }
+  body.portal-room #loading-screen .loading-tactical {
+    width: min(39vw, 240px);
+  }
+}
+
+/* The scoreboard needs less dimming than a modal blocking player input. */
+body.portal-room :is(#pause-menu, #settings-menu, #scoreboard, #buy-menu, #room-menu) {
+  background: #060a1047 !important;
+  backdrop-filter: blur(4px) !important;
+}
+body.portal-room #scoreboard {
+  background: #070c101f !important;
+  backdrop-filter: none !important;
+}
+body.portal-room #buy-menu .equipment-card,
+body.portal-room #room-menu .room-card,
+body.portal-room #pause-menu .pause-card[data-tabbed],
+body.portal-room #settings-menu .config-card,
+body.portal-room #scoreboard .scoreboard-card,
+body.portal-room #game-chat .chat-quick-panel {
+  background: var(--match-panel-edge) top / 100% 2px no-repeat, var(--match-panel-glass) !important;
+  border: var(--match-frame) !important;
+  border-radius: var(--match-panel-radius) !important;
+  box-shadow: 0 8px 24px #0004 !important;
+  backdrop-filter: none;
+}
+body.portal-room :is(#pause-title, #settings-menu h2, #scoreboard .board-heading h2) {
+  font-family: var(--match-font);
+  font-weight: var(--match-heading);
+  letter-spacing: .045em;
+}
+body.portal-room :is(#pause-menu, #settings-menu) .eyebrow {
+  font-family: var(--match-number);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: .12em;
+}
+body.portal-room #pause-menu #resume-button {
+  background: var(--match-button) !important;
+  color: #151b21 !important;
+  clip-path: var(--match-panel-cut);
+  border-radius: var(--match-panel-radius) !important;
+}
+body.portal-room #pause-menu #resume-button:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+body.portal-room #pause-menu #resume-button:active {
+  filter: brightness(.9);
+}
+
+/* Settings open above the paused match. Keep the game visible through
+   the panel without letting the pause controls show through it. */
+body.portal-room:has(#settings-menu:not([hidden])) #pause-menu {
+  visibility: hidden;
+}
+body.portal-room :is(#settings-menu, #pause-menu) {
+  --mw-panel: transparent;
+}
+body.portal-room #pause-menu[data-entry="first"] .pause-head .eyebrow {
+  color: var(--match-gold);
+}
+body.portal-room #pause-menu[data-entry="first"] #pause-title {
+  font-size: clamp(24px, 7vh, 34px);
+}
+
+/* First frame and match menu */
+body.portal-room #pause-menu[data-entry="first"] .pause-card[data-tabbed] {
+  overflow-y: auto !important;
+  background: var(--match-panel-edge) top / 100% 3px no-repeat,
+    var(--match-entry) right top / 24% 30% no-repeat,
+    var(--match-panel-glass) !important;
+  clip-path: var(--match-panel-cut);
+}
+body.portal-room #pause-menu[data-entry="first"] #pause-context {
+  color: #e4edf7;
+}
+body.portal-room #pause-menu[data-entry="first"] #resume-button {
+  min-height: 46px;
+  padding-block: 10px;
+}
+body.portal-room #pause-menu .pause-device-pills button.active,
+body.portal-room #pause-menu .pause-tabs button.selected,
+body.portal-room #settings-menu .config-tabs button.selected {
+  background: var(--match-tab) !important;
+  color: var(--match-gold) !important;
+  border-color: var(--match-gold) !important;
+}
+body.portal-room #pause-menu .pause-group,
+body.portal-room #settings-menu .settings-group {
+  border-color: #ffffff17;
+  border-radius: 0;
+}
+body.arena-match #pause-menu .pause-quick-controls-group > label:has(#volume) {
+  grid-column: 1 / -1;
+}
+body.portal-room #pause-menu .pause-group output {
+  color: var(--match-ice);
+}
+body.portal-room #pause-menu :is(#pause-title, .pause-panel-head h3),
+body.portal-room #settings-menu :is(h2, h3) {
+  color: #fff;
+}
+
+body.portal-room #settings-menu :is(.settings-badge.badge-live, .settings-badge.badge-ready, .value-pill) {
+  background: var(--match-wash);
+  color: var(--match-gold);
+  border-color: var(--match-wash);
+}
+body.portal-room #settings-menu .config-tabs button.selected .tab-icon {
+  color: var(--match-gold);
+}
+body.portal-room #pause-menu[data-entry="paused"] #resume-button > span:first-child {
+  font-size: 15px !important;
+}
+
+body.portal-room #pause-menu .host-bot-row :is(.tac-step-btn, .tac-quick-chip) {
+  border: 1px solid #ffffff30;
+  background: #0915208f;
+  color: #e4eef6;
+}
+body.portal-room #pause-menu .host-bot-row :is(.tac-quick-chip.active, .tac-step-btn:hover:enabled) {
+  color: var(--match-gold);
+  background: var(--match-wash);
+  border-color: currentColor;
+  box-shadow: none;
+}
+body.portal-room #pause-menu .tac-stepper-readout > span {
+  color: var(--match-gold);
+}
+body.portal-room #pause-menu :is(.tac-stepper-pips i.filled, #host-bots-apply) {
+  color: #0d161c;
+  background: var(--match-gold);
+}
+body.portal-room:not([data-hunt-theme="a"]) #pause-menu :is(.host-bot-row button, .tac-stepper-readout, .tac-stepper-pips i) {
+  border-radius: 7px;
+}
+
+/* Team totals and player rows. */
+body.portal-room #scoreboard .board-heading h2 {
+  border-left: 3px solid var(--match-gold);
+  padding-left: .6em;
+}
+body.portal-room #scoreboard #dismiss-board,
+body.portal-room #game-chat .chat-close {
+  min-height: 34px;
+  min-width: 36px;
+  font-weight: 700;
+  color: white;
+  background: #ffffff17;
+}
+body.portal-room #scoreboard :is(td, th) {
+  font-variant-numeric: tabular-nums;
+}
+body.portal-room #scoreboard .scoreboard-card tr.board-team {
+  background: linear-gradient(105deg, #7edaff30, #7edaff09) !important;
+}
+body.portal-room #scoreboard .scoreboard-card tr.board-team[data-team="T"] {
+  background: linear-gradient(105deg, var(--match-wash), transparent) !important;
+}
+body.portal-room #scoreboard .board-team strong {
+  font-family: var(--match-number);
+  font-weight: 400;
+}
+body.portal-room #scoreboard .scoreboard-card tr.own {
+  background: #ffffff12 !important;
+}
+body.portal-room #scoreboard :is(td, th):last-child {
+  font-weight: 700;
+}
+body.portal-room #scoreboard :is(#board-room, th) {
+  font-size: clamp(11px, 1.6vh, 14px);
+}
+
+/* Keep callouts close to the edge and the map visible behind the radio. */
+body.portal-room #game-chat .chat-line {
+  background: linear-gradient(90deg, #091119b8, #11192380);
+  border-color: var(--match-ice);
+}
+body.portal-room #game-chat .chat-quick-panel {
+  clip-path: var(--match-panel-cut);
+}
+body.portal-room #game-chat .chat-channel {
+  color: var(--match-gold);
+  border-color: var(--match-gold);
+  background: var(--match-wash);
+}
+body.portal-room #game-chat .chat-quick-btn {
+  background: #ffffff0a;
+  color: #f9fafc;
+  min-height: 36px;
+}
+body.portal-room #game-chat .chat-quick-btn:is(:hover, :focus-visible, :active) {
+  border-color: var(--match-ice);
+  background: #7edaff20;
+}
+body.portal-room #game-chat kbd {
+  color: var(--match-ice);
+  font: 400 14px/1 var(--match-number);
+  padding: 2px 5px;
+}
+body.portal-room.touch-device #game-chat.open {
+  /* Chat sets its own viewport offset. Leave the health readout clear. */
+  --radio-left: max(var(--safe-left, 0px), clamp(16px, 7vw - 14px, 56px));
+  --radio-bottom: max(var(--safe-bottom, 0px), clamp(10px, 4vh, 28px));
+  --radio-lift: calc(var(--radio-bottom) + 46px);
+  margin-bottom: var(--radio-lift);
+  max-height: calc(100dvh - max(var(--combat-top, 0px), var(--safe-top, 0px)) - var(--radio-lift) - 20px);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+@media (orientation: landscape) {
+  body.portal-room.touch-device #game-chat.open {
+    width: clamp(260px, calc(50vw - var(--radio-left) - 28px), 338px);
+    left: var(--radio-left);
+  }
+}
+@media (orientation: landscape) and (max-width: 735px) {
+  body.portal-room.touch-device #game-chat .chat-quick-panel {
+    padding: 8px;
+  }
+  body.portal-room.touch-device #game-chat .chat-quick-btn {
+    gap: 4px;
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+  body.portal-room.touch-device #game-chat .chat-quick-title {
+    font-size: 10px;
+  }
+}
+@media (max-height: 440px) {
+  body.portal-room.touch-device #game-chat.open .chat-log {
+    max-height: max(0px, min(12vh, 100dvh - var(--combat-top, 0px) - 286px)) !important;
+  }
+  body.portal-room #pause-menu[data-entry="first"] .pause-card[data-tabbed] {
+    padding: 16px 22px !important;
+  }
+  body.portal-room #pause-menu[data-entry="first"] .pause-head {
+    gap: 9px;
+  }
+  body.portal-room #pause-menu[data-entry="first"] #pause-context {
+    margin-bottom: 0;
+  }
+}
+
+/* Economy, prices, ownership, refund state and team selection remain native. */
+body.portal-room :is(#buy-menu, #room-menu) {
+  --ig-ct: var(--match-ice);
+  --ig-gold: var(--match-gold);
+  --ig-card: #ffffff0a;
+  --ig-card-hover: #ffc7501a;
+  font-family: var(--match-font);
+}
+body.portal-room #buy-menu .equipment-card .equipment-item,
+body.portal-room #room-menu .room-card :is(.room-seat, button) {
+  border-radius: var(--match-radius) !important;
+}
+body.portal-room #room-menu .room-play {
+  background: var(--match-gold) !important;
+  color: #151b21 !important;
+}
+
+/* Give the seat list the scroll area. Keep the invite and resume buttons visible. */
+@media (max-height: 540px), (max-width: 740px) {
+  body.portal-room.touch-device #room-menu .room-card {
+    width: min(960px, 100%) !important;
+    height: 100%;
+    max-height: 100% !important;
+    padding: 10px 14px !important;
+    overflow: hidden;
+  }
+  body.portal-room #room-menu .room-card header { padding: 0; align-items: center; }
+  body.portal-room #room-menu .room-card header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+  body.portal-room #room-menu .room-card h2 { margin: 0; font-size: 18px; }
+  body.portal-room #room-menu .room-code { font-size: 16px; }
+  body.portal-room #room-menu .room-description { margin: 3px 0; font-size: 11px; }
+  body.portal-room #room-menu .room-teams {
+    align-items: start;
+    margin: 4px 0 8px !important;
+    gap: 12px !important;
+    touch-action: pan-y;
+    min-height: 0;
+  }
+  body.portal-room #room-menu .room-team h3 {
+    margin: 0 0 4px;
+    padding-bottom: 4px !important;
+    font-size: 13px !important;
+  }
+  body.portal-room #room-menu .room-card .room-seat {
+    min-height: 42px !important;
+    padding: 4px 8px !important;
+    gap: 6px;
+  }
+  body.portal-room #room-menu .seat-label strong { font-size: 12px; }
+  body.portal-room #room-menu .seat-label small { font-size: 10px; margin: 1px 0 0; }
+  body.portal-room #room-menu .room-card footer { padding: 6px 0 0 !important; gap: 6px !important; }
+  body.portal-room #room-menu .room-card footer :is(.room-play,.room-invite) {
+    min-height: 36px;
+    min-width: 0 !important;
+    padding: 6px 14px !important;
+    font-size: 12px !important;
+  }
+}
+@media (orientation: landscape) and (min-width: 560px) {
+  body.portal-room #room-menu .room-teams { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 520px) {
+  body.portal-room #room-menu .room-card footer { flex-wrap: wrap !important; }
+  body.portal-room #room-menu .room-card footer .room-status { flex-basis: 100% !important; }
+}
+
+/* A held scoreboard must fit a full 5v5 roster without relying on a second
+   finger to scroll. The arena layout has a separate, dismissible player list. */
+body.portal-room.touch-device:not(.arena-match) #scoreboard .scoreboard-card {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  overflow: hidden;
+  background: linear-gradient(135deg,#0a141dee,#10161ce3) !important;
+}
+body.portal-room.touch-device:not(.arena-match) #scoreboard .score-table-wrap {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body.portal-room.touch-device #scoreboard .board-footer { display: none; }
+body.portal-room.touch-device:not(.arena-match) #scoreboard .board-heading { padding: 0 0 4px; gap: 8px; }
+body.portal-room.touch-device:not(.arena-match) #scoreboard .board-heading h2 {
+  margin: 0;
+  font-size: clamp(14px, 4vh, 20px);
+}
+body.portal-room.touch-device:not(.arena-match) #scoreboard table { margin: 0; }
+body.portal-room.touch-device:not(.arena-match) #scoreboard :is(td,th) {
+  font-size: clamp(10px, 2.8vh, 13px);
+  line-height: 1.25;
+  padding: clamp(2px, 0.7vh, 6px) 5px;
+}
+body.portal-room.touch-device:not(.arena-match) #scoreboard td .cs2-icon {
+  width: clamp(12px, 3.5vh, 18px);
+  height: clamp(12px, 3.5vh, 18px);
+}
+body.portal-room.touch-device #scoreboard .board-team :is(b,strong) { font-size: 1.1em; }
+body.portal-room.touch-device #scoreboard #board-match-state { margin: 4px 0 0; line-height: 1.3; }
+@media (max-height: 380px) {
+  body.portal-room.touch-device:not(.arena-match) #scoreboard :is(td,th) { padding-block: 1px; }
+}
+@media (orientation: portrait) and (max-width: 480px) {
+  body.portal-room.touch-device:not(.arena-match) #scoreboard :is(td,th) { padding-inline: 2px; font-size: 10px; }
+  body.portal-room.touch-device:not(.arena-match) #scoreboard td:first-child { max-width: 32vw; }
+  body.portal-room.touch-device:not(.arena-match) #scoreboard td[colspan] { max-width: none; }
+}
+
+body.portal-room #match-presentation {
+  font-family: var(--match-font);
+}
+body.portal-room :is(.round-result-panel,.match-result-panel) { --side-rule: var(--match-ice); }
+body.portal-room :is(.round-result-panel,.match-result-panel)[data-team=T] { --side-rule: var(--match-gold); }
+body.portal-room :is(.round-result-panel, .match-result-panel .mvp-award, .death-screen-card) {
+  background: var(--match-panel-glass);
+  border-radius: var(--match-panel-radius);
+  border: var(--match-frame);
+  font-family: var(--match-font);
+}
+body.portal-room :is(.match-result-score, .death-screen-clock strong) {
+  font-family: var(--match-number);
+  font-variant-numeric: tabular-nums;
+}
+body.portal-room .award-star { background: var(--match-gold); }

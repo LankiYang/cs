@@ -24,9 +24,9 @@ body.prophunt.arena-match #hud #center-message.hunt-ended {
   gap: .8em;
   font: 500 clamp(11px, 2.85vh, 15px)/1.4 var(--hunt-font);
   font-variant-numeric: tabular-nums;
-  background: var(--hunt-panel-glass);
-  clip-path: var(--hunt-panel-cut);
-  border-radius: var(--hunt-panel-radius);
+  background: var(--match-panel-glass);
+  clip-path: var(--match-panel-cut);
+  border-radius: var(--match-panel-radius);
   color: #f5f8fa;
 }
 .prophunt #center-message.hunt-ended::before {
@@ -34,7 +34,7 @@ body.prophunt.arena-match #hud #center-message.hunt-ended {
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: var(--hunt-panel-edge);
+  background: var(--match-panel-edge);
 }
 body.prophunt #hud #center-message.hunt-ended > b {
   font: 750 1.55em/1.4 var(--hunt-font);
@@ -60,7 +60,7 @@ body.prophunt #hud #center-message.hunt-ended > b {
   color: #96f1d2;
   text-align: center;
   background: #65ffb51c;
-  border-radius: var(--hunt-panel-radius);
+  border-radius: var(--match-panel-radius);
 }
 .prophunt #hud #center-message .hunt-round > .lost { color: #ffbaab; background: #f88d781c; }
 .prophunt .hunt-total {

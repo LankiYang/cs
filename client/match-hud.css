@@ -1,0 +1,325 @@
+/* The minimal variant uses a shallow edge shade, not an opaque score card. */
+body.portal-room:not([data-hunt-theme=a]) #hud::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#08151eaa,transparent clamp(85px,23vh,144px),transparent 76%,#06121b76);
+}
+
+.portal-room #touch-controls [data-action="scoreboard"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 5h3m4 0h11M3 12h3m4 0h11M3 19h3m4 0h8'/%3E%3C/svg%3E");
+}
+.portal-room #touch-controls [data-action="chatTeam"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' fill='none' stroke-linecap='round'%3E%3Cpath d='M3 3.5h18v13H11l-5.5 4v-4H3ZM7.3 10h.2m4.4 0h.2m4.4 0h.2'/%3E%3C/svg%3E");
+}
+.portal-room #touch-controls [data-touch-command="fullscreen"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6'/%3E%3C/svg%3E");
+}
+.portal-room #touch-controls [data-action="menu"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 5.5h18M3 12h18M3 18.5h18'/%3E%3C/svg%3E");
+}
+.portal-room #touch-controls .touch-toolbar button::before {
+  content: "";
+  display: block;
+  width: 19px;
+  height: 19px;
+  background: currentColor;
+  -webkit-mask: var(--glyph) center / contain no-repeat;
+  mask: var(--glyph) center / contain no-repeat;
+  pointer-events: none;
+}
+.portal-room #touch-controls [data-action="buy"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 7h16l1 14H3L4 7Zm4 2V6a4 4 0 1 1 8 0v3'/%3E%3C/svg%3E");
+}
+.portal-room #touch-controls [data-touch-command="room"] {
+  --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='9' cy='8' r='4'/%3E%3Cpath d='M2 20v-1a7 6 0 0 1 14 0v1M16 4a4 4 0 0 1 0 8m2 2q4 1 4 6'/%3E%3C/svg%3E");
+}
+
+/* One gauge for both normal health counters and the movable disguise counter.
+   The HUD already supplies the fraction, including non-100 HP roles. */
+.portal-room #hud {
+  --side: var(--match-ice);
+  --life: var(--side);
+  --aspect-fix: calc(var(--game-scale-y, 1) / var(--game-scale-x, 1));
+  --life-ring: conic-gradient(from 228deg, var(--hunt-hp, var(--life)) calc(264deg * var(--health-ratio)), #fff4 0 264deg, transparent 264deg);
+  --life-mask: radial-gradient(closest-side,transparent 84%,#000 86% 95%,transparent 97%);
+  --clock-top: max(6px,var(--safe-top, 0px));
+  --clock-size: clamp(23px, 7.3vh, 36px);
+  --clock-height: calc(var(--clock-size) + 7px);
+  font-family: var(--match-font);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px #03070dd9, 0 1px 5px #03070d88;
+}
+.portal-room #hud[data-team=T] { --side: var(--match-gold); }
+.portal-room #hud[data-low-health=true] { --life: #ff8876; }
+.portal-room #hud #radar { outline: 1px solid #fffa; outline-offset: 2px; opacity: .84; }
+.portal-room #hud .room-label button { border-radius: var(--match-radius) !important; }
+
+/* Preserve the standard roster, bomb status, economy, weapon slots and kit.
+   The centre column is independent of the length of the team names. */
+body.portal-room:not(.prophunt) #hud .top-score {
+  top: var(--clock-top) !important;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%) scaleX(var(--aspect-fix)) !important;
+  transform-origin: top center;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: max-content;
+  min-width: 0;
+  max-width: none;
+  height: var(--clock-height);
+  backdrop-filter: none;
+  border: none;
+  background: none;
+  font: 500 var(--clock-size)/1 var(--match-number);
+}
+body.portal-room:not(.prophunt) #hud .top-score > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  gap: .32em;
+  min-width: 0;
+  width: 2.45em;
+  border: none;
+}
+body.portal-room:not(.prophunt) #hud .top-score .round-center { width: 3.3em; }
+body.portal-room:not(.prophunt) #hud .top-score .ct-score { --team-color: var(--match-ice); justify-content: flex-end; }
+body.portal-room:not(.prophunt) #hud .top-score .t-score { --team-color: var(--match-gold); justify-content: flex-start; }
+body.portal-room:not(.prophunt) #hud .top-score b {
+  color: white;
+  font: 600 .76em/1 var(--match-number);
+  letter-spacing: -.03em;
+}
+body.portal-room:not(.prophunt) #hud .top-score #round-time {
+  font-size: 1em;
+  font-weight: 500;
+  letter-spacing: -.045em;
+}
+body.portal-room:not(.prophunt) #hud #round-time.danger { color: #ff8876; }
+body.portal-room:not(.prophunt) #hud .top-score :is(.ct-score,.t-score) small {
+  display: inline;
+  position: static;
+  padding: 0;
+  font: 600 clamp(10px,.41em,15px)/1 var(--match-font);
+  white-space: nowrap;
+  color: white;
+  background: none;
+}
+.portal-room:not(.prophunt) #hud :is(#score-ct,#score-t) {
+  position: relative;
+}
+.portal-room:not(.prophunt) #hud :is(#score-ct,#score-t)::after {
+  content: "";
+  position: absolute;
+  top: calc(100% + 2px);
+  height: 3px;
+  width: max(100%,1.1em);
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 5px;
+  background: var(--team-color);
+}
+.portal-room:not(.prophunt) #hud #mode-label { display: none; }
+body.portal-room:not(.prophunt) #hud #round-state,
+body.portal-room.arena-match:not(.prophunt) #hud #phase {
+  width: max-content;
+  top: calc(var(--clock-height) + 3px);
+  padding: 0;
+  color: var(--side);
+  font: 600 clamp(10px,2.8vh,14px)/1.4 var(--match-font);
+  background: none;
+  white-space: nowrap;
+}
+body.portal-room.arena-match:not(.prophunt) #hud #phase {
+  top: calc(var(--clock-top) + var(--clock-height) + 3px);
+}
+body.portal-room #hud[data-bomb-planted=true] #round-state,
+body.portal-room.pve #hud #phase.critical { color: #ff998c; }
+body.portal-room.arena-match:not(.prophunt) #hud #identity {
+  background: linear-gradient(90deg,transparent,#09111a99 16% 84%,transparent);
+  padding: .45em 2em;
+  color: white;
+}
+body.portal-room:not(.prophunt) #hud #center-message {
+  top: max(24%, calc(var(--clock-top) + var(--clock-height) + 58px));
+  gap: 4px;
+}
+body.portal-room:not(.prophunt) #hud #center-message b {
+  color: white;
+  font: 600 clamp(16px,4.5vh,25px)/1.25 var(--match-font);
+  letter-spacing: .05em;
+}
+body.portal-room:not(.prophunt) #hud #center-message span {
+  color: #fff0cd;
+  font: 500 clamp(10px,2.8vh,14px)/1.4 var(--match-font);
+}
+body.portal-room:not(.prophunt) #hud #toast {
+  top: calc(var(--clock-top) + var(--clock-height) + 23px) !important;
+  background: linear-gradient(90deg, transparent, #09111aa6 10% 90%, transparent) !important;
+  border: none;
+  padding: 3px 1.6em !important;
+}
+/* A centre banner and a simultaneous notification must not cover each other. */
+body.portal-room:not(.prophunt) #hud:has(#center-message:not([hidden])) #toast {
+  top: auto !important;
+  bottom: max(28%, calc(var(--safe-bottom,0px) + 95px));
+  max-width: 39vw;
+}
+body.portal-room:not(.prophunt) #hud #health {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  width: var(--gauge);
+  transform: scaleX(var(--aspect-fix));
+  height: var(--gauge);
+  font: 600 calc(var(--gauge) * .4)/1 var(--match-number) !important;
+  letter-spacing: -.04em;
+}
+body.portal-room:not(.prophunt) #hud .health-stat::after { content: none; }
+body.portal-room:not(.prophunt) #hud #health::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--life-ring);
+  -webkit-mask: var(--life-mask);
+  mask: var(--life-mask);
+}
+body.portal-room:not(.prophunt) #hud #health::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 19%;
+  height: 19%;
+  background: var(--life);
+  clip-path: polygon(0 34%,34% 34%,34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%);
+}
+body.portal-room.arena-match:not(.prophunt) #hud #health {
+  font-size: calc(var(--gauge) * .325) !important;
+}
+body.portal-room:not(.prophunt) #hud { --gauge: clamp(46px,9vh,68px); }
+body.portal-room:not(.prophunt) #hud .ammo-stat :is(b,span),
+body.portal-room:not(.prophunt) #hud .money-stat { font-family: var(--match-number); }
+body.portal-room:not(.prophunt) #hud #weapon-name { color: var(--side); font-weight: 600; }
+body.portal-room:not(.prophunt) #hud .health-stat > span { display: none; }
+@media (min-width:901px) and (min-height:560px) {
+  body.portal-room:not(.touch-device) #hud .team-rosters {
+    /* The HUD may be stretched from a 4:3 surface. Reserve the real radar
+       width on both sides and use the remaining logical space for portraits. */
+    width: min(840px, 100% - 2 * (clamp(155px,14.5vw,250px) + var(--hud-edge) + 10px));
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: min(62%, calc(var(--clock-size) * 8.2 * var(--aspect-fix)));
+  }
+  body.portal-room:not(.touch-device) #hud .team-roster { min-width: 0; max-width: none; }
+  body.portal-room:not(.touch-device) #hud #team-roster-ct { justify-content: flex-end; }
+  body.portal-room:not(.touch-device) #hud .roster-player > .cs2-icon:not(.roster-bomb) {
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 94%;
+  }
+  body.portal-room:not(.touch-device) #hud .roster-player {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 52px;
+    border-radius: 7px;
+    overflow: hidden;
+  }
+  body.portal-room:not(.touch-device) #hud .cs2-vitals-emblem {
+    border-color: var(--side);
+    transform: translateX(-50%) scaleX(var(--aspect-fix));
+  }
+}
+body.portal-room.touch-device:not(.prophunt) #hud {
+  --gauge: clamp(36px,9.5vh,40px);
+}
+body.portal-room.touch-device:not(.prophunt) #hud .bottom-left {
+  gap: 0 !important;
+  align-items: center !important;
+}
+body.portal-room.touch-device:not(.prophunt) #hud .health-stat { align-items: center; }
+body.portal-room.touch-device:not(.prophunt) #hud #armor {
+  padding: 0 !important;
+  border: none;
+  transform: translateY(-.65em);
+  white-space: nowrap;
+}
+body.portal-room.touch-device:not(.prophunt) #hud #money {
+  position: absolute;
+  left: calc(var(--gauge) + 5px);
+  top: 52%;
+  white-space: nowrap;
+  color: var(--match-gold);
+}
+
+/* Keep all bindings, hit areas and user-defined positions on the native buttons. */
+body.portal-room:not(.prophunt) #touch-controls {
+  font-family: var(--match-font);
+}
+body.portal-room:not(.prophunt) #touch-controls button:not([data-action-kind=skill]) {
+  color: #fff;
+  font-weight: 550;
+  box-shadow: none;
+  text-shadow: 0 1px 3px #04080cd6;
+}
+body.portal-room:not(.prophunt) #touch-controls .touch-toolbar button:not([hidden]) {
+  background: transparent !important;
+  display: grid;
+  place-items: center;
+  font-size: 0 !important;
+  border: 0;
+  padding: 0 !important;
+  filter: drop-shadow(0 1px 2px #030b0fcc) drop-shadow(0 0 4px #030b0f6b);
+}
+body.portal-room:not(.prophunt) #touch-controls .touch-joystick {
+  background: #10141d36;
+  border: 1px solid #ffffff63;
+}
+body.portal-room:not(.prophunt) #touch-controls .touch-joystick i { background: #ffffff56; }
+body.portal-room:not(.prophunt) #touch-controls .touch-joystick span { display: none; }
+body.portal-room:not(.prophunt) #touch-controls :is(.touch-weapons,.touch-combat) button:not(.selected,.pressed,[data-action-kind=skill]) {
+  background: #0c1a2282 !important;
+  border-color: #ffffff80 !important;
+}
+body.portal-room:not(.prophunt) #touch-controls :is(.touch-fire,.touch-fire-left):enabled:not(.pressed) {
+  color: #181c22;
+  background: #ffc750dc !important;
+  border-color: #ffe3a1 !important;
+  text-shadow: none;
+}
+body.portal-room:not(.prophunt) #touch-controls .touch-weapons button.selected {
+  color: var(--match-ice);
+  background: #0d293fba !important;
+  border-color: currentColor !important;
+}
+@media (max-width: 740px) and (orientation:landscape) {
+  body.portal-room.touch-device:not(.prophunt) #hud { --clock-size: 21px; }
+  body.portal-room.touch-device:not(.prophunt) #touch-controls .touch-toolbar {
+    top: max(var(--combat-top), calc(var(--touch-top) + 49px));
+  }
+  body.portal-room.touch-device:not(.prophunt) #hud #kill-feed { top: calc(var(--combat-top) + 82px) !important; }
+}
+@media (orientation:portrait) {
+  body.portal-room.touch-device:not(.prophunt) #hud { --clock-size: 25px; }
+  body.portal-room.touch-device:not(.prophunt) #hud #center-message {
+    top: max(27%, calc(var(--safe-top) + 178px));
+    max-width: 86vw;
+  }
+  body.portal-room.touch-device:not(.prophunt) #touch-controls .touch-toolbar,
+  body.portal-room.touch-device:not(.prophunt) #hud .radar-block { top: max(var(--combat-top),calc(var(--safe-top) + 68px)) !important; }
+  body.portal-room.touch-device:not(.prophunt) #touch-controls .touch-portrait-note {
+    top: calc(var(--safe-top) + 101px);
+    left: 60%;
+  }
+  body.portal-room.touch-device:not(.prophunt) #hud #toast,
+  body.portal-room.touch-device:not(.prophunt) #hud:has(#center-message:not([hidden])) #toast {
+    top: calc(var(--safe-top) + 124px) !important;
+    bottom: auto;
+    max-width: 60vw;
+    left: 60%;
+  }
+}
