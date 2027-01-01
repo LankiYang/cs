@@ -3,6 +3,7 @@ import test from 'node:test';
 import { entityForm } from '../shared/entity-forms.js';
 import { disposePhysics, floorHeight, isHullClear, STAND_HEIGHT } from '../shared/physics.js';
 import { disguiseActions } from '../server/prophunt/abilities.js';
+import { planEscape } from '../server/prophunt/bots.js';
 import { clearLine, eye } from '../server/engine/arena-world.js';
 import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { dustTests } from './fixtures/dust-hunt.mjs';
@@ -21,6 +22,41 @@ function flash(targets, items = [], form = 'basket', position = {}) {
   assert.equal(actor.blindUntil, undefined);
   return actor;
 }
+
+test('a hider ignores passing and occluded hunters, flashes on sustained close aim and respects cooldown', () => {
+  const a = { form: 'basket', body: { x: 0, y: 0, z: 0 }, hunt: {}, edges: {}, flashes: 1, flashReady: 0 };
+  const b = { ...hunter(4).body, yaw: Math.PI };
+  const cover = [{ x: 0, y: 0, z: 1, form: 'timberCrate' }];
+  for (const t of [30, 30.3]) planEscape(a, [b], [], t);
+  assert.ok(!a.edges.flash);
+  b.yaw = 0;
+  for (const t of [31, 31.3]) planEscape(a, [b], cover, t);
+  assert.ok(!a.edges.flash);
+  planEscape(a, [b], [], 32);
+  assert.ok(!a.edges.flash);
+  planEscape(a, [b], [], 32.3);
+  assert.ok(!a.edges.flash);
+  planEscape(a, [b], [], 32.6);
+  assert.ok(a.edges.flash && a.hunt.retreat);
+  a.edges = {};
+  a.hunt = { hit: true };
+  a.flashReady = 35;
+  b.z = 14;
+  planEscape(a, [b], [], 34.6);
+  assert.ok(!a.edges.flash);
+  planEscape(a, [b], [], 34.9);
+  assert.ok(a.hunt.retreat && !a.edges.flash);
+  planEscape(a, [b], [], 35);
+  assert.ok(!a.edges.flash, 'do not double-trigger during the same retreat');
+  a.edges = {};
+  a.hunt = { hit: true };
+  planEscape(a, [b], [], 37);
+  planEscape(a, [b], [], 37.2);
+  assert.ok(!a.edges.flash);
+  a.hunt.hit = false;
+  planEscape(a, [b], [], 37.24);
+  assert.ok(a.edges.flash);
+});
 
 test('an unobstructed flash lasts three seconds out to 30 m and only affects live hunters', () => {
   const near = hunter(3), mid = hunter(20), edge = hunter(30), far = hunter(30.01);

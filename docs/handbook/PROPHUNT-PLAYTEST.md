@@ -25,10 +25,16 @@ node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --
 node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --hunt-only --faults
 node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --hunt-only --rotate --webkit
 node scripts/qa-toy-match.mjs "$DIR/toy-growth.zip" "$DIR/cdn-bundle" --embed --logic-only --full-hunt
-node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 1800
+node --expose-gc scripts/bench-fps-soak.mjs --mode prophunt --rooms 4 --seconds 3600 --reconnect
+node --expose-gc scripts/qa-prophunt-soak.mjs --seconds 1800
+node scripts/bench-prophunt.mjs --seeds 24 --difficulty standard
 ```
 
 正式检查要生成配套 CDN 目录。只打客户端时，把第二个路径换成待用的完整镜像副本。校验器读取 ZIP 本身，核对资源引用和解码后内容，无法替代对线上响应头、跨域、限流和真实设备的检查。
+
+加速长测的秒数为游戏内时间，统计所有房间合计的单步耗时，包含房间重建。实时长测在一个进程内运行四房及八个回环 WebSocket 客户端，三房连续换边，另一房每 90 秒主动退出并重建。每分钟采样一次，内存包括收发双方。检查恢复房号与席位、首席换边、地图和导航复用、独立场景、终场与房间回收。`gapMs` 为同一连接的相邻快照到达间隔，不能当作玩家网络延迟。AI 对照脚本支持 `easy`、`standard`、`challenge`，每个种子进行两回合换边。
+
+更新前用留存的旧版客户端 ZIP 运行 `qa-toy-match.mjs`，传 `--enable-hunt-server --logic-only --embed --repeat=2`，再加 `--webkit` 复验。测试节点应同时接待旧三模式和新版躲猫猫。按[运维说明](OPERATIONS.md)保留旧房重连；用 `node --test tests/cluster-sharding.mjs tests/prophunt-gateway.mjs tests/infection-gateway.mjs` 检查房号路由、过时的建房链接、模式可用性和停接新房后的续座。
 
 也可以用 `npm run maps:preview -- de_dust2 prophunt` 直接进入沙城。大厅、自建房和邀请链接都使用同一房间入口。旧版日轮石室躲猫猫邀请已失效，需重新建房。
 

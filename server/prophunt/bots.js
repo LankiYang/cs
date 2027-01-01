@@ -2,6 +2,7 @@ import { entityForm } from '../../shared/entity-forms.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { clearLine, distance, eye } from '../engine/arena-world.js';
 import { follow } from '../engine/arena-navigation.js';
+import { flashReaches } from './abilities.js';
 
 const localCoverSeconds = matchModes.modes.prophunt.hideSeconds / 2;
 
@@ -174,16 +175,54 @@ function hunt(a, m, nav, items, behavior, inspected) {
 function settle(a, m, active, remaining) {
   a.route = m.goal = null;
   m.fleeing = false;
+  m.danger = null;
   // A prop that settled early must not start another crossing just before release.
   m.walkAt = a.now + (active ? 0 : remaining) + 48 + m.random() * 45;
 }
 
+// Hiders see public hunter poses only. Never inspect the hunter's target,
+// trigger or private inventory. A burst starts one reaction window:
+// further hits can't keep postponing it or trigger an instant flash.
+export function planEscape(a, hunters, items, now) {
+  const m = a.hunt;
+  if (!m) return;
+  if (m.hit && now >= (m.hurtUntil ?? 0)) {
+    m.hurtUntil = now + .9;
+    m.reactAt = now + .22;
+  }
+  if (now < m.reactAt || now < m.escapeReady || (!m.hit && now < m.lookAt)) return;
+  m.lookAt = now + 0.2;
+  const hurt = now < m.hurtUntil;
+  let nearest, best = Infinity;
+  for (const b of hunters) {
+    const dx = a.body.x - b.x, dz = a.body.z - b.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= best || (!hurt && (d > 9 || -dx * Math.sin(b.yaw) - dz * Math.cos(b.yaw) < d * 0.94))) continue;
+    if (!flashReaches(a, b, items)) continue;
+    nearest = b;
+    best = d;
+  }
+  if (!nearest) {
+    m.spottedAt = null;
+    return;
+  }
+  m.spottedAt ??= now;
+  // A passing glance is not a reason to give away a stationary disguise.
+  if (!hurt && (now - m.spottedAt < .45 || (!m.goal && best > 4))) return;
+  if (!hurt && (!a.flashes || now < a.flashReady)) return;
+  m.escapeReady = now + 5;
+  m.danger = { x: nearest.x, z: nearest.z };
+  if (a.flashes && now >= a.flashReady) a.edges.flash = true;
+  m.retreat = true;
+}
+
 function hide(a, m, nav, items, active, remaining) {
   if (!nav) return;
+  let leaveClone = false;
   if (!active && !m.startPad) m.startPad = { x: a.body.x, y: a.body.y, z: a.body.z };
   // Shrinking can lower absolute HP without taking a hit.
-  const hit = m.hit;
-  m.hit = false;
+  const hit = m.hit || m.retreat;
+  m.hit = m.retreat = false;
   if (hit && active && !m.fleeing) {
     m.goal = null;
     m.fleeing = true;
@@ -217,7 +256,8 @@ function hide(a, m, nav, items, active, remaining) {
       // A blocked route can trigger a second long draw. Don't lead a
       // disguised bot back to its own spawn, even before the hurry phase.
       if (d < (hurry ? 1 : 5) || (!active && flat(m.startPad, p) < 7)) continue;
-      const score = Math.abs(d - range) + (p.form === a.form ? 0 : 3) +
+      const towardHunter = m.danger ? Math.max(0, flat(a.body, m.danger) + 5 - flat(p, m.danger)) : 0;
+      const score = Math.abs(d - range) + towardHunter * 2 + (p.form === a.form ? 0 : 3) +
         (hurry ? Math.abs(p.y - a.body.y) * 4 : 0);
       if (score < cost || (score === cost && p.x < anchor.x)) {
         cost = score;
@@ -236,9 +276,17 @@ function hide(a, m, nav, items, active, remaining) {
     // limited reroll budget and cooldown as human players.
     if (!active) m.disguise = anchor.form;
     m.deadline = a.now + (active || hurry ? 8 : remaining - localCoverSeconds);
-    if (active && a.now >= (a.formReadyAt ?? 0)) a.input.skill = true;
+    if (active && !a.clone && !a.pendingClone && a.body.grounded && a.now >= (m.decoyReady ?? 0)) {
+      // Mark only on a real departure. The shared ability rechecks both
+      // placement and clearance once the caster moves away.
+      leaveClone = true;
+    } else if (active && !a.clone && !a.pendingClone && a.now >= (a.formReadyAt ?? 0)) a.input.skill = true;
   }
   const status = travel(a, m, nav, 0.48);
+  if (leaveClone && status === 'walking') {
+    a.edges.skill = true;
+    m.decoyReady = a.now + 10;
+  }
   if (status === 'walking') {
     // Do not repeatedly attempt a jump into a blocked downhill waypoint.
     if (a.input.jump && a.route.points[a.route.index].y < a.body.y - 0.5) a.input.jump = false;

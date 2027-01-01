@@ -57,8 +57,7 @@ export function disguiseActions(match, a, now, released) {
     a.flashes--;
     a.flashReady = now + rules.flashCooldown;
     for (const h of match.actors.values()) {
-      if (h.spec.gun && h.state.status === 'alive' && distance(b, h.body) <= rules.flashRadius &&
-          seesFlash(eye(h.body), a, match.sceneProps.items)) {
+      if (h.spec.gun && h.state.status === 'alive' && flashReaches(a, h.body, match.sceneProps.items)) {
         blind(h, now + rules.flashSeconds);
       }
     }
@@ -68,7 +67,9 @@ export function disguiseActions(match, a, now, released) {
 
 // A disguise has no human eye line. A low crate can hide its centre while
 // the top or one side is still visible. Keep every sample inside its hull.
-function seesFlash(target, actor, items) {
+export function flashReaches(actor, hunter, items) {
+  if (distance(actor.body, hunter) > rules.flashRadius) return false;
+  const target = eye(hunter);
   const { x, y, z } = actor.body;
   const { width, height, depth } = entityForm(actor.form);
   const visible = (dx, dy, dz) => clearLine(target, { x: x + dx, y: y + dy, z: z + dz }, items);

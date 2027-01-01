@@ -12,7 +12,9 @@ function compactMoves(packet, base) {
   }
   // The original patch may also serve an older client.
   const { props, ...rest } = packet;
-  return { ...rest, propMoves };
+  // The generic diff distinguishes -0 from 0. On the JSON wire they
+  // are identical, and an empty move list would invalidate the ACK base.
+  return propMoves.length ? { ...rest, propMoves } : rest;
 }
 
 // Exactly one tick and one visibility scope. Only already-projected data is

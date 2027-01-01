@@ -188,6 +188,21 @@ test('prop moves use the named ACK, preserve old clients and replace the list on
   assert.equal(replaced.wire.propMoves, undefined);
 });
 
+test('rounding across zero never sends an empty movement patch', () => {
+  const room = arena([crate(-3, -3)]), m = room.match;
+  const { peer } = connect(room), current = connect(room, 1);
+  const actor = m.actors.get(peer.id);
+  assert.ok(m.setEntityView(actor.id, { form: 'crate' }));
+  actor.body.x = -0.001;
+  room.publish(1000);
+  const first = current.read();
+  actor.body.x = 0.001;
+  room.publish(1070);
+  const next = current.read();
+  assert.equal(next.wire.propMoves, undefined);
+  assert.deepEqual(next.state.props, first.state.props);
+});
+
 test('invalid movement patches cannot corrupt an ACK base and request a full frame', () => {
   for (const propMoves of [[], 'bad', [null], [[0, 0, 0]], [[0, 0, 0, NaN]], [[1, 2, 3, 4]],
     [[-1, 0, 0, 0]], [[0, 2, 3, 4], [0, 3, 4, 5]]]) {

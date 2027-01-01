@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { entityForm, maxSceneProps } from '../../shared/entity-forms.js';
-import { floorHeight, isHullClear, STAND_HEIGHT } from '../../shared/physics.js';
+import { floorHeight, isHullClear, PLAYER_RADIUS, STAND_HEIGHT } from '../../shared/physics.js';
 import { overlapsProp } from '../../shared/prop-collision.js';
 
 // Bounded per simulation. Reuse immutable lists across ticks and ACK windows.
@@ -18,10 +18,16 @@ function grounded(p, shape, { allowSlope = false } = {}) {
   const dx = shape.width / 2 - 0.001, dz = shape.depth / 2 - 0.001;
   const feet = [[0, 0], [dx, dz], [dx, -dz], [-dx, dz], [-dx, -dz]];
   if (allowSlope) feet.push([dx, 0], [-dx, 0], [0, dz], [0, -dz]);
-  const heights = feet.map(([x, z]) => floorHeight(p.x + x, p.z + z, p.y + 0.05, 0.10));
-  if (heights.includes(null)) return false;
-  const highest = Math.max(...heights);
-  if (highest - Math.min(...heights) > (allowSlope ? 0.04 : 0.01)) return false;
+  const heights = [];
+  let highest = -Infinity, lowest = Infinity;
+  for (const [x, z] of feet) {
+    const h = floorHeight(p.x + x, p.z + z, p.y + 0.05, 0.10);
+    if (h === null) return false;
+    highest = Math.max(h, highest);
+    lowest = Math.min(h, lowest);
+    if (highest - lowest > (allowSlope ? 0.04 : 0.01)) return false;
+    heights.push(h);
+  }
   if (allowSlope) {
     // A shallow continuous slope is OK. A step, a lip or a hole under an
     // edge isn't, even when the corner heights alone would be in range.
@@ -51,11 +57,17 @@ export class SceneProps {
     const prop = propView(null, shape.id, spec);
     if (!grounded(prop, shape, groundOptions) || overlapsProp(prop, shape.height, shape, this.#items)) return false;
     const placement = [prop];
+    // Skip distant spawns and actors before allocating collision boxes.
+    const nearby = (p, form) =>
+      Math.abs(p.x - prop.x) <= shape.width / 2 + (form ? form.width / 2 : PLAYER_RADIUS) &&
+      Math.abs(p.z - prop.z) <= shape.depth / 2 + (form ? form.depth / 2 : PLAYER_RADIUS);
     for (const a of actors) {
-      if (a !== ignore && a.state.status === 'alive' && overlapsProp(a.body, a.body.height, entityForm(a.form), placement)) return false;
+      if (a === ignore || a.state.status !== 'alive') continue;
+      const form = entityForm(a.form);
+      if (nearby(a.body, form) && overlapsProp(a.body, a.body.height, form, placement)) return false;
     }
     for (const spawn of reserved) {
-      if (overlapsProp(spawn, STAND_HEIGHT, null, placement)) return false;
+      if (nearby(spawn, null) && overlapsProp(spawn, STAND_HEIGHT, null, placement)) return false;
     }
     return prop;
   }

@@ -100,8 +100,10 @@ test('a blocked hiding route cannot send a bot back to matching scenery at its s
 });
 
 test('Dust II bots hide before release, patrol, and land real weapon hits across both sides', dustTests, () => {
-  for (const seed of [1, 42]) for (const round of [1, 2]) {
-    const game = new PropHuntMatch({ map, nav, seed, round });
+  let decoys = 0, flashes = 0;
+  // Cover both fixed test seats and the server's shuffled first round.
+  for (const [seed, round, shuffleSeats] of [[1, 1], [1, 2], [42, 1], [42, 2], [1, 1, true]]) {
+    const game = new PropHuntMatch({ map, nav, seed, round, shuffleSeats });
     const all = [...game.actors.values()];
     const hunters = all.filter(a => a.state.role === 'hunter'), hiders = all.filter(a => a.state.role === 'hider');
     const starts = new Map(all.map(a => [a, { ...a.body }]));
@@ -113,7 +115,19 @@ test('Dust II bots hide before release, patrol, and land real weapon hits across
     const walked = new Map(hunters.map(a => [a, 0]));
     let split = false;
     while (!game.state.winner && game.frames < (hideSeconds + searchSeconds) * tickRate) {
+      const prior = hiders.map(a => ({ clone: a.clone, flashes: a.flashes }));
       game.step();
+      for (const [i, a] of hiders.entries()) {
+        if (a.clone && !prior[i].clone) {
+          assert.ok(game.sceneProps.isBreakable(a.clone));
+          assert.ok(!a.pendingClone);
+          decoys++;
+        }
+        if (a.flashes < prior[i].flashes) {
+          assert.ok(hunters.some(h => h.blindUntil > game.state.time));
+          flashes++;
+        }
+      }
       const [left, right] = hunters.map(a => a.body);
       if (game.state.time < hideSeconds + 20 && Math.hypot(left.x - right.x, left.z - right.z) > 25) split = true;
       for (const a of hunters) {
@@ -127,6 +141,7 @@ test('Dust II bots hide before release, patrol, and land real weapon hits across
     assert.ok(hiders.some(a => a.state.hp === 0));
     assert.ok(hunters.some(a => a.state.score > 0));
   }
+  assert.ok(decoys > 0 && flashes > 0, 'bots must actually deploy both abilities in live rounds');
 });
 
 test('Dust II hiders reach cover from both spawns and stay still until release', dustTests, () => {

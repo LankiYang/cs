@@ -9,7 +9,7 @@ import { arenaRules, tickRate } from '../../shared/arena.js';
 import { entityForm, huntForms } from '../../shared/entity-forms.js';
 import { huntPreset, matchModes } from '../../shared/match-modes.js';
 import { createPlayerState, isHullClear, supportedFootY } from '../../shared/physics.js';
-import { huntBotDefaults, huntBotInput } from './bots.js';
+import { huntBotDefaults, huntBotInput, planEscape } from './bots.js';
 import { setupDisguises, cycleDisguise, revealDisguises } from './disguise.js';
 
 const { capacity, hideSeconds, searchSeconds, fixedPrimary } = matchModes.modes.prophunt;
@@ -328,6 +328,10 @@ export class PropHuntMatch extends ArenaMatch {
       const hunters = [...this.actors.values()].filter(a => a.spec.gun && canAct(a.state));
       if (hunters.length) hunters[Math.floor(this.roll() * hunters.length)].scans++;
     }
+    const hunters = [];
+    if (released && !this.concealSeconds(null)) {
+      for (const h of this.actors.values()) if (h.spec.gun && canAct(h.state)) hunters.push(h.body);
+    }
     for (const a of this.actors.values()) {
       if (a.state.status === 'down' && a.state.respawnAt <= now) {
         startLife(a.state, 100);
@@ -347,10 +351,13 @@ export class PropHuntMatch extends ArenaMatch {
         if (this.frames === (rules.switchAt - 1) * tickRate) a.flashes++;
         if (switchNow) {
           clearClone(this, a);
+          if (a.bot) a.edges.skill = false;
           cycleDisguise(this, a, now, true);
           a.hunt = null;
         } else if (canAct(a.state) && (a.bot ? a.changeNext : a.edges.reload)) cycleDisguise(this, a, now);
+        if (a.bot && hunters.length) planEscape(a, hunters, this.sceneProps.items, now);
         if (canAct(a.state)) disguiseActions(this, a, now, released);
+        if (a.bot) a.edges.skill = a.edges.flash = false;
       }
     }
     // Resolve every flash before any hunter can spend a scan on this tick.

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
+import { once } from 'node:events';
+import { arenaProtocol } from '../shared/arena.js';
 import { CLIENT_BUILD, RULES_VERSION, ASSET_VERSION } from '../shared/online-build.js';
 import { fetchGameApi, getActiveGameOrigin, resetGameOriginFailures, setDynamicCdnConfig, resolveStaticAsset } from '../shared/static-runtime.js';
 
@@ -152,6 +154,62 @@ test('per-server PERF_MAX_HUMANS cap rejects overflow and cluster federation rou
   }
 });
 
+test('rolling update stops new rooms but keeps active and reconnecting players on their original worker', { skip: !HAS_MAPS, timeout: 60000 }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs2-soft-drain-'));
+  const config = path.join(dir, 'cluster.json');
+  const configure = enabled => fs.writeFileSync(config, JSON.stringify({
+    version: enabled ? 1 : 2, nodes: [{ id: 'old', enabled: true, acceptNewRooms: enabled, maxHumans: 32 }],
+  }));
+  configure(true);
+  const node = await startGateway({
+    PORT: '0', PERF_HOST: '127.0.0.1', PERF_NODE_ID: 'old', PERF_CLUSTER_CONFIG: config,
+    PERF_MAX_WORKERS: '4', PERF_INFECTION: '1', PERF_PROPHUNT: '1', PERF_CONTROL_PLANE_URL: '',
+    PERF_CLUSTER_PEERS: '', PERF_ROOMS_CACHE_MS: '0', PERF_RTC_UDP_PORT: '0',
+    PERF_TOY_JWKS_URL: 'data:application/json,{"keys":[]}', PERF_TELEMETRY_DIR: dir,
+  });
+  const sockets = [];
+  const exit = once(node.child, 'exit');
+  t.after(async () => {
+    for (const ws of sockets) ws.terminate();
+    node.child.kill();
+    await exit;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const seats = [];
+  for (const [mode, map] of [['deathmatch','de_dust2'], ['defuse','de_dust2'],
+    ['infection','de_pyramid'], ['prophunt','de_hidedust2']]) {
+    const url = node.origin + '/perf/play/' + map + '/';
+    const arena = mode === 'infection' || mode === 'prophunt';
+    const cfg = arena ? {} : await (await fetch(url + 'private-map.json')).json();
+    async function join(extra = {}) {
+      const connection = await connectAndJoin(url.replace('http:', 'ws:') + 'ws', cfg,
+        { mode, reconnect: true, ...(arena && { version: arenaProtocol, bots: 7 }), ...extra });
+      sockets.push(connection.ws);
+      return connection;
+    }
+    const { ws, msg } = await join();
+    assert.equal(msg.type, 'welcome', mode + ' ' + msg.code);
+    assert.ok(msg.resumeToken);
+    seats.push({ ws, msg, join, arena });
+  }
+  configure(false);
+  const reload = await fetch(node.origin + '/perf/internal/reload-config', { method: 'POST' });
+  assert.equal((await reload.json()).node.acceptNewRooms, false);
+  for (const { ws, msg, join, arena } of seats) {
+    assert.equal((await join()).msg.code, 'NODE_DRAINING');
+    await once(ws, 'message', { signal: AbortSignal.timeout(4000) });
+    const closed = once(ws, 'close');
+    ws.close(4101, 'test-drop');
+    await closed;
+    const { ws: resumedSocket, msg: back } = await join({ room: msg.room, existing: true, resumeOnly: true, resumeToken: msg.resumeToken });
+    assert.equal(back.type, 'welcome', msg.mode + ' ' + back.code);
+    assert.equal(back.room, msg.room);
+    assert.equal(back.resumed, true);
+    if (arena) assert.equal(back.id, msg.id);
+    await once(resumedSocket, 'message', { signal: AbortSignal.timeout(4000) });
+  }
+});
+
 test('hot-reloadable cluster-config.json updates node caps, acceptNewRooms, peers, and CDN without restart', { skip: !HAS_MAPS }, async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs2-cluster-cfg-'));
   const cfgPath = path.join(tmpDir, 'cluster-config.json');
@@ -223,6 +281,11 @@ test('hot-reloadable cluster-config.json updates node caps, acceptNewRooms, peer
     const mapCfg = await fetch(`${nodeA.origin}/perf/play/de_dust2/private-map.json`).then((r) => r.json());
     assert.equal(mapCfg.nodeId, 'nodeB');
     assert.deepEqual(mapCfg.wsOrigins, [nodeB.origin]);
+
+    // A link generated just before the switch may still name the old node.
+    const stale = await fetch(nodeA.origin + '/perf/play/de_dust2/private-map.json?node=nodeA').then(r => r.json());
+    assert.equal(stale.nodeId, 'nodeB');
+    assert.deepEqual(stale.wsOrigins, [nodeB.origin]);
 
     // Direct new-room join to draining nodeA must be rejected with NODE_DRAINING.
     const drainReject = await connectAndJoin(`ws://127.0.0.1:${nodeA.port}/perf/play/de_dust2/ws`, mapCfg);

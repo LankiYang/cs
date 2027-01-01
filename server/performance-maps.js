@@ -531,8 +531,11 @@ function resolveWsOriginsForRequest(mapId,requestedNodeId='',requestedRoomCode='
   }
   if(requestedNodeId){
     const target=resolveClusterNodeById(requestedNodeId);
+    // A cached create link can outlive a node's admission window. Preserve
+    // existing room affinity, but never pin a new room to a retired node.
+    const acceptsCreate=target?.acceptNewRooms&&(!modeMaps.has(mapId)||(!target.full&&!target.hardFull&&!target.overloaded));
     if(target&&target.enabled!==false&&target.healthy&&target.ready&&!target.draining&&nodeSupportsRoute(target,mapId)&&
-       (cleanRoom||!modeMaps.has(mapId)||(target.acceptNewRooms&&!target.full&&!target.hardFull&&!target.overloaded))){
+       (cleanRoom||acceptsCreate)){
       const origins=[];
       if(target.publicWsOrigin)origins.push(target.publicWsOrigin);
       return {wsOrigins:origins.length?origins:preferredWsOrigins,node:target,clusterFull:false};
