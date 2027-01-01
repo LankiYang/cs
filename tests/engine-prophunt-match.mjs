@@ -31,7 +31,7 @@ function startSearch(m) {
   m.frames = tickRate * hideSeconds - 1;
   m.step();
   assert.equal(m.state.phase, 'active');
-  assert.equal(m.remainingSeconds, 300);
+  assert.equal(m.remainingSeconds, searchSeconds);
 }
 function visible(m, viewer) {
   const { masked } = m.entityViews.scope(m.actors.get(viewer));
@@ -178,7 +178,7 @@ test('the hiding clock freezes hunter movement and buffers no attacks, with fixe
   assert.ok(input(m, '2', actions));
   m.step();
   assert.equal(m.state.phase, 'active');
-  assert.equal(m.remainingSeconds, 300);
+  assert.equal(m.remainingSeconds, searchSeconds);
   assert.equal(m.buy('2', 'm4a4').ok, false);
   const view = visible(m, '2');
   assert.equal(view.props.length, 6);
@@ -282,7 +282,7 @@ test('gunfire hits the prop and elimination survives disconnect, bot takeover an
   assert.equal(input(m, '2', { fire: true }), false);
 });
 
-test('at 330 seconds only surviving hiders score, once, with no supplies or automatic revival', () => {
+test('at 240 seconds only surviving hiders score, once, with no supplies or automatic revival', () => {
   const m = occupied();
   startSearch(m);
   m.resolve(m.state.time, [shot('1')]);
@@ -295,7 +295,7 @@ test('at 330 seconds only surviving hiders score, once, with no supplies or auto
   assert.equal(m.state.winner, 'infected');
   assert.equal(m.remainingSeconds, 0);
   m.step();
-  assert.equal(m.state.time, 330);
+  assert.equal(m.state.time, 240);
   assert.deepEqual(m.snapshot().drops, []);
   assert.deepEqual(m.state.players.map(p => p.score), [0, 1, 1, 1, 1, 0, 1, 1]);
   assert.equal(m.events.filter(e => e.kind === 'result').length, 1);

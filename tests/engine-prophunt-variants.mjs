@@ -100,6 +100,9 @@ for (const [index, shape] of huntForms.entries()) {
     m.scan = { center: { x: 0, y: 0, z: 1 }, until: m.state.time + huntRules.scanSeconds };
     assert.deepEqual(m.personal(h.id).markers, [-2, 0, 2].map(x => [x, Math.round(shape.height * 5) / 10, 1]));
     fire();
+    assert.equal(a.clone, null, 'clear the destroyed decoy before sending the hit frame');
+    assert.equal(m.personal(a.id).clone, false);
+    assert.doesNotMatch(m.personal(a.id).formHint, /已留下分身|分身已放置/);
     assert.equal(h.state.hp, 100 - huntRules.missDamage);
     assert.equal(m.personal(h.id).huntHit, undefined);
     checkLife(shape);

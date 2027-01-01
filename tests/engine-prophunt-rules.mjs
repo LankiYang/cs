@@ -99,24 +99,39 @@ test('pure-human room stops on departure and surviving props win when the last h
   assert.equal(r.match.state.winner, 'infected');
 });
 
-test('the 30-second countdown leaves all search events at the same offsets from release', () => {
+test('30 seconds of hiding precede a 210-second search with a midpoint switch and two late scans', () => {
   const m = players(), h = m.actors.get('2').state;
-  assert.match(huntPresentation.loading, /躲藏 30 秒，搜寻 300 秒/);
+  assert.match(huntPresentation.loading, /躲藏 30 秒，搜寻 210 秒/);
   assert.equal(m.remainingSeconds, 30);
   at(m, 15);
   assert.equal(huntStatus(m.snapshot(), h, false, {}, 2).progress, 50);
   assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /打空一次扣 10/);
+  at(m, 18);
+  assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /每 45 秒自动鸣叫/);
   at(m, 23);
   assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /分路搜寻/);
   at(m, 25);
   assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /准备出发.*5/);
   at(m, 30);
   assert.equal(m.state.phase, 'active');
-  assert.equal(m.state.deadline, 330);
-  assert.equal(m.personal('1').nextCall, 90);
-  assert.equal(huntRules.switchAt, 150);
-  assert.deepEqual(huntRules.scanAt, [210, 270]);
+  assert.equal(m.state.deadline, 240);
+  assert.equal(m.remainingSeconds, 210);
+  assert.equal(m.personal('1').nextCall, 75);
+  assert.equal(huntRules.switchAt, 135);
+  assert.deepEqual(huntRules.scanAt, [150, 195]);
   assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /开始搜寻.*扣 10/);
+  at(m, 75);
+  assert.equal(m.personal('1').nextCall, 120);
+  at(m, 120);
+  assert.equal(m.personal('1').nextCall, 165);
+  at(m, 135);
+  assert.equal(huntStatus(m.snapshot(), h, false, {}, 2).progress, 50);
+  assert.equal(m.personal(h.id).blind, 10);
+  for (const [i, remaining] of [90, 45].entries()) {
+    at(m, m.state.deadline - remaining);
+    assert.equal(m.remainingSeconds, remaining);
+    assert.equal([...m.actors.values()].reduce((n, a) => n + a.scans, 0), i + 1);
+  }
 });
 
 test('hunter presets survive a side swap, control real shots and match both HUD prompts', () => {
@@ -287,7 +302,7 @@ test('mobile labels respect server cooldowns and use only the local call schedul
   assert.ok(actions.altFire.disabled && actions.reload.disabled);
   at(m, hideSeconds + 9);
   assert.equal(huntControls(m.personal('1'), m.state).callDelay, 0);
-  at(m, hideSeconds + 60);
+  at(m, hideSeconds + huntRules.tauntEvery);
   assert.match(huntPrompt(m.snapshot(), a.state, m.personal('1'), true), /自动鸣叫/);
   at(m, huntRules.switchAt - 5);
   assert.match(huntPrompt(m.state, a.state, m.personal('1'), true), /自动换形/);

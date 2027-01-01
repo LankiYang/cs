@@ -49,7 +49,7 @@ export function huntPrompt(state, me, personal, touch, bind, watching, canCycle)
       // Fit the four tips between the role introduction and final countdown.
       const tip = Math.floor((state.time - 8) * 4 / (hideSeconds - 8 - 5));
       if (tip === 1) return '仔细辨认 · 打空一次扣 ' + missDamage + ' 点生命';
-      if (tip === 2) return '每分钟听声辨位 · 靠近才听得见';
+      if (tip === 2) return '每 ' + rules.tauntEvery + ' 秒自动鸣叫 · 靠近听声辨位';
       return key('interact', '换出发点') + (tip === 3 ? ' · 和队友分路搜寻' : ' · 留意会移动的物品');
     }
     if (personal.miss) return '打空　−' + personal.miss.lost + ' 生命';

@@ -1,7 +1,7 @@
 import { ArenaMatch, live } from '../engine/arena-match.js';
 import { huntRules as rules } from '../../shared/prophunt.js';
 import { syncRoster } from './roster.js';
-import { clearClone, blind, disguiseActions, scan, scanMarkers } from './abilities.js';
+import { clearClone, syncDestroyedClone, blind, disguiseActions, scan, scanMarkers } from './abilities.js';
 import { resolveCombat } from '../engine/combat-events.js';
 import { actorState, applyHitImpulse, canAct, startLife, damageHealth } from '../engine/actor-effects.js';
 import { propOrder } from '../engine/scene-props.js';
@@ -364,7 +364,12 @@ export class PropHuntMatch extends ArenaMatch {
     if (released) for (const a of this.actors.values()) {
       if (a.spec.gun && a.edges.throw && a.scans && canAct(a.state) && now >= a.blindUntil) scan(this, a, now);
     }
+    // A shot can destroy a decoy on its placement tick, before the next snapshot.
+    const beforeCombat = this.sceneProps.items;
     this.simulate(now);
+    if (beforeCombat !== this.sceneProps.items) {
+      for (const a of this.actors.values()) syncDestroyedClone(this, a);
+    }
     if (this.state.phase === 'warmup') {
       // Actor separation can push a stationary hunter even without any input.
       for (const a of this.actors.values()) {

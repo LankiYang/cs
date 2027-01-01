@@ -4,6 +4,8 @@ import { arenaRules } from '../../shared/arena.js';
 import { distance, clearLine, eye } from '../engine/arena-world.js';
 
 const cloneGround = Object.freeze({ allowSlope: true });
+const clonePlaced = '已留下分身';
+const cloneActive = '分身已放置';
 
 export function clearClone(match, a) {
   if (a.clone) match.removeProp(a.clone);
@@ -15,14 +17,20 @@ function hint(a, now, text) {
   a.formHint = text;
 }
 
+export function syncDestroyedClone(match, a) {
+  if (!a.clone || match.sceneProps.isBreakable(a.clone)) return;
+  a.clone = null;
+  if (a.formHint === clonePlaced || a.formHint === cloneActive) a.formHintUntil = 0;
+}
+
 export function disguiseActions(match, a, now, released) {
   const b = a.body;
-  if (a.clone && !match.sceneProps.isBreakable(a.clone)) a.clone = null;
+  syncDestroyedClone(match, a);
   if (a.edges.skill) {
     if (a.pendingClone) {
       a.pendingClone = null;
       hint(a, now, '已取消分身');
-    } else if (a.clone) hint(a, now, '分身已放置');
+    } else if (a.clone) hint(a, now, cloneActive);
     else if (b.grounded) {
       const point = { x: b.x, y: b.y, z: b.z, form: a.form, hp: 1 };
       if (match.sceneProps.placement(point, match.actors.values(), match.reservedPositions, a, cloneGround)) {
@@ -35,7 +43,7 @@ export function disguiseActions(match, a, now, released) {
   if (a.pendingClone && distance(b, a.pendingClone) > 1.25) {
     a.clone = match.spawnProp(a.pendingClone, cloneGround);
     a.pendingClone = null;
-    hint(a, now, a.clone ? '已留下分身' : '此处无法放置');
+    hint(a, now, a.clone ? clonePlaced : '此处无法放置');
   }
   // A lock is explicit, even in the air. Movement and inactivity cannot toggle it.
   if (a.toggleFreeze) a.anchored = !a.anchored;

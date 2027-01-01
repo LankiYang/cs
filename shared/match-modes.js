@@ -81,7 +81,7 @@ export const modeDefinitions = [
     autoRoster: true,
     capacity: 8,
     hideSeconds: 30,
-    searchSeconds: 300,
+    searchSeconds: 210,
     botLimit: 7,
     huntPresets,
     fixedPrimary: 'm4a1',
