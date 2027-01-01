@@ -251,43 +251,12 @@ function shape(key, draw, cache = rigid) {
   return cache.get(key).clone();
 }
 const metal = 0x30373b,
-  edge = 0x687176,
   bronze = 0xb57238,
   gold = 0xf9cf74,
   grip = 0x1b2023;
-function rifle(id) {
-  const pistol = id === 'deagle',
-    sniper = id === 'awp',
-    heavy = ['negev', 'm249'].includes(id);
-  return shape('rifle-' + id, (b) => {
-    const l = pistol ? 0.22 : sniper ? 0.84 : 0.61;
-    b(metal, 0, 0, -l / 2, 0.081, 0.098, l);
-    b(grip, 0, -0.11, -0.09, 0.071, 0.17, 0.09, -0.23);
-    b(edge, 0, 0.05, -l * 0.51, 0.057, 0.016, l * 0.85);
-    b(metal, 0, 0, -l - 0.08, 0.038, 0.038, 0.18);
-    b(edge, 0, 0, -l - 0.17, 0.049, 0.049, 0.045);
-    b(grip, 0, 0.06, -l + 0.05, 0.026, 0.048, 0.041);
-    b(gold, 0, 0.083, -l + 0.05, 0.01, 0.006, 0.01);
-    if (!pistol) {
-      b(heavy ? 0x535b38 : grip, 0, -0.127, -0.31, heavy ? 0.17 : 0.07, 0.19, 0.12, 0.26);
-      b(id === 'ak47' ? bronze : 0x4b565d, 0, -0.016, -l + 0.13, 0.093, 0.09, 0.235);
-      b(grip, 0, -0.027, 0.115, 0.09, 0.121, 0.23);
-      for (let i = 0; i < 14; i++) b(grip, 0, 0.067, -0.045 - i * 0.023, 0.076, 0.018, 0.01);
-      for (let i = 0; i < 5; i++) b(grip, 0, 0, -l + 0.06 + i * 0.032, 0.097, 0.041, 0.011);
-      b(edge, 0.045, 0.014, -0.21, 0.044, 0.02, 0.061);
-      b(metal, 0, 0.104, -0.15, 0.09, 0.064, sniper ? 0.28 : 0.053);
-      b(sniper ? 0x296070 : gold, 0, 0.104, sniper ? -0.009 : -0.122, 0.061, 0.038, 0.008);
-    }
-    b(0x494c44, 0.05, -0.23, 0.048, 0.11, 0.116, 0.39, 0.49);
-    b(grip, 0, -0.12, -0.06, 0.105, 0.12, 0.119);
-    if (!pistol) {
-      b(0x4f554c, -0.15, -0.19, -0.36, 0.11, 0.11, 0.42, 0.43, 0.31);
-      b(grip, -0.057, -0.067, -0.44, 0.112, 0.122, 0.124);
-    }
-  });
-}
-function blade(glove = true) {
-  const mesh = shape(glove ? 'blade' : 'edge', (b, face) => {
+// Low-detail knife for remote squad members only.
+function blade() {
+  return shape('edge', (b, face) => {
     const lo = [-0.032, 0.09, 0],
       ro = [0.032, 0.09, 0],
       mid = [0, 0.09, 0.019];
@@ -318,9 +287,7 @@ function blade(glove = true) {
     face(0x94f5ed, tip, right, ridge);
     b(0x0f635e, 0, 0.233, 0.018, 0.011, 0.246, 0.003);
     for (const y of [0.146, 0.18, 0.214]) b(0xf6d28c, 0, y, 0.022, 0.014, 0.014, 0.004, 0, 0.785);
-    if (glove) fallbackHand(b);
   });
-  return mesh;
 }
 function fallbackHand(b) {
   b(0x263839, 0, -0.019, 0, 0.099, 0.113, 0.093);
@@ -522,22 +489,28 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
     hand = src = null;
   }
   function showWeapon(spec, id) {
-    if (spec.base === 'guardian') id = 'dual';
-    const loaded = sources.roles.get(spec.model, 'first');
-    const key = spec.base + '-' + spec.model + '-' + id + '-' + guns.ready.has(id) + '-' + !!loaded;
-    if (!spec.claw && id && !guns.ready.has(id)) guns.preload(id);
+    const guardian = spec.base === 'guardian';
+    if (guardian) id = 'dual';
+    // Human weapons stay on the shared rig while it loads. Only the guardian
+    // has a separate first-person model to show before the rig is ready.
+    const useRig = !spec.claw && !!id && (!guardian || !!guns.readyItem(id));
+    if (guardian && !useRig) guns.preload(id);
+    const loaded = spec.model && sources.roles.get(spec.model, 'first');
+    const key = spec.base + '-' + spec.model + '-' + id + '-' + useRig + '-' + !!loaded;
     if (weapon === key) {
       if (hand && !hand.visible && performance.now() >= fallbackAt) hand.visible = true;
       return;
     }
     detachHand();
     weapon = key;
+    native = useRig;
+    if (native) return;
+    guns.reset();
+    if (!spec.claw && !guardian) return;
     src = loaded;
     if (!src && spec.model) sources.roles.request(spec.model, 'first');
     lastClip = '';
     hand = new T.Group();
-    native = guns.ready.has(id);
-    if (!native) guns.reset();
     if (src) hand.add(src.scene);
     else if (spec.claw) {
       // Avoid flashing block hands during a fast swap. A missing or stalled
@@ -554,17 +527,10 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
         claw.position.set(sign * 0.24, -0.18, -0.46);
         hand.add(claw);
       }
-    } else if (native) return;
-    else if (id && !['knife', 'dual'].includes(id)) {
-      const gun = rifle(id);
-      gun.position.set(0.176, -0.152, -0.295);
-      gun.rotation.y = 0.09;
-      hand.add(gun);
     } else {
-      for (const sign of spec.gun ? [1] : [-1, 1]) {
-        const guardian = spec.base === 'guardian';
-        const knife = guardian ? createSunBlade() : blade();
-        if (guardian) knife.add(shape('guardian-glove', fallbackHand));
+      for (const sign of [-1, 1]) {
+        const knife = createSunBlade();
+        knife.add(shape('guardian-glove', fallbackHand));
         knife.position.set(0.3 * sign, -0.235, -0.59);
         knife.scale.x = sign;
         knife.rotation.set(-0.43, 0, -sign * 0.185);
@@ -773,14 +739,16 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
         }
       if (me.status !== 'alive' || me.form) return false;
       const throwRemaining = (me.throwUntil || 0) - state.time;
-      if (throwRemaining > 0 && !guns.ready.has('hegrenade')) guns.preload('hegrenade');
+      const grenadeReady = throwRemaining > 0 && guns.readyItem('hegrenade');
+      if (throwRemaining > 0 && !grenadeReady) guns.preload('hegrenade');
       // The stock throw lowers the arm out of frame at ~0.31 s. Begin
       // drawing the next gun there, leaving the server's fire lock unchanged.
       const held =
-        throwRemaining > arenaRules.throwRecovery - 0.31 && guns.ready.has('hegrenade')
+        throwRemaining > arenaRules.throwRecovery - 0.31 && grenadeReady
           ? 'hegrenade'
           : me.weapon;
       showWeapon(catalog[me.role], held);
+      if (!native && !hand) return false;
       viewCam.aspect = camera.aspect;
       if (!native) viewCam.fov = Math.max(57, (2 * Math.atan(0.9 / viewCam.aspect) * 180) / Math.PI);
       viewCam.updateProjectionMatrix();
@@ -823,7 +791,7 @@ export function actors(scene, camera, catalog, sources, mobile, weaponGeometry, 
         );
         hand.position.set(aim ? -0.052 : 0, me.moving ? 0.008 * Math.sin(t * 14) : 0, kick);
       }
-      return !aim;
+      return !aim && (!native || !guns.waiting);
     },
   };
 }

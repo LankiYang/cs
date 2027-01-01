@@ -184,3 +184,8 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.prophunt[data-hunt-palette="mint"] {
+  --match-gold: #a6ffe0;
+  --match-ice: #93e3ff;
+}

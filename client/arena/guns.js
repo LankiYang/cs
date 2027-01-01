@@ -43,10 +43,14 @@ export class ArenaWeapons extends ViewWeapon {
     ]);
     return { agentId, gloveId };
   }
+  readyItem(id) {
+    const item = this.ready.get(id);
+    if (!item || loadedSkin(item.skinId)) return item;
+    // A decoded skin may have left the shared LRU since preloading.
+    this.ready.delete(id);
+  }
   preload(id) {
-    if (!id || this.controller.signal.aborted) return;
-    const loaded = this.ready.get(id);
-    if (loaded && loadedSkin(loaded.skinId)) return;
+    if (!id || this.controller.signal.aborted || this.readyItem(id)) return;
     if (performance.now() < this.retryAt.get(id)) return;
     if (this.loading.has(id)) return this.loading.get(id);
     this.appearance ??= this.loadAppearance().catch((e) => {
@@ -58,7 +62,7 @@ export class ArenaWeapons extends ViewWeapon {
       .catch((e) => {
         if (this.controller.signal.aborted) return;
         this.retryAt.set(id, performance.now() + 10000);
-        console.warn('使用备用武器外观', id, e.message);
+        console.warn('武器外观加载失败，稍后重试', id, e.message);
       })
       .finally(() => this.loading.delete(id));
     this.loading.set(id, job);
@@ -109,8 +113,11 @@ export class ArenaWeapons extends ViewWeapon {
     this.ready.set(id, { skinId, ...appearance });
   }
   set(id, key) {
-    const item = this.ready.get(key);
-    if (!item || !loadedSkin(item.skinId)) {
+    const item = this.readyItem(key);
+    // Both blade types use 'knife'. A role change must not wait for an
+    // outgoing attack to finish as if it were a cosmetic-only update.
+    if (this.active && (!item || (key === 'dual') !== !!this.active.blades)) this.reset();
+    if (!item) {
       this.preload(key);
       this.waiting = true;
       this.rig.visible = false;

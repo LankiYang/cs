@@ -106,7 +106,7 @@ import {expandGlassState} from '../shared/private-map-breakables.js';
 import './ingame-mw.css';
 import './match-panels.css';
 import './match-hud.css';
-import {arenaPrimary} from '../shared/arena-weapons.js';
+import {initialArenaWeapon} from './arena/loading.js';
 import {arenaRules, arenaProtocol, tickRate, snapshotTicks} from '../shared/arena.js';
 const privateMap=globalThis.__DUST2_PRIVATE_MAP__||null;
 import { matchRuntime } from './match-runtime.js';
@@ -223,9 +223,8 @@ const shotPrediction=new ShotPrediction({serverCadence:arena});
 const clientIntegrity=createClientIntegrity();
 const framePacer=new FramePacer();
 function useRtc(){return !isOfflineLocal&&new URLSearchParams(location.search).get('transport')==='udp'&&privateMap?.rtcEnabled!==false;}
-const requestedPrimary=arena && (new URLSearchParams(location.search).get('primary')||preferences.readJSON('duskrain.map-graphics.v1')?.primary);
 const arenaRule=matchModes.modes[arenaMode];
-const arenaWeapon=arenaRule?.fixedPrimary ?? arenaPrimary(requestedPrimary);
+const arenaWeapon=arena && initialArenaWeapon(arenaRule,new URLSearchParams(location.search));
 const audio=new GameAudio({context:globalThis.__DUSTII_BOOT_AUDIO_CONTEXT__||null,
   initialBanks:arena?[arenaWeapon,'deagle','knife','bodyHit','kill','headHit','heExplosion']:null});
 delete globalThis.__DUSTII_BOOT_AUDIO_CONTEXT__;

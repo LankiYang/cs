@@ -9,12 +9,31 @@ import { listGloveBundleAssets } from '../shared/gloves.js';
 export const MAX_TOY_BYTES = 148_000_000;
 export const starterIds = [...new Set([...Object.values(STARTER_SKINS), ...STARTER_KNIFE_IDS])];
 
-// Standalone servers retain manual entry. Toy takes identity and room from the lobby.
+// Toy enters matches from the lobby. Keep the standard match controller's
+// values and event targets without shipping the standalone menu or its images.
 export function toyMatchShell(html) {
-  const shell = html.replace(/<!-- STANDALONE_ONLY -->[\s\S]*?<!-- \/STANDALONE_ONLY -->/g, '');
-  if (!shell.includes('data-operator-slot') || /id=["'](?:nickname|room-code|join-button)["']|STANDALONE_ONLY/.test(shell)) {
-    throw new Error('Unexpected Toy match entry markup. Rebuild private.html and check standalone controls.');
-  }
+  const invalid = () => new Error('Unexpected Toy match entry markup. Rebuild private.html and check standalone controls.');
+  const block = html.match(/<!-- STANDALONE_ONLY -->[\s\S]*?<!-- \/STANDALONE_ONLY -->/)?.[0];
+  if (!block || !block.includes('id="menu"')) throw invalid();
+  const selects = ['mode', 'bots', 'team'].map(id => {
+    const matches = block.match(new RegExp('<select\\b[^>]*\\sid="' + id + '"[^>]*>[\\s\\S]*?</select>', 'g'));
+    if (matches?.length !== 1) throw invalid();
+    return matches[0];
+  });
+  // Mobile install and diagnostics both append to this container.
+  const shell = html.replace(block, `<div id="menu" hidden inert>
+  <main class="match-card" hidden>
+    ${selects.join('\n    ')}
+    <span id="loadout-mode"></span><span id="menu-status"></span>
+    <button id="auto-team" type="button"></button>
+    <button id="start-button" type="button" disabled data-enable-after-map></button>
+    <button id="menu-skins" type="button"></button>
+    <button id="menu-settings" type="button"></button>
+    <button id="menu-offline" type="button"></button>
+    <button id="credits-button" type="button"></button>
+  </main>
+</div>`);
+  if (/id=["'](?:nickname|room-code|join-button)["']|STANDALONE_ONLY/.test(shell)) throw invalid();
   return shell;
 }
 

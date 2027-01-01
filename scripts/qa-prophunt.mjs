@@ -110,7 +110,7 @@ async function join(url, touch) {
   page.setDefaultTimeout(11000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
-    if (message.text().startsWith('使用备用武器外观')) errors.push(message.text());
+    if (/^(使用备用武器外观|武器外观加载失败)/.test(message.text())) errors.push(message.text());
   });
   const loaded = new Set();
   page.on('response', r => {

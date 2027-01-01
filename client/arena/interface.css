@@ -285,7 +285,3 @@ body.arena-match #touch-controls [data-layout-id][hidden] {
   background: var(--ig-btn);
   border: 1px solid var(--ig-line);
 }
-
-.arena-match .loading-image {
-  background-image: var(--loading-map-cover, none);
-}

@@ -2,6 +2,8 @@ import { matchRuntime } from './match-runtime.js';
 import '../shared/compat-polyfill.js';
 import {replaceRoomUrl} from './room-history.js';
 import './style.css';
+import {mobileDevice} from './device-profile.js';
+import {isToyHostContainer} from './toy-safe-area.js';
 import {privateConfig,routeSockets} from './private-game-config.js';
 import {initDownloadOrigin} from './download-origin.js';
 import {hydrateHomeImages} from './image-asset-url.js';
@@ -28,13 +30,17 @@ if(!directoryRoute && getStaticRuntime()){
   redirectedToLobby=true;
   location.replace(lobbyHref('?map='+encodeURIComponent(directoryRoute[2])));
  }else{
-  mountPortalRoom(directoryRoute[2],directoryRoute[1]?'quality':'performance');
+  document.body.classList.toggle('touch-device',mobileDevice());
+  document.body.classList.toggle('toy-host',isToyHostContainer());
+  const mode=initialParams.get('matchMode');
+  if(mode==='prophunt')applyHuntTheme(initialParams);
+  mountPortalRoom(directoryRoute[2],initialParams);
   const menuEl=document.getElementById('menu');
   const loadingEl=document.getElementById('loading-screen');
   if(menuEl)menuEl.hidden=true;
   if(loadingEl)loadingEl.hidden=false;
   const loadLabel=document.getElementById('load-label');
-  if(loadLabel)loadLabel.textContent=isOfflineMode?'正在初始化本地人机引擎与地图资源…':'正在进入战局并载入地图资源…';
+  if(loadLabel&&!document.body.classList.contains('arena-match'))loadLabel.textContent=isOfflineMode?'正在初始化本地人机引擎与地图资源…':'正在进入战局并载入地图资源…';
  }
 }
 
@@ -56,9 +62,6 @@ async function configureMatch(){
   const configSuffix=configQuery.toString()?('?'+configQuery.toString()):'';
  const mode=initialParams.get('matchMode')||'defuse';
  if(matchRuntime(mode,parsedMatchRoute?.mapId,isOfflineMode)==='arena'){
-  document.body.classList.add('arena-match','portal-room',mode);
-  if(mode==='prophunt')applyHuntTheme(initialParams);
-  document.getElementById('menu').hidden=true;
   const pulse=document.createElement('div');
   pulse.id='pulse';
   document.getElementById('game-canvas').after(pulse);
@@ -163,6 +166,10 @@ async function configureMatch(){
 }
 async function bootstrap(){
  if(redirectedToLobby)return null;
+ if(!directoryRoute){
+  await import('./home-menu.css');
+  document.getElementById('menu').hidden=false;
+ }
  await configureMatch();
  return import('./main.js');
 }

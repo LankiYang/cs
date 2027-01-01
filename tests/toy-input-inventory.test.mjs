@@ -74,14 +74,31 @@ test('Toy source and packaged controls match the reviewed input inventory', t =>
   assert.equal(sdkCalls, packaged ? 2 : 1, 'Review SDK call sites together with the controls they check');
 });
 
-test('Toy drops standalone-only entry controls without disturbing the independent web page', () => {
+test('Toy omits the standalone menu even before JS while Web retains manual entry', () => {
   const source = readFileSync(new URL('../private.html', import.meta.url), 'utf8');
-  const shell = toyMatchShell(source);
-  for (const id of ['nickname','room-code','join-button']) {
+  const shell = packaged ? read('play.html') : toyMatchShell(source);
+  assert.match(source, /<div id="menu"[^>]*\bhidden\b/);
+  assert.match(shell, /<div id="menu" hidden inert>/);
+  assert.match(shell, /<main class="match-card" hidden>/);
+  for (const id of ['nickname','room-code','join-button','menu-play-tab','home-map-title','home-match-title']) {
     assert.ok(source.includes('id="' + id + '"'));
     assert.ok(!shell.includes('id="' + id + '"'));
   }
-  assert.match(shell, /id="start-button"/);
-  assert.match(shell, /data-operator-slot/);
+  assert.doesNotMatch(shell, /STANDALONE_ONLY|home-map-grid|home-map-card|menu-header|main-nav|data-operator-slot|data-primary=|地图池/);
+  for (const id of ['menu','start-button','menu-skins','menu-offline','menu-settings','credits-button',
+    'auto-team','loadout-mode','menu-status','loading-screen','hud']) {
+    assert.equal(shell.split('id="' + id + '"').length, 2, id);
+  }
+  for (const id of ['mode','bots','team']) {
+    const select = source.match(new RegExp('<select id="' + id + '"[\\s\\S]*?</select>'))[0];
+    assert.ok(shell.includes(select), id + ' must retain Web options and defaults');
+  }
+});
+
+test('Toy rejects an incomplete entry template instead of shipping a broken match', () => {
+  const source = readFileSync(new URL('../private.html', import.meta.url), 'utf8');
   assert.throws(() => toyMatchShell(source.replace('<!-- STANDALONE_ONLY -->', '')), /entry markup/);
+  assert.throws(() => toyMatchShell(source.replace('<!-- /STANDALONE_ONLY -->', '')), /entry markup/);
+  assert.throws(() => toyMatchShell(source.replace('id="team"', 'id="missing"')), /entry markup/);
+  assert.throws(() => toyMatchShell(source + '<input id="nickname">'), /entry markup/);
 });

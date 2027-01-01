@@ -13,7 +13,7 @@ body.portal-room {
   --match-panel-glass: linear-gradient(116deg, #0a141dec, #10161cce 70%, #211d18da);
 }
 
-body.portal-room :is(#loading-screen, #game-chat, #pause-menu, #scoreboard, #settings-menu) {
+body.portal-room :is(#game-chat, #pause-menu, #scoreboard, #settings-menu) {
   --mw-accent: var(--match-gold);
   --mw-accent-soft: var(--match-gold);
   --mw-inset: #070d1473;
@@ -50,13 +50,9 @@ body.portal-room[data-hunt-palette="mint"] {
   --match-entry: radial-gradient(circle at 78% 20%, transparent 39%, #c8ffef42 40%, transparent 41% 53%, #c8ffef28 54%, transparent 55%);
   --match-panel-glass: linear-gradient(135deg, #091e26da, #0b1a23cc);
 }
-body.portal-room:not([data-hunt-theme="a"]) :is(#loading-screen .loading-tactical > div,
-  #loading-screen .loading-badges span, #game-chat button, #scoreboard #dismiss-board,
+body.portal-room:not([data-hunt-theme="a"]) :is(#game-chat button, #scoreboard #dismiss-board,
   #pause-menu .pause-device-pills button, #pause-menu .pause-group, #settings-menu .settings-group) {
   border-radius: 9px !important;
-}
-body.portal-room:not([data-hunt-theme="a"]) #loading-screen .load-track {
-  height: 3px;
 }
 body.portal-room:not([data-hunt-theme="a"]) #pause-menu :is(.pause-head .eyebrow, #pause-context) {
   letter-spacing: .08em;
@@ -83,73 +79,6 @@ body.portal-room:not([data-hunt-theme="a"]) #pause-menu .pause-tabs button.selec
 body.portal-room:not([data-hunt-theme="a"]) #settings-menu .config-tabs button.selected {
   border-color: transparent !important;
   border-radius: 9px;
-}
-
-/* Map loading */
-body.portal-room #loading-screen .loading-shade {
-  background: linear-gradient(90deg, #0c151fed, #12161724 67%, #12130f70),
-    linear-gradient(0deg, #070f16ea, transparent 62%);
-}
-body.portal-room #loading-screen :is(.loading-header, .loading-footer) {
-  background: #090f166e;
-  backdrop-filter: none;
-  border-color: #ffffff26;
-}
-body.portal-room #loading-screen .loading-map-title h1,
-body.portal-room #loading-screen #load-percent {
-  font-family: var(--match-number);
-  font-style: normal;
-  font-weight: 400;
-  letter-spacing: .02em;
-  text-shadow: 0 3px 8px #0005;
-}
-body.portal-room #loading-screen :is(.loading-location, .loading-tactical b, #load-percent, .loading-step-row .active) {
-  color: var(--match-gold);
-}
-body.portal-room #loading-screen :is(.loading-stage-row, .loading-stat-row, .loading-tactical p, .loading-map-title p) {
-  color: #edf4fa;
-}
-body.portal-room #loading-screen .loading-map-title .eyebrow {
-  color: var(--match-ice);
-}
-body.portal-room #loading-screen .loading-tactical > div {
-  padding: 10px 14px;
-  background: #0a141c99;
-  border: 0;
-  border-left: 2px solid var(--match-gold);
-  clip-path: var(--match-panel-cut);
-}
-body.portal-room .loading-tactical p {
-  margin-bottom: 0;
-}
-body.portal-room #loading-screen .load-track i {
-  background: linear-gradient(90deg, var(--match-ice), #e0f2ff 26%, var(--match-gold));
-}
-body.portal-room .loading-badges span {
-  background: #11182087;
-  border: 0;
-  border-left: 2px solid var(--match-gold);
-  color: #fff;
-}
-body.portal-room .loading-badges span + span {
-  border-color: var(--match-ice);
-}
-/* A short phone can trigger the site's narrow portrait rule even in
-   landscape. Reserve a row for the map title and the tactical tip. */
-@media (orientation: landscape) and (max-height: 480px) {
-  body.portal-room #loading-screen .loading-main {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    min-height: min-content;
-    gap: 12px;
-  }
-  body.portal-room #loading-screen .loading-badges {
-    flex-direction: row;
-  }
-  body.portal-room #loading-screen .loading-tactical {
-    width: min(39vw, 240px);
-  }
 }
 
 /* The scoreboard needs less dimming than a modal blocking player input. */

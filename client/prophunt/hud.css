@@ -29,8 +29,6 @@
   --hunt-panel: linear-gradient(90deg,transparent,#0b151d7a 20% 80%,transparent);
 }
 .prophunt[data-hunt-palette="mint"] {
-  --match-gold: #a6ffe0;
-  --match-ice: #93e3ff;
   --hunt-team-pip: #ffdc96;
   --hunt-action-key: #a6ffe0dc;
   --hunt-action-rim: #b8ffe7da;

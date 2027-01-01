@@ -641,7 +641,10 @@ const directory = mountRoomDirectory($('onlineRooms'), {
   onCount: (rooms, humans, cluster) => {
     const statusText = $('serverStatusText');
     if (statusText) {
-      if (cluster?.full && cluster?.totalCapacity) {
+      // A valid list with no cluster metadata supplies null. Failed reads omit the third argument.
+      if (cluster === undefined) {
+        statusText.textContent = '';
+      } else if (cluster?.full && cluster?.totalCapacity) {
         statusText.textContent = `全服满载 · ${humans}/${cluster.totalCapacity} 人在线`;
       } else if (rooms > 0) {
         const cap = cluster?.totalCapacity ? `/${cluster.totalCapacity}` : '';
@@ -1341,14 +1344,13 @@ function renderQuickJoinUI(rec) {
     title.textContent = `快速加入 · ${mapLabel}`;
     hint.textContent = `${nodeTag}${modeLabel}${targetTag} · ${r.humans}/${r.capacity} 真人 · 满员自动换房`;
   } else {
-    const mapObj = maps.find(m => m.id === rec.mapId) || selected;
-    const mapLabel = mapObj?.nameZh || '炙热沙城 II';
+    const mapLabel = maps.find(m => m.id === rec.mapId)?.nameZh || rec.mapId;
     const modeKey = knownMode(rec.mode);
     const modeLabel = modeLabels[modeKey] || '竞技爆破';
     const opt = targetOptionFor(modeKey, rec.winTarget || rules[modeKey].quickTarget);
     const regionLabel = formatBroadRegion(rec.nodeLabel, rec.nodeId);
     const nodeTag = regionLabel ? `${regionLabel} · ` : '';
-    title.textContent = `快速开战 · ${mapLabel}`;
+    title.textContent = mapLabel ? `快速开战 · ${mapLabel}` : '快速开战';
     hint.textContent = rules[modeKey].options.length
       ? `${nodeTag}秒开「${modeLabel} · ${opt.label}」新战局 · ${opt.sub}`
       : modeKey === 'prophunt' ? `${nodeTag}躲猫猫 · ${rules[modeKey].hideSeconds} 秒躲藏 · ${rules[modeKey].searchSeconds} 秒搜寻`
@@ -1586,6 +1588,10 @@ function updateSelectedMap() {
   syncMapPager();
   for (const id of ['quickOfflineBtn','quickOfflineMobile','offlineFromError']) if ($(id)) $(id).hidden = !rules[knownMode(quickRule())].offline;
   syncCustomUI();
+  if (!$('quickJoinBtn').disabled) {
+    $('quickJoinTitle').textContent = '快速开战';
+    $('quickJoinHint').textContent = '正在扫描全服在线房间…';
+  }
   refreshQuickJoin();
   $('announce').textContent = '已选择 ' + map.nameZh;
 }
@@ -1713,12 +1719,13 @@ function renderModes(available) {
   const quick = document.querySelector('.command-mode-pills');
   const custom = $('customModeChoices');
   const option = (mode, compact) => {
-    const btn = document.createElement('button');
+    const btn = mode === 'any' ? quick.querySelector('[data-quick-mode="any"]') : document.createElement('button');
     btn.type = 'button';
     if(compact){
+      btn.hidden = false;
       btn.className = 'cmd-pill';
       btn.dataset.quickMode = mode;
-      btn.textContent = modeLabels[mode] || '不限模式';
+      if (mode !== 'any') btn.textContent = modeLabels[mode];
       btn.onclick = () => {
         quickMode = mode;
         syncQuickModePills();
@@ -1929,10 +1936,15 @@ async function load() {
     renderModes(available);
     directory.syncVisibility();
     buildMapUI();
+    for (const id of ['quickJoinBtn', 'quickOfflineBtn', 'quickOfflineMobile', 'openCustomModal', 'openCustomFromBar']) {
+      $(id).disabled = false;
+    }
     updateSelectedMap();
     if (location.hash === '#custom' || location.hash === '#maps') openCustomModal();
     refreshMapActivity();
   } catch {
+    const mode = knownMode(quickRule());
+    $('offlineFromError').hidden = !rules[mode].offline || !mapForMode(mode);
     $('problem').hidden = false;
   } finally {
     $('loading').hidden = true;

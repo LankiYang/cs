@@ -8,6 +8,7 @@ import { registerDefaultSkin } from '../client/skin-assets.js';
 import { actors, arena } from '../client/arena/visuals.js';
 import { squadAssets } from '../client/arena/squad.js';
 import { ArenaWeapons } from '../client/arena/guns.js';
+import { ViewWeapon } from '../client/viewmodel.js';
 import { feedback } from '../client/arena/feedback.js';
 
 function room(t) {
@@ -176,6 +177,79 @@ test('a view change keeps the active hands, a new round detaches them, and only 
   }
   models.dispose();
   assert.equal(disposed, 1);
+});
+
+test('delayed arena weapons never show substitute meshes or replay a late selection', async t => {
+  const view = new T.Scene(), camera = new T.PerspectiveCamera();
+  view.add(camera);
+  const sources = { roles: { get() {} }, dispose() {} };
+  const catalog = { hunter: { base: 'scout', gun: true }, guardian: { base: 'guardian' } };
+  const models = actors(new T.Scene(), new T.PerspectiveCamera(), catalog, sources, true, { dispose() {} }, view, camera);
+  t.after(() => models.dispose());
+  const me = { id: 1, status: 'alive', role: 'hunter' };
+  const state = { players: [me], drops: [], time: 1 };
+  const gates = new Map(['m4a1', 'deagle', 'knife', 'dual'].map(id => [id, Promise.withResolvers()]));
+  let rig;
+  t.mock.method(ArenaWeapons.prototype, 'loadAppearance', async () => ({ agentId: 'ct-sas' }));
+  const load = t.mock.method(ArenaWeapons.prototype, 'loadItem', async function (id) {
+    rig = this;
+    await gates.get(id).promise;
+    if (this.controller.signal.aborted) return;
+    registerDefaultSkin(id, { scene: new T.Group() });
+    this.ready.set(id, { skinId: DEFAULT_SKINS[id], agentId: 'ct-sas' });
+  });
+  // Replace asset lookup, keeping the actual selection, animation and rig cache.
+  t.mock.method(ViewWeapon.prototype, 'set', function (id, skinId) {
+    this.equip(id, skinId, 'ct-sas', 'default');
+  });
+  t.mock.method(ArenaWeapons.prototype, 'build', function (id, skinId) {
+    const arms = new T.Group(), wpn = new T.Group();
+    wpn.name = 'wpn';
+    arms.add(wpn);
+    const scene = new T.Mesh(new T.BoxGeometry(0.1, 0.1, 0.3));
+    scene.name = id;
+    const animations = ['idle', 'draw', 'shoot'].map(name => new T.AnimationClip(id + '/' + name, 0.5, []));
+    return this.buildItem({ id, skinId, animations, source: { scene }, armSource: { scene: arms } });
+  });
+  function frame(weapon, role = 'hunter') {
+    Object.assign(me, { weapon, role });
+    const rendered = models.update(state, me, 0.016, 1, false, 0);
+    const meshes = [];
+    view.traverseVisible(o => { if (o.isMesh) meshes.push(o.name); });
+    assert.equal(rendered, meshes.length > 0);
+    return meshes;
+  }
+  const finish = async id => {
+    const job = rig.loading.get(id);
+    gates.get(id).resolve();
+    await job;
+  };
+  assert.deepEqual(frame('m4a1'), []);
+  assert.deepEqual(frame('m4a1'), []);
+  assert.deepEqual(frame('deagle'), []);
+  assert.deepEqual(frame('knife'), []);
+  assert.equal(load.mock.callCount(), 3);
+  await finish('m4a1');
+  assert.deepEqual(frame('knife'), []);
+  assert.deepEqual(frame('m4a1'), ['m4a1']);
+  assert.equal(rig.active.actionName, 'draw');
+  models.fire('m4a1');
+  assert.equal(rig.active.actionName, 'shoot');
+  assert.deepEqual(frame('deagle'), []);
+  assert.equal(rig.active, null);
+  await finish('deagle');
+  assert.deepEqual(frame('deagle'), ['deagle']);
+  await finish('knife');
+  assert.deepEqual(frame('knife'), ['knife']);
+  assert.ok(frame('knife', 'guardian').length >= 2);
+  assert.deepEqual(frame('knife'), ['knife']);
+  rig.ready.set('m4a1', { skinId: 'evicted-skin' });
+  assert.deepEqual(frame('m4a1'), []);
+  assert.equal(rig.ready.has('m4a1'), false);
+  await rig.loading.get('m4a1');
+  assert.deepEqual(frame('m4a1'), ['m4a1']);
+  models.dispose();
+  await finish('dual');
 });
 
 test('squad decoding discards the motion scene and a late body when leaving mid-load', async t => {

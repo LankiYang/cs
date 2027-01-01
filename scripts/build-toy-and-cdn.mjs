@@ -481,15 +481,12 @@ for (const e of fs.readdirSync(path.join(DIST, 'assets'), { withFileTypes: true 
   if (!e.isFile()) continue;
   if (manifestPaths.includes('assets/' + e.name)) continue;
   if (e.name.endsWith('.br') || e.name.endsWith('.gz')) continue;
-  const srcPath = path.join(DIST, 'assets', e.name);
-  let buf;
-  if (e.name.endsWith('.css')) {
-    const css = fs.readFileSync(srcPath, 'utf8')
-      .replaceAll('../assets/valve-dust2/de_dust2_1_png.png', '../mode-previews/de_dust2-performance.webp')
-      .replaceAll('/assets/valve-dust2/de_dust2_1_png.png', '../mode-previews/de_dust2-performance.webp');
-    buf = Buffer.from(css, 'utf8');
-  } else {
-    buf = fs.readFileSync(srcPath);
+  // Only the standalone Web entry imports this stylesheet. Toy has its own
+  // directory and never mounts the standalone form in play.html.
+  if (/^home-menu-[\w-]+\.css$/.test(e.name)) continue;
+  const buf = fs.readFileSync(path.join(DIST, 'assets', e.name));
+  if (e.name.endsWith('.css') && /#menu\.home-menu|\.home-map-grid|\.menu-photo\b/.test(buf.toString())) {
+    throw Error('Standalone Web styles leaked into the Toy bundle: ' + e.name);
   }
   if (e.name === 'lobby-hub.js' || e.name === 'lobby-hub.css') {
     const hashed = writeHashedToyBuffer('assets/' + e.name, buf);

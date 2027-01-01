@@ -44,9 +44,9 @@ test('installed art remains local and map configuration, other origins and priva
 });
 
 test('the home HTML cannot eagerly fetch hidden original map art, and its loading background defaults to none',async()=>{
- const html=await readFile(new URL('../index.html',import.meta.url),'utf8'),css=await readFile(new URL('../client/home-menu.css',import.meta.url),'utf8');
+ const html=await readFile(new URL('../index.html',import.meta.url),'utf8'),css=await readFile(new URL('../client/match-loading.css',import.meta.url),'utf8');
  const images=[...html.matchAll(/<img\b[^>]*>/g)].map(match=>match[0]);
  assert.equal(images.filter(tag=>/(?:\s)src=["'](?:\.\/)?\/?assets\//.test(tag)).length,0);
  assert.equal(images.filter(tag=>/data-map-image="de_dust2"/.test(tag)).length,1);
- assert.match(css,/#loading-screen \.loading-image \{ background-image: var\(--loading-map-cover, none\); \}/);
+ assert.match(css,/\.loading-image \{ background: var\(--loading-map-cover, none\) center\/cover/);
 });

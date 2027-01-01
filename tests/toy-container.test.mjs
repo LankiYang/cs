@@ -325,6 +325,7 @@ test('mobile CSS safe-area rules combine Toy SDK --toy-safe-* with env(safe-area
     'client/lobby-arena.css',
     'client/cases.css',
     'client/mobile-layout.css',
+    'client/match-loading.css',
     'client/touch-controls.css',
     'client/touch-layout-editor.css',
     'client/chat.css',

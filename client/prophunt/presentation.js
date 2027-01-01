@@ -9,8 +9,6 @@ const { hideSeconds, searchSeconds } = matchModes.modes.prophunt;
 export const huntLoading = {
   description: '混进沙城街巷的杂物堆，或从油桶和木箱中找出对手。',
   team: '猎人 / 躲藏者',
-  equipment: '两局轮换',
-  wordmark: '随时随地CS',
   tip: '躲藏者可变形、放分身。猎人开枪或挥刀打空都会扣血。',
   summary: '最多 8 人 · 两局轮换 · 躲藏 ' + hideSeconds + ' 秒，搜寻 ' + searchSeconds + ' 秒',
 };

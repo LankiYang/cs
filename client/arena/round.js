@@ -9,6 +9,7 @@ import { parseMatchRoute, lobbyHref, getStaticRuntime } from '../../shared/stati
 import { copyRoomInvite } from '../room-access.js';
 import { mountArenaHUD } from './hud.js';
 import { handleArenaNotice, itemName, localViewer, arenaUtilityEvent } from './presentation.js';
+import { arenaLoadingStep } from './loading.js';
 import { arenaPresentation, exclusiveEvents } from './modes.js';
 import { matchModes } from '../../shared/match-modes.js';
 import { mapRegistry } from '../../shared/map-registry.js';
@@ -80,6 +81,7 @@ export function createArenaRound({
     meData,
     waiting,
     playing = false;
+  let primaryPendingUntil = 0;
   let renderedView = null,
     lastEvent = 0, lastPrivateHit = 0;
   let seq = 0,
@@ -140,18 +142,7 @@ export function createArenaRound({
   }
   $('cancel-load').onclick = $('back-load').onclick = leave;
   $('retry-load').onclick = retryLoad;
-  text('loading-weapon', (presentation.weaponPrefix ?? '') + weapon.toUpperCase());
-  text('load-bytes', presentation.loading);
-  function loading(step, label) {
-    text('load-label', label);
-    $('loading-screen')
-      .querySelectorAll('[data-load-step]')
-      .forEach((el, i) => el.classList.toggle('active', i === step));
-    text('load-percent', step + 1 + ' / 3');
-    $('load-fill').style.width = ((step + 1) * 100) / 3 + '%';
-  }
   $('loading-screen').hidden = false;
-  loading(0, '正在获取地图资源');
   hydrateHomeImages();
 
   const time = () => performance.now() / 1000;
@@ -500,7 +491,11 @@ export function createArenaRound({
       if (!$('loading-screen').hidden) {
         // An expired invite or a password challenge must not start loading
         // equipment that will be discarded before the seat is confirmed.
-        models.preload(weapon);
+        const primary = models.preload(weapon);
+        if (primary && matchModes.modes[mode].fixedPrimary) {
+          primaryPendingUntil = performance.now() + 2000;
+          primary.then(() => { primaryPendingUntil = 0; });
+        }
         models.preload('deagle');
         models.preload('knife');
       }
@@ -595,11 +590,18 @@ export function createArenaRound({
     hud(msg.wins, msg.totalRounds);
     // A welcome confirms the seat, but only a valid frame has the actual
     // role, equipment and spectator state to show under the entry menu.
-    if (!prev && !$('loading-screen').hidden) {
-      $('loading-screen').hidden = true;
-      $('hud').hidden = false;
-      document.body.classList.add('playing');
-      input.start(`房间 ${room} · ${config.map.name} · ${modeLabel}`);
+    // Keep accepting snapshots during a slow join. Only a player actually
+    // carrying the fixed starter needs that model before the first draw.
+    if (!$('loading-screen').hidden) {
+      if (!waiting && me.status === 'alive' && me.weapon === weapon &&
+          !presentation.disguised?.(me) && performance.now() < primaryPendingUntil) {
+        text('load-label', '正在准备 ' + weapon.toUpperCase());
+      } else {
+        $('loading-screen').hidden = true;
+        $('hud').hidden = false;
+        document.body.classList.add('playing');
+        input.start(`房间 ${room} · ${config.map.name} · ${modeLabel}`);
+      }
     }
     const hit = presentation.privateHit?.(meData);
     if (hit?.seq > lastPrivateHit) {
@@ -744,11 +746,9 @@ export function createArenaRound({
         (record.key !== data.map?.key || (record.format === 'perf8') !== !!data.map?.perf8)))
       throw Error('房间玩法与资源不一致，请返回大厅重新选择');
     config = data;
-    $('loading-screen').querySelector('.loading-location').textContent = config.map.name;
-    $('loading-screen').querySelector('h1').textContent = config.map.key.toUpperCase();
     radar = radarLayer(config.map.radar);
     document.title = config.map.name + ' · ' + modeLabel;
-    loading(1, '正在准备场景与武器');
+    arenaLoadingStep(1, '正在准备场景与武器');
     resize();
     window.addEventListener('resize', resize);
     const [lighting, sources] = await Promise.all([
@@ -767,9 +767,10 @@ export function createArenaRound({
 
     playing = true;
     crosshair.refreshLayout();
-    if (!room) await models.preload(weapon);
+    // Fixed primaries depend on the assigned role. Hiders can enter without a rifle.
+    if (!room && !matchModes.modes[mode].fixedPrimary) await models.preload(weapon);
     if (signal.aborted) return;
-    loading(2, '正在加入房间');
+    arenaLoadingStep(2, '正在加入房间');
   }
   if (entry.aborted) dispose();
   else entry.addEventListener('abort', dispose, { once: true });
