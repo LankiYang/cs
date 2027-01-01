@@ -13,6 +13,7 @@ import {
   mountMouseRecovery,
   moveLook,
   getPointerLockElement,
+  supportsElementPointerLock,
   acquirePointerLock,
   exitDocumentPointerLock,
 } from '../desktop-mouse.js';
@@ -84,6 +85,7 @@ export function controls({
     lockFailures = 0,
     lastUnlockAt = -Infinity,
     lowLatencyUntil = 0,
+    lockPending = false,
     lockRequest = 0;
   const scopeLevel = () => (live() && zoomed() ? scope : 0);
   const fov = () => gun?.zoomFovs?.[scopeLevel()] || 90;
@@ -100,7 +102,8 @@ export function controls({
   const opts = {},
     out = {};
   function refreshMouse() {
-    recovery.button.hidden = !live() || touch.enabled || locked() || fallback;
+    recovery.button.hidden = !live() || touch.enabled || locked() || lockPending ||
+      (fallback && !supportsElementPointerLock(canvas));
     recovery.outside.hidden = !live() || touch.enabled || !fallback || !unlocked.outside;
   }
   const motion = new MobileAim({ storage: preferences, raycast });
@@ -141,7 +144,7 @@ export function controls({
         return false;
       if (
         event?.type === 'mousedown' &&
-        (lockPending || !recovery.button.hidden || (!locked() && !fallback) || event.target?.closest?.('button,a,select,input'))
+        (lockPending || (!locked() && !fallback) || event.target?.closest?.('button,a,select,input'))
       )
         return false;
       return !paused || action === 'menu';
@@ -329,6 +332,7 @@ export function controls({
   };
   $('scoreboard').querySelector('.board-heading').append(dismiss);
   async function lock({ allowFallback = true } = {}) {
+    if (lockPending) return;
     unlock();
     if (touch.enabled) {
       motion.authorize({ once: true }).catch(() => {});
@@ -365,9 +369,9 @@ export function controls({
     } else {
       raw = false;
       const escCooldown = performance.now() - lastUnlockAt < 1800 || /exited the lock/i.test(result.message || '');
-      if (!lockWorked && allowFallback && !escCooldown && !result.unadjustedFallbackRetry) {
+      if (allowFallback && !escCooldown && !result.unadjustedFallbackRetry) {
         lockFailures++;
-        if (preferFallback || result.reason === 'unsupported' || lockFailures >= 1) {
+        if (preferFallback || result.reason === 'unsupported' || lockFailures >= (lockWorked ? 2 : 1)) {
           const entering = !preferFallback;
           preferFallback = true;
           fallback = true;
@@ -422,7 +426,6 @@ export function controls({
     }
   }
   window.addEventListener('wheel', scrollBoard, { passive: false });
-  let lockPending = false;
   function loseFocus() {
     if (!active) return;
     // A blur while the page stays visible (host UI, OS toast, clicking the
@@ -467,7 +470,7 @@ export function controls({
     if (!fallback) {
       if (e.button === 0 && e.target === canvas) {
         e.preventDefault();
-        void lock({ allowFallback: !lockWorked });
+        void lock();
       }
       return;
     }

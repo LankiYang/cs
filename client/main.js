@@ -683,7 +683,7 @@ const crosshair=new Crosshair($('crosshair'),{settings:crosshairSettings,getView
 let sessionInputKey=null;
 const controls=new GameControls({target:window,storage:preferences,enabled:(action,event)=>{
   // GameControls handles mousedown in the capture phase, before the button or canvas.
-  if(event?.type==='mousedown'&&(pendingLock||!mouseRecovery.button.hidden||releasingPointer))return false;
+  if(event?.type==='mousedown'&&(pendingLock||(!mouseRecovery.button.hidden&&!dragMousePlaying)||releasingPointer))return false;
   if(!connected||$('loadout-menu')?.hidden===false||$('touch-layout-editor')?.hidden===false||$('settings-menu')?.hidden===false||$('skin-menu')?.hidden===false||$('offline-menu')?.hidden===false||$('agent-menu')?.hidden===false||$('room-menu')?.hidden===false||$('progression-menu')?.hidden===false||$('case-menu')?.hidden===false)return false;
   if(chat.opened)return false;
   if(['chatAll','chatTeam'].includes(action))return $('buy-menu').hidden;
@@ -983,7 +983,7 @@ function sendInput(input){
 function cancelRevolverPrepare(){revolverTrigger.reset();viewWeapon?.prepareRevolver(false);audio.cancelChannel('revolver-prepare');}
 function clearGameInput(){touchControls?.clear();mobileAim.clear();controls.clear();mouseFire=false;pendingFirePress=false;pendingAltFirePress=false;shotPrediction.triggered=false;cancelRevolverPrepare();}
 function inputCaptured(){return (wasPointerLocked&&!releasingPointer&&getPointerLockElement()===canvas)||dragMousePlaying||!!(touchControls?.enabled&&touchPlaying);}
-function battleSurfaceOpen(){return connected&&!chat.opened&&!contextLost&&!document.hidden&&!['menu','pause-menu','buy-menu','room-menu','settings-menu','skin-menu','loadout-menu','agent-menu','offline-menu','progression-menu','case-menu','touch-layout-editor'].some(id=>$(id)?.hidden===false);}
+function battleSurfaceOpen(){return connected&&!matchPresentation.ended&&!chat.opened&&!contextLost&&!document.hidden&&!['menu','pause-menu','buy-menu','room-menu','settings-menu','skin-menu','loadout-menu','agent-menu','offline-menu','progression-menu','case-menu','touch-layout-editor'].some(id=>$(id)?.hidden===false);}
 function gameSurfaceActive(){return battleSurfaceOpen()&&inputCaptured();}
 function controlsEnabled(){return gameSurfaceActive()&&self?.alive&&combatPhase(snapshot?.round?.phase);}
 function movementControlsEnabled(){return gameSurfaceActive()&&self?.alive&&['live','ended'].includes(snapshot?.round?.phase);}
@@ -1857,6 +1857,7 @@ function enterDragFallback({fullscreen=false,autoFullscreen=false}={}){
   unlockedLook.reset();
   touchPlaying=false;
   document.body.classList.add('drag-look-active');
+  mouseRecovery.button.hidden=!supportsElementPointerLock(canvas);
   focusGameCanvas();
   closeBattleOverlays();
   clearGameInput();
@@ -1875,7 +1876,7 @@ function offerMouseRecovery(){
   mouseRecovery.button.hidden=false;
 }
 function resumeMouseControl(){
-  if(!pendingLock&&battleSurfaceOpen()&&!touchControls?.enabled&&!dragMousePlaying&&getPointerLockElement()!==canvas){
+  if(!pendingLock&&battleSurfaceOpen()&&!touchControls?.enabled&&getPointerLockElement()!==canvas){
     void lockPointer({recovering:true});
   }
 }
@@ -1928,6 +1929,7 @@ async function lockPointer({pointerType='',allowFallbackResume=false,fullscreen=
     enterDragFallback({fullscreen,autoFullscreen});
     return;
   }
+  const retryFromFreeLook=recovering&&dragMousePlaying;
   exitDragFallback();
   closeBattleOverlays();
   clearGameInput();
@@ -1956,6 +1958,7 @@ async function lockPointer({pointerType='',allowFallbackResume=false,fullscreen=
     return;
   }
   pendingLock=null;
+  if(retryFromFreeLook){enterDragFallback();return;}
   if(lockRes.ok){
     if(wasPointerLocked)handlePointerLockChange();
     else offerMouseRecovery();
@@ -1966,7 +1969,7 @@ async function lockPointer({pointerType='',allowFallbackResume=false,fullscreen=
   const escCooldown=(performance.now()-lastPointerUnlockAt<1800)||/exited the lock/i.test(lockRes.message||'');
   if(!escCooldown&&!lockRes.unadjustedFallbackRetry&&!allowFallbackResume){
     pointerLockConsecutiveFailures++;
-    if(pointerLockConsecutiveFailures>=2||preferDragLook){
+    if(pointerLockConsecutiveFailures>=2||preferDragLook||lockRes.errorName==='WrongDocumentError'){
       enterDragFallback();
       return;
     }
@@ -2443,7 +2446,8 @@ function update(now){
   // and restore a usable action if a late grant was rejected after a timeout.
   if(!touchControls.enabled){
     reconcilePointerRelease();
-    if(!wasPointerLocked&&!pendingLock&&!releasingPointer&&!dragMousePlaying&&mouseRecovery.button.hidden&&$('pause-menu').hidden)offerMouseRecovery();
+    if(matchPresentation.ended)mouseRecovery.button.hidden=true;
+    else if(!wasPointerLocked&&!pendingLock&&!releasingPointer&&!dragMousePlaying&&mouseRecovery.button.hidden&&$('pause-menu').hidden)offerMouseRecovery();
   }
   if(dragMousePlaying)updateEdgeLook(dt,now);
   const mobileLook=mobileAim.update({now,dt,enabled:controlsEnabled(),touch:touchControls.enabled,self,players:renderPlayers,weapon:getWeapon(self.weapon),zoom:zoomLevel,fov:zoomFov(),yaw:lookYaw,pitch:lookPitch,origin:eyePosition(self),smokes:snapshot.smokes||[],blind:utilityEffects.flashRemaining>0,snapshotAge:now-lastSnapshotAt,firing:mouseFire||pendingFirePress,recoil});lookYaw=mobileLook.yaw;lookPitch=mobileLook.pitch;

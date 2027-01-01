@@ -817,6 +817,7 @@ body.drag-look-active #game-canvas {
   border-color: #ffc455;
 }
 #mouse-outside { pointer-events: none; font-size: 12px; color: #eef3f8; }
+#mouse-recovery:not([hidden]) + #mouse-outside { transform: translateY(calc(-50% + 48px)); }
 #mouse-recovery[hidden], #mouse-outside[hidden] { display: none; }
 .pause-device-row {
   display: flex;

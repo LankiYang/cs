@@ -19,6 +19,7 @@ const hooks = registerHooks({
   },
 });
 const { controls } = await import('../client/arena/input.js');
+const { MatchPresentation } = await import('../client/match-presentation.js');
 hooks.deregister();
 
 class Surface {
@@ -99,6 +100,29 @@ async function match(t, device = 'desktop') {
   const key = code => win.emit('keydown', { code });
   return { win, doc, input, el, mouse, key, sent, stop };
 }
+
+test('final player delta refreshes the result without repeating completion or stealing focus', t => {
+  const before = globalThis.document;
+  globalThis.document = { baseURI: 'http://localhost/', createElement: () => new Surface() };
+  t.after(() => { if (before) globalThis.document = before; else delete globalThis.document; });
+  let completed = 0, focused = 0, updates = 0;
+  const ui = Object.assign(Object.create(MatchPresentation.prototype), {
+    result: new Surface(), element: new Surface(), matchAward: new Surface(),
+    swap: new Surface(), roundPanel: new Surface(), onEnd() { completed++; },
+  });
+  ui.result.querySelector('#match-return-button').focus = () => focused++;
+  ui.result.querySelector('.match-winners').replaceChildren = () => updates++;
+  const self = { id: 1, teamId: 'A', team: 'CT', kills: 39 };
+  const snapshot = { mode: 'deathmatch', players: [self],
+    match: { teams: { A: { side: 'CT', score: 40 } }, winnerTeamId: 'A' } };
+  ui.showResult(snapshot, self);
+  self.kills++;
+  ui.showResult(snapshot, self);
+  self.x = 20;
+  ui.showResult(snapshot, self);
+  assert.match(ui.result.querySelector('.match-personal').textContent, /40 击杀/);
+  assert.deepEqual([completed, focused, updates], [1, 1, 2]);
+});
 
 test('arena blur drops held zoom and fire without losing the lock or changing tap-to-zoom', async t => {
   const { win, doc, input, mouse, key, sent } = await match(t);

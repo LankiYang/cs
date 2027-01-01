@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
 const base = 'http://127.0.0.1:' + Number(process.env.PERF_PORT || 39759);
 const browser = await chromium.launch({
+  headless: process.env.QA_HEADED !== '1',
   executablePath: process.env.CHROME_BIN,
   args: ['--enable-unsafe-swiftshader'],
 });
@@ -25,7 +26,10 @@ try {
       });
       await p.waitForFunction(() => window.__dust2?.getStatus().connected, null, { timeout: 45000 });
       const resume = async () => {
+        await p.bringToFront();
         if (await p.locator('#resume-button').isVisible()) await p.click('#resume-button');
+        await p.waitForFunction(() => document.pointerLockElement || document.querySelector('#mouse-recovery')?.offsetWidth);
+        if (!await p.evaluate(() => !!document.pointerLockElement)) await p.click('#mouse-recovery');
         await p.waitForFunction(() => !!document.pointerLockElement);
       };
       await resume();

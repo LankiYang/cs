@@ -15,6 +15,7 @@ mkdirSync(output, { recursive: true });
 const lab = resolve(output, 'lab.html');
 execFileSync(process.execPath, ['scripts/infection-lab.mjs', lab]);
 const browser = await chromium.launch({
+  headless: process.env.QA_HEADED !== '1',
   executablePath: process.env.CHROME_BIN,
   args: ['--enable-unsafe-swiftshader'],
 });
@@ -214,11 +215,12 @@ try {
   await pc.waitForSelector('#buy-menu[hidden]', { state: 'attached' });
   await pc.waitForSelector('#mouse-recovery');
   await pc.mouse.click(576, 336);
+  await pc.waitForSelector('#mouse-recovery');
   await pc.evaluate(() => { delete document.querySelector('#game-canvas').requestPointerLock; });
-  await pc.mouse.click(576, 336);
+  await pc.click('#mouse-recovery');
   await pc.waitForFunction(() => document.pointerLockElement === document.querySelector('#game-canvas'));
   assert.equal(await pc.locator('#mouse-recovery').isVisible(), false);
-  console.log('auto close, denied lock and canvas recovery passed');
+  console.log('auto close, denied lock and side button recovery passed');
   await pc.keyboard.press('KeyU');
   await pc.waitForSelector('#game-chat.open');
   await pc.keyboard.press('Digit1');

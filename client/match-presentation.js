@@ -82,7 +82,10 @@ export class MatchPresentation {
     const ownId=self?.teamId||Object.entries(match.teams||{}).find(([,t])=>t.side===self?.team)?.[0];
     const isDraw=!match.winnerTeamId;
     const winner=isDraw?null:match.teams?.[match.winnerTeamId];const won=!isDraw&&!!ownId&&ownId===match.winnerTeamId;
-    const key=JSON.stringify([snapshot.room,match,self?.id]);if(key===this.resultKey)return;this.resultKey=key;
+    // match_end can precede the final player delta. Refresh the cards for
+    // changed results, without rebuilding on movement or repeating onEnd.
+    const stats=snapshot.players?.map(p=>[p.id,p.teamId,p.team,p.name,p.agentId,p.bot,p.kills,p.deaths,p.assists]);
+    const key=JSON.stringify([snapshot.room,match,self?.id,stats]);if(key===this.resultKey)return;this.resultKey=key;
     const first=!this.ended;this.ended=true;clearTimeout(this.swapTimer);this.swap.hidden=true;this.roundPanel.hidden=true;this.element.hidden=false;this.result.hidden=false;
     awardContent(this.matchAward,match.mvp,true);this.result.classList.toggle('has-mvp',!!match.mvp);this.element.classList.add('ended');
     this.result.dataset.result=isDraw?'draw':(won?'victory':'defeat');this.result.dataset.team=winner?.side||self?.team||'CT';
