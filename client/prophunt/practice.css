@@ -1,64 +1,81 @@
+/* Keep the three choices below the sightline. Toast messages use the same
+   measurements, including the system gesture area, without reading layout. */
+.prophunt {
+  --practice-bottom: max(var(--safe-bottom, 0px), clamp(10px, 4.3vh, 26px));
+  --practice-title: clamp(27px, 7.7vh, 38px);
+  --practice-card: clamp(46px, 15vh, 96px);
+}
 .prophunt #hunt-practice {
-  --gap: clamp(6px, 1.45vh, 12px);
   position: fixed;
-  top: 52%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  bottom: var(--practice-bottom);
+  left: calc(50% + (var(--safe-left, 0px) - var(--safe-right, 0px)) / 2);
+  transform: translateX(-50%);
   z-index: 36;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--gap);
-  box-sizing: border-box;
-  width: min(456px, 64vw, max(308px, 85vh));
-  padding: var(--gap);
-  border-top: 2px solid #99d8ff;
-  background: linear-gradient(118deg, #101f2df5, #0d1722f5);
-  box-shadow: 0 8px 26px #02070d50;
-  color: #dce8f0;
-  font: 600 clamp(12px, 2.1vh, 16px)/1.5 var(--hunt-font);
+  gap: 3px 4px;
+  width: min(clamp(216px, 63vh, 360px), max(216px, 43vw));
+  color: #fff;
+  font: 600 clamp(11px, min(3vh, 2.35vw), 15px)/1.2 var(--hunt-font);
+  text-shadow: 0 1px 2px #03070db3;
   pointer-events: none;
 }
 .prophunt #hunt-practice[hidden],
-.prophunt #hud[hidden] + #hunt-practice {
-  display: none;
-}
+.prophunt #hud[hidden] + #hunt-practice,
 .prophunt:has(#scoreboard:not([hidden])) #hunt-practice {
   display: none;
 }
-/* Keep the pointer-lock fallback help clear of both the hunter prompt
-   and the item cards on desktop. */
-body.prophunt:not(.touch-device):has(#hunt-practice:not([hidden])) #hud #toast {
-  top: 70% !important;
-  bottom: auto;
+body.prophunt:has(#hunt-practice:not([hidden])) #hud #toast {
+  top: auto !important;
+  bottom: calc(var(--practice-bottom) + var(--practice-title) + var(--practice-card) + 12px);
   width: max-content;
   padding: 5px 10px;
 }
 #hunt-practice > div {
   grid-column: 1 / -1;
-  padding: 0 .2em;
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  height: var(--practice-title);
+  padding-inline: .6em .75em;
+  border-left: 3px solid;
+  color: var(--hunt-cyan);
+  background: linear-gradient(100deg, #08131ed6, #0b121aab);
+  white-space: nowrap;
+}
+#hunt-practice > div::before {
+  content: "";
+  width: 1.4em;
+  height: 1.4em;
+  background-color: currentColor;
+  -webkit-mask: var(--hunt-reticle) center / contain no-repeat;
+  mask: var(--hunt-reticle) center / contain no-repeat;
 }
 #hunt-practice strong {
-  margin-left: .25em;
-  color: #ffe095;
+  color: #fff;
   font-size: 1.15em;
 }
 #hunt-practice .practice-score {
-  float: right;
-  line-height: 1.75;
-  color: #99d8ff;
+  margin-left: auto;
+  color: #f5fbff;
+  font-size: .92em;
   font-variant-numeric: tabular-nums;
 }
 #hunt-practice button {
   position: relative;
   display: grid;
   place-items: center;
-  height: clamp(66px, 21vh, 130px);
+  box-sizing: border-box;
+  height: var(--practice-card);
   padding: 0;
-  border: 1px solid #ffffff30;
-  border-radius: 2px;
-  background: radial-gradient(ellipse at 50% 68%, #4a6478, #253a4c 78%);
-  color: #edf7ff;
+  border: 0;
+  border-top: 2px solid #ffffff80;
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+  background: linear-gradient(#1826397d, #0c1521b8);
+  color: inherit;
   font: inherit;
+  text-shadow: inherit;
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
@@ -66,85 +83,150 @@ body.prophunt:not(.touch-device):has(#hunt-practice:not([hidden])) #hud #toast {
 }
 #hunt-practice canvas {
   position: absolute;
-  width: 78%;
-  height: 80%;
+  width: 94%;
+  height: 92%;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(2px 4px 2px #0006);
-}
-#hunt-practice kbd:not(:empty),
-#hunt-practice button span:not(:empty) {
-  position: absolute;
-  background: #0b1824da;
-  color: inherit;
+  filter: drop-shadow(0 1px 2px #0007);
 }
 #hunt-practice kbd:not(:empty) {
-  top: 4px;
-  left: 4px;
-  min-width: 1.4em;
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 1.2em;
   z-index: 1;
-  padding: 0 .2em;
-  font: inherit;
-  font-size: .92em;
-  border: 1px solid #c9e5ff59;
-  border-radius: 3px;
-}
-#hunt-practice button span:not(:empty) {
-  inset: auto 0 0;
-  line-height: 1.8;
-  font-size: .88em;
+  padding: 0 .24em;
+  font: 1.25em/1.2 var(--hunt-number), var(--hunt-font);
+  background: #0a1019bf;
 }
 #hunt-practice button.correct {
-  color: #89ffcd;
-  border-color: currentColor;
+  --mark: #88ffbd;
+  border-color: var(--mark);
+  background: linear-gradient(#135746a6, #092921c7);
 }
 #hunt-practice button.missed {
-  color: #ffb6ab;
-  border-color: currentColor;
+  --mark: #ffb2a5;
+  border-color: var(--mark);
+  background: linear-gradient(#7c3022a6, #361713c7);
+}
+#hunt-practice canvas + span:not(:empty) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 1.5em;
+  line-height: 1.35;
+  color: #0b161d;
+  text-shadow: none;
+  background: var(--mark);
+}
+#hunt-practice kbd:empty + canvas + span {
+  right: auto;
+  left: 0;
+}
+#hunt-practice button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--hunt-cyan);
 }
 @media (hover: hover) {
   #hunt-practice button:hover {
-    box-shadow: inset 0 0 0 1px currentColor;
+    box-shadow: inset 0 0 0 1px var(--hunt-cyan);
   }
 }
-@media (orientation: portrait) {
+@media (max-width: 599px) and (orientation: portrait) {
+  .prophunt {
+    --practice-bottom: calc(var(--hunt-bottom, 16px) + 76px);
+    --practice-card: clamp(46px, 10vh, 78px);
+    --practice-title: clamp(26px, 5vh, 34px);
+  }
   .prophunt #hunt-practice {
-    width: min(456px, 90vw);
-    font-size: clamp(11px, 3.5vw, 16px);
-  }
-  #hunt-practice button {
-    height: min(26vw, 14vh);
+    width: min(290px, 80vw);
+    font-size: clamp(11px, 3vw, 13px);
   }
 }
-@media (orientation: landscape) and (max-height: 430px) {
-  .prophunt.touch-device #hunt-practice {
-    --gap: 4px;
-    top: max(calc(99px + var(--safe-top, 0px)), 36vh);
-    transform: translateX(-50%);
-  }
-  .touch-device #hunt-practice button {
-    height: clamp(44px, calc(100vh - 240px - var(--safe-top, 0px) - var(--safe-bottom, 0px)), 21vh);
+
+/* White-line variant. Keep the question beside the circles when there is
+   enough room between the health and ammo counters, otherwise stack it. */
+.prophunt[data-hunt-theme="b"] {
+  --practice-card: clamp(46px, min(16.7vh, 8.5vw), 92px);
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice {
+  gap: 3px clamp(8px, 1.54vw, 16px);
+  justify-items: center;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice > div {
+  border: 0;
+  background: radial-gradient(ellipse closest-side, #06111c96, transparent 140%);
+  color: #fff;
+  text-shadow: 0 1px 3px #060f17, 0 0 6px #050e17b8;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice > div::before {
+  display: none;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice .practice-score {
+  color: var(--hunt-cyan);
+  font-weight: 600;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice button {
+  clip-path: none;
+  border-radius: 50%;
+  border: 1px solid #ffffffa6;
+  width: var(--practice-card);
+  background: #101b2699;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice canvas {
+  width: 78%;
+  height: 78%;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice button.correct {
+  --mark: var(--hunt-amber);
+  background: #124037a8;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice button.missed {
+  background: #501817a8;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice button:is(.correct, .missed) {
+  border-color: var(--mark);
+  box-shadow: inset 0 0 0 1px var(--mark);
+  outline: 1px solid var(--mark);
+  outline-offset: 2px;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice canvas + span:not(:empty) {
+  inset: auto -3px -2px auto;
+  line-height: 1.5;
+  border-radius: 50%;
+}
+.prophunt[data-hunt-theme="b"] #hunt-practice kbd:not(:empty) {
+  border-radius: 30px;
+  line-height: 1.5;
+  min-width: 1.5em;
+  font-size: 1em;
+}
+@media (max-width: 599px) and (orientation: portrait) {
+  .prophunt[data-hunt-theme="b"] {
+    --practice-card: clamp(54px, 17vw, 80px);
   }
 }
-@media (orientation: landscape) and (max-height: 350px) {
-  .prophunt.touch-device #hunt-practice {
-    grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr));
-    width: min(62vw, 360px);
+@media (min-width: 760px) {
+  .prophunt[data-hunt-theme="b"] {
+    --practice-title: 0px;
+  }
+  .prophunt[data-hunt-theme="b"] #hunt-practice {
+    width: max-content;
+    grid-template-columns: 9.4em repeat(3, var(--practice-card));
     align-items: center;
-    top: max(calc(98px + var(--safe-top, 0px)), 39vh);
-    font-size: 11px;
   }
-  #hunt-practice > div {
+  .prophunt[data-hunt-theme="b"] #hunt-practice > div {
     grid-column: auto;
-    text-align: center;
-    line-height: 1.2;
+    flex-wrap: wrap;
+    height: auto;
+    padding: .2em 0;
+    width: 100%;
   }
-  #hunt-practice strong {
-    display: block;
-    margin: 1px 0;
+  .prophunt[data-hunt-theme="b"] #hunt-practice strong {
+    font-size: 1.25em;
   }
-  #hunt-practice .practice-score {
-    float: none;
-    line-height: 1.2;
+  .prophunt[data-hunt-theme="b"] #hunt-practice .practice-score {
+    margin-left: 0;
+    width: 100%;
+    letter-spacing: .06em;
   }
 }

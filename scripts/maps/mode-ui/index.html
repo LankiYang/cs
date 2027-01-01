@@ -136,6 +136,10 @@
         <div class="stage-map-row">
           <div class="stage-map-strip" id="stageMapStrip" role="group" aria-label="切换首选地图"></div>
           <button id="nextMapPage" aria-label="查看下一组地图" type="button" hidden>›</button>
+          <div class="hunt-clock" hidden>
+            <span>躲藏<b id="hideDuration"></b></span>
+            <span>搜寻<b id="searchDuration"></b></span>
+          </div>
         </div>
       </div>
     </section>
@@ -272,6 +276,16 @@
             </div>
           </div>
 
+          <div class="hunt-guide" hidden>
+            <div>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg>
+              <b>躲藏者</b><span>变成物件，锁定后可观战队友</span>
+            </div>
+            <div>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6M12 11v2"/></svg>
+              <b>猎人</b><span>找出伪装，打空会扣血</span>
+            </div>
+          </div>
           <div class="cs-field" id="customDifficultyField" hidden>
             <span class="room-label">难度</span>
             <div class="room-options" role="group" aria-label="人机难度">

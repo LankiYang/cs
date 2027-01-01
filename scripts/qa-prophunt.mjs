@@ -16,6 +16,7 @@ const browser = process.argv.includes('--webkit') ? await webkit.launch() : awai
 const pages = [], errors = [];
 let host;
 const evidence = process.env.PROPHUNT_EVIDENCE;
+const theme = process.argv.includes('--white-line') ? 'b' : 'a';
 const mobileViewport = process.argv.includes('--portrait') ? { width: 375, height: 667 }
   : process.argv.includes('--tablet') ? { width: 1024, height: 768 }
   : process.argv.includes('--compact') ? { width: 568, height: 320 } : { width: 844, height: 390 };
@@ -49,6 +50,11 @@ async function checkDisguise(page, actor) {
 }
 async function practice(page, touch) {
   await page.waitForSelector('#hunt-practice:visible');
+  const belowSight = await page.locator('#hunt-practice').evaluate(panel => {
+    const box = panel.getBoundingClientRect();
+    return box.top > innerHeight / 2 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+  });
+  assert.ok(belowSight, 'practice choices must be below the crosshair and on screen');
   const prompt = await page.locator('.practice-target').textContent();
   const buttons = page.locator('#hunt-practice button');
   const answers = await buttons.evaluateAll(items => items.map(b => b.getAttribute('aria-label')));
@@ -117,7 +123,9 @@ async function join(url, touch) {
   await page.route('**/*', route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
   await useMatchBuild(page, origin);
-  await page.goto(url);
+  const route = new URL(url);
+  route.searchParams.set('huntTheme', theme);
+  await page.goto(route.href);
   if (touch && insets) await page.evaluate(values => {
     const root = document.documentElement;
     for (const [i, side] of ['top', 'right', 'bottom', 'left'].entries())
@@ -128,6 +136,7 @@ async function join(url, touch) {
   if (touch) await page.tap('#resume-button');
   else await page.click('#resume-button');
   await page.waitForSelector('#identity:not(:empty)');
+  assert.equal(await page.locator('body').getAttribute('data-hunt-theme'), theme);
   assert.ok(loaded.has('/maps/de_dust2/render/map.p8b'), 'Expected the shared Perf.8 Dust2 map');
   assert.ok(![...loaded].some(path => path.includes('arena.glb')));
   console.log(await page.locator('#identity').innerText(), await page.locator('#phase').innerText());
@@ -208,7 +217,8 @@ try {
   }));
   assert.match(cooldown.label, /^变形 [12]s$/);
   assert.ok(cooldown.disabled && cooldown.opacity >= .7, 'Countdown must stay legible during the cooldown');
-  assert.ok(await mobile.isVisible('#touch-controls [data-action="fire"]'));
+  assert.ok(await mobile.isVisible('#touch-controls [data-layout-id="fire"]'));
+  assert.equal(await mobile.locator('#touch-controls [data-action="fire"]:visible').count(), 1);
   await screenshot(mobile, 'hide-touch');
   await watch(mobile, room.match.actors.get('2'), true);
   const from = room.match.actors.get('1').start;

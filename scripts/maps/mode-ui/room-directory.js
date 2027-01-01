@@ -6,6 +6,19 @@ const roomCode = /^[A-Z0-9]{4,12}$/;
 const mapId = /^de_[a-z0-9_]+$/;
 export const modeLabels = matchModes.labels;
 
+// Keep the visual choice in this tab only. The room URL, roster and player
+// profile don't need a new field, and storage can be unavailable in WebViews.
+export function huntTheme(params, tab = globalThis) {
+  const requested = params.get('huntTheme');
+  const key = 'cs.prophunt.theme.v1';
+  if (requested === 'a' || requested === 'b') {
+    try { tab.sessionStorage.setItem(key, requested); } catch {}
+    return requested;
+  }
+  try { return tab.sessionStorage.getItem(key) === 'b' ? 'b' : 'a'; }
+  catch { return 'a'; }
+}
+
 const BROAD_REGION_RULES = [
   ['华中', /华中|襄阳|十堰|武汉|宜昌|荆州|黄石|孝感|湖北|郑州|洛阳|开封|河南|长沙|株洲|湘潭|衡阳|湖南|南昌|赣州|江西|xiangyang|shiyan|wuhan|hubei|zhengzhou|henan|changsha|hunan|nanchang|jiangxi|huazhong|\bwh\b|\bxy\b/i],
   ['华南', /华南|广州|深圳|佛山|东莞|珠海|中山|惠州|汕头|湛江|广东|南宁|柳州|桂林|广西|海口|三亚|海南|guangzhou|shenzhen|foshan|dongguan|zhuhai|guangdong|nanning|guangxi|haikou|hainan|huanan|\bgz\b|\bsz\b/i],
@@ -107,6 +120,7 @@ export function mountRoomDirectory(section, {
   function row(room, graphicsMode, last) {
     const locked = room.locked === true;
     const card = node('article', 'directory-room' + (locked ? ' is-locked' : ''), '');
+    card.dataset.roomMode = room.mode;
     const name = room.mapNameZh || room.mapName || room.mapId;
     const targetTag = matchModes.targetTag(room.mode,room.winTarget);
     const heading = node('div', 'directory-match', '');

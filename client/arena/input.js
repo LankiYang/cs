@@ -568,7 +568,7 @@ export function controls({
       warm,
       winner,
       action?.label, hunt?.scans, hunt?.flashes, hunt?.frozen, hunt?.rerolls, hunt?.clone,
-      hunt?.placing, hunt?.callDelay, hunt?.flashDelay, hunt?.formDelay, hunt?.waiting, hunt?.blind > 0,
+      hunt?.placing, hunt?.callDelay, hunt?.autoCall, hunt?.flashDelay, hunt?.formDelay, hunt?.waiting, hunt?.blind > 0,
       disguised,
       !!kit,
       !!near,

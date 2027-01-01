@@ -94,11 +94,15 @@ export function arenaTouchActions({ kit, weapon, alive, canCycle, watching, warm
     ...(disguised && alive && {
       buy: { hidden: true },
       fire: { label: hunt?.flashDelay ? '闪光 ' + hunt.flashDelay + 's' : '闪光 ×' + (hunt?.flashes ?? 0),
+        shortLabel: '闪光', badge: hunt?.flashDelay ? undefined : hunt?.flashes,
         ariaLabel: '释放闪光', kind: hunt?.flashDelay ? 'cooldown' : undefined,
         disabled: warm || !hunt?.flashes || !!hunt?.flashDelay },
       altFire: { label: hunt?.callDelay ? '鸣叫 ' + hunt.callDelay + 's' : '鸣叫',
+        badge: hunt?.autoCall && !hunt.callDelay ? hunt.autoCall + 's' : undefined,
+        ariaLabel: hunt?.autoCall && !hunt.callDelay ? '鸣叫，' + hunt.autoCall + ' 秒后自动鸣叫' : undefined,
         kind: hunt?.callDelay ? 'cooldown' : undefined, disabled: warm || !!hunt?.callDelay },
       reload: { label: hunt?.formDelay ? '变形 ' + hunt.formDelay + 's' : '变形 ×' + (hunt?.rerolls ?? 0),
+        shortLabel: '变形', badge: hunt?.formDelay ? undefined : hunt?.rerolls,
         kind: hunt?.formDelay ? 'cooldown' : undefined, disabled: !hunt?.rerolls || !!hunt?.formDelay, required: true },
       interact: { label: hunt?.frozen ? '解锁' : '锁定', required: true },
       ...(hunt?.frozen && canCycle && {

@@ -121,7 +121,7 @@ function mountPractice(hud, getAsset) {
   panel.id = 'hunt-practice';
   panel.hidden = true;
   panel.setAttribute('aria-label', '猎人识物热身');
-  panel.innerHTML = '<div>练习 · 找出 <strong class="practice-target"></strong>' +
+  panel.innerHTML = '<div>找出 <strong class="practice-target"></strong>' +
     '<span class="practice-score"></span></div>';
   const target = panel.querySelector('.practice-target');
   const score = panel.querySelector('.practice-score');
@@ -165,7 +165,8 @@ function mountPractice(hud, getAsset) {
       if (index !== i && index !== current.answer) continue;
       const correct = index === current.answer;
       button.className = correct ? 'correct' : 'missed';
-      caption.textContent = (correct ? '✓ ' : '× ') + current.choices[index].name;
+      const form = current.choices[index];
+      caption.textContent = (correct ? '✓' : '×') + (icons.get(form) ? '' : ' ' + form.name);
     }
     nextAt = performance.now() + (hit ? 380 : 950);
     return true;

@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {replaceRoomUrl} from '../client/room-history.js';
-import {directoryJoinPath, consumeDirectoryJoin, formatBroadRegion, mountRoomDirectory} from '../scripts/maps/mode-ui/room-directory.js';
+import {directoryJoinPath, consumeDirectoryJoin, formatBroadRegion, huntTheme, mountRoomDirectory} from '../scripts/maps/mode-ui/room-directory.js';
+
+test('hunt themes stay in the same tab and blocked storage cannot prevent entry', () => {
+  const locked = { get sessionStorage() { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
+  const store = new Map();
+  const tab = { sessionStorage: { getItem: k => store.get(k), setItem: (k, v) => store.set(k, v) } };
+  const select = (value, ctx = tab) => huntTheme(new URLSearchParams(value), ctx);
+  assert.equal(select(''), 'a');
+  assert.equal(select('huntTheme=b'), 'b');
+  assert.equal(select('matchMode=prophunt'), 'b');
+  assert.equal(select('huntTheme=other'), 'b');
+  assert.equal(select('', locked), 'a');
+  assert.equal(select('huntTheme=b', locked), 'b');
+  assert.equal(select('huntTheme=a'), 'a');
+  assert.equal(select(''), 'a');
+});
 
 const room = {mapId:'de_mirage', mapNameZh:'荒漠迷城', code:'ABCD', mode:'deathmatch', winTarget:40, remainingSeconds:660,
   humans:1, bots:9, players:['<img onerror=alert(1)>'], nodeLabel:'昆明三区', joinable:true, capacity:10, qualityAvailable:true};

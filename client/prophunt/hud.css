@@ -1,480 +1,490 @@
 @import './practice.css';
+@import './controls.css';
+@import './panels.css';
+@import './results.css';
 
-.prophunt #hud[data-side="hider"] #weapon-name {
-  display: none;
+@font-face {
+  font-family: HuntDigits;
+  src: url('../../scripts/maps/mode-ui/type/barlow-condensed-extrabold-italic.woff2') format('woff2');
+  font-display: swap;
 }
 .prophunt {
-  --hunt-font: CS2Stratum, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --hunt-font: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --hunt-number: HuntDigits, CS2Stratum, sans-serif;
+  --hunt-amber: #ffc750;
+  --hunt-cyan: #7edaff;
+  --hunt-reticle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='7.3'/%3E%3Cpath d='M12 1v6m0 10v6M1 12h6m10 0h6M11 12h2'/%3E%3C/svg%3E");
+  --hunt-cube: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10M7.6 4.5l9 5v4'/%3E%3C/svg%3E");
+  --hunt-left: max(var(--safe-left, 0px), clamp(16px, 7vw - 14px, 56px));
+  --hunt-right: max(var(--safe-right, 0px), clamp(16px, 7vw - 14px, 56px));
+  --hunt-bottom: max(var(--safe-bottom, 0px), clamp(10px, 4vh, 28px));
+  --hunt-top: max(7px, var(--safe-top, 0px));
+  --hunt-header: clamp(31px, 8.8vh, 45px);
+  --hunt-shadow: 0 1px 2px #03070dd9, 0 1px 5px #03070d88;
+  --hunt-vital: clamp(27px, 8.8vh, 44px);
+  --hunt-panel: linear-gradient(110deg,#0b1219ab,#0c151d80);
+}
+.prophunt[data-hunt-theme="b"] {
+  --hunt-number: "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+  --hunt-amber: #a6ffe0;
+  --hunt-cyan: #93e3ff;
+  --hunt-vital: clamp(19px, 5.8vh, 30px);
+  --hunt-panel: linear-gradient(90deg,transparent,#0b151d7a 20% 80%,transparent);
 }
 .prophunt #hud {
-  --role-accent: #99d8ff;
-  --hunt-panel: linear-gradient(105deg, #0e1823f7, #142231e8);
-}
-.prophunt #hud[data-side="hider"] {
-  --role-accent: #ffe095;
-}
-.prophunt #touch-controls button:is([data-action="reload"], [data-action="fire"], [data-action="altFire"]) {
-  -webkit-tap-highlight-color: transparent;
-}
-.prophunt #touch-controls button[data-action-kind="cooldown"]:disabled {
-  opacity: .86;
-  background: #132232ed !important;
-  border-color: #eac485a6 !important;
-  color: #ffe095;
-  -webkit-text-fill-color: currentColor;
-  font-variant-numeric: tabular-nums;
-}
-.prophunt #hud :is(#phase, .hunt-strip, #interact-text, .hunt-recap),
-.prophunt #touch-controls button {
+  --role-accent: var(--hunt-cyan);
+  --hunt-hp: var(--role-accent);
   font-family: var(--hunt-font);
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px #03080c80;
+  text-shadow: var(--hunt-shadow);
   -webkit-font-smoothing: antialiased;
 }
-.prophunt #hud #phase,
-.prophunt .hunt-strip {
+.prophunt #hud[data-side=hider] { --role-accent: var(--hunt-amber); }
+.prophunt #hud[data-low-health=true] { --hunt-hp: #ff8876; }
+.prophunt #hud :is(.cs2-vitals-emblem, #mode-label),
+.prophunt #hud[data-side=hider] .bottom-right,
+.prophunt #hud.hunt-equipped .bottom-left,
+.prophunt #hud:not(.hunt-equipped) .hunt-strip > :not(#identity),
+.prophunt #hud .hunt-pin:empty,
+.prophunt .hunt-call:empty { display: none !important; }
+
+/* The shared HUD owns the numbers. Only the framing and the position change. */
+body.prophunt.arena-match #hud .top-score {
+  position: absolute;
   display: flex;
+  top: var(--hunt-top) !important;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%) !important;
+  width: max-content;
+  max-width: none;
+  min-width: 0;
+  height: var(--hunt-header);
   align-items: center;
-  line-height: 1.25;
-  background: var(--hunt-panel);
-  box-shadow: 0 2px 8px #08101b30;
-  color: #d9e4ee;
-  white-space: nowrap;
-  pointer-events: none;
+  border: none;
+  background: none;
+  backdrop-filter: none;
+  font-size: clamp(11px, 3vh, 15px);
 }
-.prophunt #hud #phase {
-  padding: .4em .85em .46em;
+body.prophunt.arena-match #hud .top-score > div {
+  display: flex;
+  position: relative;
+  justify-content: center;
+  align-items: center;
+  gap: .55em;
+  padding: 0;
+  width: 9em;
+  height: 88%;
+  min-width: 0;
+  border-bottom: 2px solid;
+  background: linear-gradient(90deg,#091a2770,#0d151fc7);
+}
+.prophunt.arena-match #hud .ct-score {
+  clip-path: polygon(0 0,100% 0,100% 100%,10px 100%);
+  color: var(--hunt-cyan);
+}
+.prophunt.arena-match #hud .t-score {
+  clip-path: polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%);
+  color: #ffdb86;
+  background: linear-gradient(90deg,#15181cc7,#221b0c70) !important;
+}
+.prophunt #hud .ct-score::before,
+.prophunt #hud .t-score::after {
+  content: "";
+  width: 1.5em;
+  height: 1.5em;
+  background: currentColor;
+  -webkit-mask: var(--icon) center/contain no-repeat;
+  mask: var(--icon) center/contain no-repeat;
+}
+.prophunt #hud .ct-score::before { --icon: var(--hunt-reticle); }
+.prophunt #hud .t-score::after { --icon: var(--hunt-cube); }
+body.prophunt.arena-match #hud .top-score .round-center {
+  height: 100%;
+  width: 6.2em;
+  border: 0;
+  border-top: 2px solid var(--role-accent);
+  background: #0c121ada;
+}
+body.prophunt.arena-match #hud .top-score small {
+  display: inline;
+  position: static;
+  padding: 0;
+  background: none;
+  font-size: 1em;
+  color: inherit;
+}
+body.prophunt.arena-match #hud .top-score b {
+  font: 400 2em/1 var(--hunt-number);
+  letter-spacing: .01em;
+  padding-bottom: .06em;
+  color: white;
+}
+body.prophunt.arena-match #hud #round-time { font-size: 2.35em; }
+body.prophunt.arena-match #hud #round-time.danger { color: #ff8673; }
+.prophunt.arena-match #hud #phase {
+  display: flex;
   gap: .8em;
-  font-size: clamp(12px, 1.65vh, 15px);
-  font-weight: 600;
+  align-items: center;
+  top: calc(var(--hunt-top) + var(--hunt-header));
+  padding: 0 1.5em;
+  background: #09121a9c;
+  color: white;
+  font: 600 clamp(10.5px, 2.7vh, 13px)/1.86 var(--hunt-font);
+  clip-path: polygon(0 0,100% 0,calc(100% - 7px) 100%,7px 100%);
 }
-.prophunt .hunt-stage {
-  color: var(--role-accent);
-  border-inline: 1px solid #ffffff38;
-  padding-inline: .8em;
-  font-weight: 800;
-  letter-spacing: .055em;
+.prophunt .hunt-stage { color: var(--role-accent); letter-spacing: .1em; }
+.prophunt .hunt-score {
+  border-inline: 1px solid #fff5;
+  padding-inline: .7em;
+  font: 400 1.33em/1 var(--hunt-number);
 }
 .prophunt .hunt-progress {
   position: absolute;
   inset: auto 0 0;
-  height: 2px;
+  height: 1.5px;
   background: var(--role-accent);
   transform-origin: left;
 }
-.prophunt .hunt-strip {
+.prophunt #hud #radar { outline: 1px solid #fffa; outline-offset: 2px; opacity: .84; }
+body.prophunt.touch-device .radar-block { left: var(--hunt-left) !important; }
+body.prophunt.touch-device .radar-block #location {
+  font-size: 10px !important;
+  letter-spacing: .08em;
+}
+/* The minimal variant uses a shallow edge shade, not an opaque score card. */
+.prophunt[data-hunt-theme=b] #hud::before {
+  content: "";
   position: absolute;
-  bottom: 87px;
-  left: 50%;
-  transform: translateX(-50%);
-  border-left: 3px solid var(--role-accent);
-  padding: .45em .8em;
-  font-size: clamp(13px, 1.8vh, 16px);
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#08151eaa,transparent clamp(85px,23vh,144px),transparent 76%,#06121b76);
+}
+body.prophunt[data-hunt-theme=b] #hud .top-score > div {
+  background: none !important;
+  border: 0 !important;
+  clip-path: none;
+  width: 8.2em;
+  color: white;
+}
+body.prophunt[data-hunt-theme=b] #hud .top-score .round-center {
+  width: 8.3em;
+  border-top: 0;
+}
+body.prophunt[data-hunt-theme=b] #hud .top-score b {
+  font-size: 1.8em;
   font-weight: 600;
-  gap: .7em;
+  letter-spacing: -.02em;
+}
+body.prophunt[data-hunt-theme=b] #hud #round-time {
+  font-size: 2.46em;
+  font-weight: 500;
+  letter-spacing: -.05em;
+}
+.prophunt[data-hunt-theme=b] #hud .top-score .ct-score { justify-content: flex-end; }
+.prophunt[data-hunt-theme=b] #hud .top-score .t-score { justify-content: flex-start; }
+.prophunt[data-hunt-theme=b] .ct-score::before { right: 0; --players: var(--hunt-hunters); --pip: var(--hunt-cyan); }
+.prophunt[data-hunt-theme=b] .t-score::after { left: 0; --players: var(--hunt-hiders); --pip: #ffdc96; }
+.prophunt[data-hunt-theme=b] #hud .ct-score::before,
+.prophunt[data-hunt-theme=b] #hud .t-score::after {
+  position: absolute;
+  bottom: -.12em;
+  width: calc(1em * var(--players, 0));
+  height: 3px;
+  -webkit-mask: none;
+  mask: none;
+  background: repeating-linear-gradient(90deg,var(--pip) 0 .8em,transparent .8em 1em);
+}
+.prophunt[data-hunt-theme=b] #hud #phase {
+  background: none;
+  padding: 0;
+  clip-path: none;
+  font-size: clamp(11px, 2.9vh, 14px);
+}
+.prophunt[data-hunt-theme=b] .hunt-progress { display: none; }
+.prophunt[data-hunt-theme=b] .hunt-stage { letter-spacing: .18em; }
+.prophunt[data-hunt-theme=b] :is(.hunt-round-number,.hunt-score) {
+  position: absolute;
+  right: calc(50% + 173px);
+  top: calc(6px - var(--hunt-header));
+  white-space: nowrap;
+  font: 500 1em/1.4 var(--hunt-font);
+  border: 0;
+  padding: 0;
+}
+.prophunt[data-hunt-theme=b] .hunt-round-number {
+  right: calc(50% + 222px);
+  border-right: 1px solid #fffa;
+  padding-right: 1em;
+}
+@media (max-width: 780px), (max-aspect-ratio: 3/2) {
+  .prophunt[data-hunt-theme=b] #hud #phase { gap: .7em; }
+  .prophunt[data-hunt-theme=b] :is(.hunt-round-number,.hunt-score) { position: static; }
+  .prophunt[data-hunt-theme=b] .hunt-round-number { padding-right: .7em; }
+}
+
+/* Health stays in its native element, including while spectating. */
+.prophunt #hud .hunt-strip,
+body.prophunt.arena-match #hud .bottom-left {
+  position: absolute;
+  left: var(--hunt-left) !important;
+  bottom: var(--hunt-bottom) !important;
+  right: auto !important;
+  color: white;
+}
+.prophunt #hud .hunt-strip {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto auto auto;
+  gap: 0 .45em;
+  font: 600 clamp(12px, 1.6vw, 16px)/1.25 var(--hunt-font);
+  white-space: nowrap;
+  pointer-events: none;
 }
 .prophunt #hud #identity {
   position: static;
-  display: flex;
-  align-items: center;
   transform: none;
+  font: inherit;
   padding: 0;
   background: none;
-  color: var(--role-accent);
-  font-size: 1em;
+  color: white;
   letter-spacing: .03em;
 }
-.prophunt #identity[data-pin]::before,
-.prophunt .hunt-call {
-  font-size: .93em;
-  color: #e2edf6;
-  letter-spacing: 0;
-}
-.prophunt #identity[data-pin]::before {
-  content: attr(data-pin);
-  margin-right: .7em;
-  color: #91e5c1;
-}
-.prophunt .hunt-call {
-  padding-left: .7em;
-  border-left: 1px solid #ffffff40;
-}
-.prophunt .hunt-call:empty,
-.prophunt #hud:not(.hunt-equipped) .hunt-strip > :not(#identity),
-.prophunt #hud.hunt-equipped .bottom-left {
-  display: none !important;
-}
-.prophunt #hud.hunt-equipped .hunt-strip {
-  bottom: max(22px, 3.5vh);
-  font-size: clamp(15px, 2vh, 18px);
-  padding: .6em 1em;
-}
-.prophunt .hunt-life {
-  display: flex;
-  position: relative;
-  align-items: baseline;
-  justify-content: center;
-  gap: .25em;
-  min-width: 4.1em;
-  padding-bottom: .28em;
-  line-height: 1;
-  color: #fff;
-}
-.prophunt .hunt-life::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 3px;
-  background: #ffffff30;
-}
-.prophunt .hunt-life::before {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 3px;
-  transform: scaleX(var(--health-ratio));
-  transform-origin: left;
-  background: currentColor;
-}
-.prophunt #hud[data-low-health="true"] .hunt-life {
-  color: #ff8e7b;
-}
-.prophunt #hud .hunt-life #health {
-  font-size: 1.72em;
-  font-weight: 800;
-  line-height: 1;
-}
-.prophunt .hunt-max {
-  color: #c3d0dc;
-  font-size: .94em;
-}
-.prophunt .hunt-size {
-  color: #ffdf9b;
-  font-size: .88em;
-  padding: .15em .37em;
-  background: #ffce6e1a;
-  border: 1px solid #ffce6e4d;
-}
-.prophunt .hunt-rolls {
-  border-left: 1px solid #ffffff38;
-  padding-left: .8em;
-  display: flex;
-  gap: .14em;
-  align-items: center;
-  font-size: .95em;
-}
-.prophunt .hunt-count {
-  color: #fff;
-  font-size: 1.35em;
-  padding: 0 .25em;
-}
-.prophunt .hunt-rolls i {
-  background: #ffffff29;
-  width: .36em;
-  height: 1em;
-  transform: skew(-12deg);
-}
-.prophunt .hunt-rolls .full {
-  background: var(--role-accent);
-}
 .prophunt #hud.hunt-equipped #identity {
-  color: #fff;
+  font-size: 0;
 }
-.prophunt #hud.hunt-equipped #identity[data-pin]::before {
-  background: #58d6a81a;
-  padding: .16em .35em;
-  border: 1px solid #67d8b75e;
+.prophunt #hud.hunt-equipped #identity::after {
+  content: attr(data-form);
+  font: 700 clamp(12px, 1.6vw, 16px)/1.25 var(--hunt-font);
+  letter-spacing: .02em;
+}
+.prophunt #hud:not(.hunt-equipped) .hunt-strip {
+  left: calc(var(--hunt-left) + 82px) !important;
+  height: var(--hunt-vital);
+  font-size: clamp(11px, 1.4vw, 15px);
+}
+.prophunt #hud:is(.hunt-watching,.is-dead) .hunt-strip {
+  top: calc(var(--hunt-top) + var(--hunt-header) + 29px);
+  left: 50% !important;
+  bottom: auto !important;
+  height: max-content;
+  transform: translateX(-50%);
+  background: var(--hunt-panel);
+  padding: .4em 1.2em;
 }
 .prophunt #hud:not(.hunt-equipped) #identity[data-pin]::before {
   content: "自身已锁定";
+  margin-right: .8em;
+  color: var(--hunt-amber);
 }
+.prophunt .hunt-pin {
+  position: absolute;
+  right: calc(50% + 2px);
+  bottom: max(18px, var(--safe-bottom, 0px));
+  display: flex;
+  height: 38px;
+  padding-inline: 15px;
+  gap: 6px;
+  align-items: center;
+  font: 700 12px/1 var(--hunt-font);
+  clip-path: polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);
+  color: #121a20;
+  background: #ffcb65de;
+  text-shadow: none;
+}
+.prophunt .hunt-pin::before {
+  content: "";
+  width: 14px;
+  height: 15px;
+  background: currentColor;
+  clip-path: polygon(6% 37%,18% 37%,18% 13%,32% 0,68% 0,82% 13%,82% 37%,69% 37%,69% 18%,63% 12%,37% 12%,31% 18%,31% 37%,94% 37%,94% 95%,6% 95%);
+}
+.prophunt #hud .hunt-life,
+body.prophunt.arena-match #hud .health-stat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  grid-row: span 2;
+  color: white;
+  height: var(--hunt-vital);
+}
+body.prophunt #hud .health-stat > span { display: none; }
+.prophunt #hud .hunt-life::before,
+.prophunt.arena-match #hud .health-stat::before {
+  content: "";
+  height: .48em;
+  width: .48em;
+  font-size: var(--hunt-vital);
+  background: var(--hunt-hp);
+  clip-path: polygon(0 34%,34% 34%,34% 0,66% 0,66% 34%,100% 34%,100% 66%,66% 66%,66% 100%,34% 100%,34% 66%,0 66%);
+}
+.prophunt #hud #health {
+  font: 400 var(--hunt-vital)/1 var(--hunt-number) !important;
+  min-width: 0;
+  order: 0;
+  color: inherit;
+  padding-bottom: .05em;
+  text-shadow: var(--hunt-shadow);
+}
+.prophunt #hud[data-low-health=true] #health { color: var(--hunt-hp); }
+body.prophunt.arena-match #hud .health-stat::after,
+.prophunt #hud.hunt-equipped .hunt-strip::after {
+  content: "";
+  position: absolute;
+  height: 4px;
+  left: 0;
+  bottom: -3px;
+  width: 100%;
+  border: none;
+  background: linear-gradient(to right,var(--hunt-hp) calc(100% * var(--health-ratio)),#1a21308c 0);
+  transform: skewX(-18deg);
+  -webkit-mask: repeating-linear-gradient(90deg,black 0 calc(20% - 2px),transparent calc(20% - 2px) 20%);
+  mask: repeating-linear-gradient(90deg,black 0 calc(20% - 2px),transparent calc(20% - 2px) 20%);
+}
+body.prophunt.arena-match #hud .health-stat::after { width: 125px; }
+.prophunt .hunt-max { font-size: .8em; opacity: .86; }
+.prophunt .hunt-size { color: var(--hunt-amber); font-size: .85em; }
+.prophunt :is(.hunt-call,.hunt-rolls) { font-size: .83em; }
+.prophunt .hunt-rolls { display: flex; gap: 3px; align-items: center; }
+.prophunt .hunt-rolls i { height: 7px; width: 3px; transform: skew(-12deg); background: #fff4; }
+.prophunt .hunt-rolls i.full { background: var(--hunt-amber); }
+.prophunt.touch-device :is(.hunt-rolls,.hunt-max,.hunt-call) { display: none; }
+.prophunt #hud .ammo-stat {
+  text-shadow: var(--hunt-shadow);
+  color: white;
+  gap: 5px;
+}
+body.prophunt #hud .ammo-stat > b { font: 400 clamp(26px,8vh,40px)/1 var(--hunt-number) !important; }
+body.prophunt #hud .ammo-stat > span { font: 400 clamp(14px,4.6vh,22px)/1 var(--hunt-number) !important; }
+.prophunt.touch-device #hud .bottom-right {
+  bottom: var(--hunt-bottom) !important;
+  right: var(--hunt-right) !important;
+}
+.prophunt.touch-device #hud #weapon-name {
+  color: var(--hunt-cyan);
+  font: 400 clamp(13px, 3.6vh, 17px)/1.35 var(--hunt-number), var(--hunt-font) !important;
+  letter-spacing: .03em;
+  opacity: 1;
+}
+body.prophunt:not(.touch-device) #hud .ammo-stat {
+  left: auto !important;
+  right: var(--hunt-right);
+  bottom: var(--hunt-bottom);
+  height: 50px;
+  min-width: 0 !important;
+}
+body.prophunt:not(.touch-device) #hud :is(.bottom-right,.hud-loadout) { right: var(--hunt-right); }
+body.prophunt:not(.touch-device) #hud .hud-loadout { bottom: 82px; }
+body.prophunt:not(.touch-device) #hud .bottom-right { bottom: 250px; }
+body.prophunt:not(.touch-device) #hud #reload-label { left: auto; right: var(--hunt-right); bottom: 4px; }
+body.prophunt:not(.touch-device) #hud .hunt-pin { right: var(--hunt-right); }
+.prophunt[data-hunt-theme=b] #hud .hunt-pin {
+  background: linear-gradient(90deg,transparent,#10192385);
+  color: white;
+  border-right: 1px solid #ffffff7a;
+  clip-path: none;
+  text-shadow: var(--hunt-shadow);
+}
+.prophunt[data-hunt-theme=b] #hud .hunt-pin::before { background: var(--hunt-amber); }
+.prophunt[data-hunt-theme=b] #hud .hunt-strip { gap: 1px 7px; }
+body.prophunt[data-hunt-theme=b] #hud :is(.hunt-life,.health-stat) {
+  width: calc(2.34 * var(--hunt-vital));
+  height: calc(2.34 * var(--hunt-vital));
+  justify-content: center;
+  grid-row: span 3;
+}
+body.prophunt[data-hunt-theme=b] #hud :is(.hunt-life,.health-stat)::before {
+  position: absolute;
+  bottom: 0;
+  height: .46em;
+  width: .46em;
+}
+body.prophunt[data-hunt-theme=b] #hud :is(.hunt-life,.health-stat)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: none;
+  width: 100%;
+  height: 100%;
+  background: conic-gradient(from 228deg,var(--hunt-hp) calc(264deg * var(--health-ratio)),#fff4 0 264deg,transparent 264deg);
+  -webkit-mask: radial-gradient(closest-side,transparent 84%,#000 86% 95%,transparent 97%);
+  mask: radial-gradient(closest-side,transparent 84%,#000 86% 95%,transparent 97%);
+  transform: none;
+}
+body.prophunt[data-hunt-theme=b] #hud.hunt-equipped .hunt-strip::after { display: none; }
+body.prophunt[data-hunt-theme=b] #hud #health { font-weight: 600 !important; letter-spacing: -.04em; }
+body.prophunt[data-hunt-theme=b] #hud .hunt-max { display: none; }
+body.prophunt[data-hunt-theme=b] #hud:not(.hunt-equipped):not(.is-dead):not(.hunt-watching) .hunt-strip {
+  height: calc(2.34 * var(--hunt-vital));
+}
+body.prophunt[data-hunt-theme=b] #hud.hunt-equipped #identity { grid-column: 2/-1; align-self: end; }
+body.prophunt[data-hunt-theme=b] #hud .hunt-size { align-self: start; color: #f3faff; }
+body.prophunt[data-hunt-theme=b] #hud .hunt-size::after { content: "伪装"; }
+body.prophunt[data-hunt-theme=b] #hud :is(.ammo-stat > b,#weapon-name) { font-weight: 600 !important; }
 body.prophunt.arena-match #hud #toast {
   top: auto !important;
-  bottom: calc(129px + var(--safe-bottom, 0px));
-  width: max-content;
-  padding: 5px 10px;
-  font-family: var(--hunt-font);
+  bottom: calc(115px + var(--safe-bottom, 0px));
+  max-width: 60vw;
 }
 .prophunt #hud #interact-prompt {
-  top: max(133px, 21%);
+  top: calc(var(--hunt-top) + var(--hunt-header) + 26px);
   bottom: auto;
   min-width: 0;
   width: max-content;
-  max-width: 74vw;
+  max-width: 76vw;
+  font-size: clamp(11px, 2.8vh, 14px);
+  font-weight: 600;
 }
 .prophunt #hud #interact-text {
   display: block;
-  background: var(--hunt-panel);
-  border: 1px solid #ffffff24;
-  color: #fff;
-  padding: .42em .85em;
-  text-wrap: balance;
+  background: linear-gradient(90deg,transparent,#09111a83 16% 84%,transparent);
+  color: white;
+  padding: .34em 2em;
   line-height: 1.4;
+  text-wrap: balance;
 }
-.prophunt #hud.hunt-intro #interact-text {
-  color: var(--role-accent);
-  font-weight: 700;
-  border-inline: 2px solid var(--role-accent);
+.prophunt #hud.hunt-intro #interact-text { color: var(--role-accent); }
+.prophunt #hud[data-hunt-cue=miss] #interact-text {
+  color: #ffe1da;
+  background: linear-gradient(90deg,transparent,#571e1fbc 20% 80%,transparent);
 }
-.prophunt #hud[data-hunt-cue="miss"] #interact-text {
-  color: #ffbfb3;
-  background: #351a1af5;
-  border-color: #ff867288;
+.prophunt #hud:is([data-hunt-cue=sound],[data-hunt-cue=alert]) #interact-text { color: #ffdf96; }
+.prophunt:not(.touch-device) #hud:is(.hunt-watching,.hunt-equipped):not(.hunt-intro):not([data-hunt-cue=alert]) #interact-prompt {
+  top: auto;
+  bottom: 27px;
+  max-width: min(54vw, 650px);
 }
-.prophunt #hud[data-hunt-cue="sound"] #interact-text,
-.prophunt #hud[data-hunt-cue="alert"] #interact-text {
-  color: #ffdf96;
-  border-color: #e9b65399;
-  font-weight: bold;
+@media (max-width: 720px), (max-height: 365px) {
+  .prophunt { --hunt-header: 29px; }
+  .prophunt #hud .ct-score::before,.prophunt #hud .t-score::after { display: none; }
+  .prophunt.arena-match #hud .top-score > :is(.ct-score,.t-score) { width: 6.4em; gap: 4px; }
+  body.prophunt #hud .top-score #round-time { font-size: 2em; }
+  .prophunt.touch-device #hud .hunt-pin { font-size: 11px; padding-inline: 10px; }
+  .prophunt.touch-device #hud:not(.hunt-equipped):not(.is-dead):not(.hunt-watching) .hunt-strip { left: calc(var(--hunt-left) + 62px) !important; }
 }
-.prophunt .hunt-recap:empty {
-  display: none;
-}
-.prophunt:has(#center-message.hunt-ended) #touch-controls > :not(.touch-toolbar),
-.prophunt:has(#center-message.hunt-ended) #hud .hunt-strip {
-  visibility: hidden;
-}
-body.prophunt.arena-match #hud #center-message.hunt-ended {
-  --recap-gold: #f4ce83;
-  top: 46%;
-  box-sizing: border-box;
-  width: min(414px, 89vw);
-  gap: 10px;
-  padding: 16px 20px 14px;
-  border-top: 2px solid var(--recap-gold);
-  background: linear-gradient(120deg, #101e2cf7, #0e1721ef 80%);
-  box-shadow: 0 8px 30px #0005;
-  color: #f1f7ff;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-body.prophunt #hud #center-message.hunt-ended > b {
-  font-weight: 750;
-  letter-spacing: .07em;
-  color: var(--recap-gold);
-}
-.prophunt .hunt-round {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 3.7em 4.3em 1fr 1.7em;
-  text-align: left;
-  padding-block: .56em;
-  border-top: 1px solid #ffffff24;
-}
-.prophunt #hud #center-message .hunt-round > b {
-  font-size: 1em;
-  letter-spacing: .02em;
-  font-weight: 700;
-}
-.prophunt .hunt-round > span:first-child {
-  color: #a4b4c7;
-  font-size: .91em;
-}
-.prophunt .hunt-round .won,
-.prophunt .hunt-round .lost {
-  font-size: 1.05em;
-  color: #96f1d2;
-  text-align: center;
-  line-height: 1.5;
-  background: #65ffb51c;
-}
-.prophunt .hunt-round .lost {
-  color: #ffbaab;
-  background: #f88d781c;
-}
-.prophunt .hunt-total {
-  padding-top: .8em;
-  border-top: 1px solid #ffffff24;
-  font-size: .95em;
-  color: #c8d6e6;
-}
-@media (max-height: 540px), (max-width: 900px) {
-  .prophunt .hunt-strip {
-    bottom: 48px;
+@media (orientation: landscape) and (max-width: 660px) {
+  .prophunt.touch-device #hud:not(.hunt-equipped):not(.hunt-watching):not(.is-dead) #identity {
+    font-size: 10px;
+    max-width: 54px;
+    white-space: normal;
+    line-height: 1.35;
+    word-break: keep-all;
   }
-  .prophunt #hud #interact-prompt {
-    top: max(84px, 21%);
-    font-size: 12px;
-  }
-  body.prophunt.arena-match #hud #center-message.hunt-ended {
-    top: 49%;
-    width: min(354px, 90vw);
-    padding: 10px 12px;
-    font-size: clamp(10px, 3.2vw, 12px);
-    gap: 6px;
-  }
-}
-/* Use the native score and clock at actual text size on phones. Scaling
-   the entire desktop header shrinks the team captions to about 6 px. */
-.prophunt.touch-device #hud .top-score {
-  transform: translateX(-50%) !important;
-  min-width: 0;
-  max-width: none;
-  align-items: center;
-  background: var(--hunt-panel);
-  font-family: var(--hunt-font);
-  backdrop-filter: none;
-}
-.prophunt.touch-device #hud .top-score > div {
-  padding: 0 7px;
-  min-width: 0;
-  gap: 5px;
-}
-.prophunt.touch-device #hud .round-center {
-  width: 62px;
-  background: #0003;
-}
-.prophunt.touch-device #hud .top-score b {
-  font: 800 19px/25px var(--hunt-font);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
-}
-.prophunt.touch-device #hud .top-score #mode-label {
-  display: none;
-}
-.prophunt.touch-device #hud :is(.ct-score, .t-score) small {
-  display: inline;
-  position: static;
-  padding: 0;
-  font-size: 11px;
-  background: none;
-}
-.prophunt.touch-device #hud #phase {
-  font-size: clamp(11px, 1.55vh, 14px);
-  padding: .28em .65em .38em;
-  gap: .65em;
-}
-.prophunt.touch-device #hud .hunt-strip,
-.prophunt.touch-device #hud.hunt-equipped .hunt-strip {
-  bottom: calc(46px + var(--safe-bottom, 0px));
-  padding: .35em .65em;
-  gap: .55em;
-  font-size: clamp(12px, 1.45vw, 15px);
-}
-.prophunt.touch-device .hunt-life {
-  min-width: 3.75em;
-}
-.prophunt.touch-device .hunt-size {
-  font-size: 1em;
-}
-.prophunt.touch-device .hunt-rolls i {
-  display: none;
-}
-.prophunt.touch-device #hud #interact-prompt {
-  top: calc(64px + var(--safe-top, 0px));
+  body.prophunt.arena-match #hud .health-stat::after { width: 106px; }
+  .prophunt.touch-device #hud.hunt-watching .hunt-strip { padding-inline: .5em; font-size: 10px; }
 }
 @media (orientation: portrait) {
+  .prophunt.touch-device #hud .hunt-pin { bottom: calc(var(--hunt-bottom) + 76px); }
+  .prophunt.touch-device #hud .radar-block { top: max(var(--combat-top),calc(var(--hunt-top) + 56px)) !important; }
   .prophunt.touch-device #hud #interact-prompt {
-    top: max(calc(144px + var(--safe-top, 0px)), 23%);
-    max-width: 85vw;
+    top: calc(var(--hunt-top) + 140px);
+    max-width: 88vw;
   }
-  .prophunt.touch-device #hud .hunt-strip,
-  .prophunt.touch-device #hud.hunt-equipped .hunt-strip {
-    bottom: max(6px, var(--safe-bottom, 0px));
-    font-size: clamp(11px, 3.2vw, 15px);
-  }
-  body.prophunt.arena-match.touch-device #hud #toast {
-    top: calc(106px + var(--safe-top, 0px)) !important;
-    bottom: auto;
-  }
-}
-/* Between the left stick and the right-hand lock button, keep the form
-   name in one row and place the smaller counters directly underneath it. */
-@media (orientation: landscape) and (max-width: 929px), (orientation: portrait) and (max-width: 460px) {
-  .prophunt.touch-device #hud.hunt-equipped .hunt-strip {
-    display: grid;
-    grid-template-columns: auto auto auto auto;
-    gap: 2px 6px;
-    padding: 3px 7px;
-    font-size: 12px;
-  }
-  .prophunt.touch-device .hunt-life {
-    grid-row: span 2;
-    margin-right: 2px;
-  }
-  .prophunt.touch-device #hud.hunt-equipped #identity {
-    grid-column: 2 / -1;
-  }
-  .prophunt.touch-device :is(.hunt-size, .hunt-rolls, .hunt-call) {
+  .prophunt.touch-device #hud:is(.is-dead,.hunt-watching) .hunt-strip { top: calc(var(--hunt-top) + 145px); }
+  .prophunt.touch-device #hud:not(.hunt-equipped):not(.hunt-watching):not(.is-dead) .hunt-strip {
+    left: calc(var(--hunt-left) + 89px) !important;
     font-size: 11px;
-    padding-block: 0;
-    line-height: 1.2;
   }
-  .prophunt.touch-device .hunt-rolls,
-  .prophunt.touch-device .hunt-call {
-    padding-left: 5px;
-  }
-  .prophunt.touch-device .hunt-count {
-    font-size: 1.15em;
-    padding-right: 0;
-  }
-  .prophunt.touch-device #hud.hunt-equipped #identity[data-pin]::before {
-    padding: 0;
-    margin-right: .55em;
-    background: none;
-    border: 0;
-  }
-}
-@media (orientation: portrait) and (max-width: 410px) {
-  .prophunt.touch-device #hud .top-score > div {
-    padding-inline: 3px;
-    gap: 3px;
-  }
-  .prophunt.touch-device #hud .round-center {
-    width: 49px;
-  }
-  .prophunt.touch-device #hud .hunt-score {
-    display: none;
-  }
-  .prophunt.touch-device #hud .hunt-stage {
-    border-right: 0;
-    padding-right: 0;
-  }
-}
-@media (orientation: portrait) and (max-width: 350px) {
-  .prophunt.touch-device #hud :is(.ct-score, .t-score) small {
-    display: none;
-  }
-}
-@media (orientation: landscape) and (max-width: 599px) {
-  .prophunt.touch-device #hud .top-score > div {
-    padding-inline: 4px;
-    gap: 3px;
-  }
-}
-@media (orientation: landscape) and (max-width: 689px) {
-  .prophunt.touch-device #hud .hunt-strip {
-    left: calc(50% - 34px + (var(--safe-left, 0px) - var(--safe-right, 0px)) / 2);
-  }
-  .prophunt.touch-device #hud #interact-prompt {
-    max-width: 66vw;
-  }
-}
-@media (orientation: landscape) and (max-height: 340px) {
-  .prophunt #hud .hunt-round {
-    padding-block: .3em;
-  }
-  body.prophunt.arena-match #hud #center-message.hunt-ended {
-    gap: 4px;
-    padding-block: 6px;
-    width: min(310px, 63vw);
-    font-size: 10px;
-  }
-}
-#hunt-blind:not([hidden]) {
-  position: fixed;
-  inset: 0;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  background: #c7d4df;
-  color: #152333;
-  font: bold clamp(15px, 2.1vw, 22px) var(--hunt-font);
-  text-shadow: none;
-  pointer-events: none;
-}
-#hunt-blind.switching {
-  background: radial-gradient(ellipse at center, #23384b, #0a121d);
-  color: #d7ebfa;
-  letter-spacing: .06em;
+  .prophunt.touch-device #hud .bottom-right { max-width: 38vw; }
 }

@@ -56,9 +56,15 @@ export function bindTouchActions(buttons) {
       if (slot) button.classList.toggle('selected', state.slot === slot);
       const hidden = !!rule?.hidden;
       if (button.hidden !== hidden) button.hidden = hidden;
-      const text = rule?.label ?? label(action, state, layoutId, original);
+      const badge = rule?.badge == null ? undefined : String(rule.badge);
+      if (button.dataset.actionBadge !== badge) {
+        if (badge == null) delete button.dataset.actionBadge;
+        else button.dataset.actionBadge = badge;
+      }
+      const compact = badge != null && rule.shortLabel;
+      const text = compact || (rule?.label ?? label(action, state, layoutId, original));
       if (button.textContent !== text) button.textContent = text;
-      const aria = rule?.ariaLabel ?? entry.aria;
+      const aria = rule?.ariaLabel ?? (compact ? rule.label : entry.aria);
       if (button.getAttribute('aria-label') !== aria) {
         if (aria == null) button.removeAttribute('aria-label');
         else button.setAttribute('aria-label', aria);

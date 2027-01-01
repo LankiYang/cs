@@ -113,6 +113,26 @@ test('temporary skills follow role, phase and life, then restore inspect without
   assert.deepEqual([left.textContent, fire.textContent], ['开火', '开火']);
 });
 
+test('hunt counters distinguish auto-call from cooldown and clear on a weapon swap', () => {
+  const alt = button('altFire', '开镜'), reload = button('reload', '换弹'), fire = button('fire', '开火');
+  const render = bindTouchActions([alt, reload, fire]);
+  const disguise = hunt => render({ ...base, actions: arenaTouchActions({ ...base, disguised: true, hunt }) });
+  disguise({ autoCall: 60, rerolls: 2, flashes: 1 });
+  assert.equal(alt.dataset.actionBadge, '60s');
+  assert.equal(reload.dataset.actionBadge, '2');
+  assert.equal(reload.getAttribute('aria-label'), '变形 ×2');
+  assert.equal(fire.dataset.actionBadge, '1');
+  disguise({ autoCall: 58, callDelay: 2, formDelay: 1, rerolls: 1, flashes: 0 });
+  assert.equal(alt.dataset.actionBadge, undefined);
+  assert.equal(alt.textContent, '鸣叫 2s');
+  assert.equal(reload.textContent, '变形 1s');
+  assert.equal(fire.dataset.actionBadge, '0');
+  render(base);
+  for (const key of [alt, reload, fire]) assert.equal(key.dataset.actionBadge, undefined);
+  assert.equal(reload.textContent, '换弹');
+  assert.equal(reload.getAttribute('aria-label'), null);
+});
+
 test('common controls preserve spectator, burst mode, defuse, utility and locked slot restrictions', () => {
   const fire = button('fire', '开火'),
     alt = button('altFire', '开镜');

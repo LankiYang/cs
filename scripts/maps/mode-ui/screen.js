@@ -1,4 +1,4 @@
-import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion} from './room-directory.js';
+import {matchModes, modeLabels, mountRoomDirectory, directoryJoinPath, formatBroadRegion, huntTheme} from './room-directory.js';
 import {ToyIdentity, seenVideos, videoNoticeKey} from './toy-identity.js';
 import {bindCheckedText, bindRoomConfirm, checkToyText} from './toy-input-safety.js';
 import {mountToyContainer} from './toy-container.js';
@@ -18,6 +18,7 @@ const ROOM_PASSWORD_KEY = 'cs.room.password.v1';
 const MAIL_CACHE_KEY = 'cs.mail.cache.v1';
 
 const $ = (id) => document.getElementById(id);
+document.body.dataset.huntTheme = huntTheme(new URLSearchParams(location.search));
 const RT = globalThis.__CS2_STATIC_RUNTIME__ && typeof globalThis.__CS2_STATIC_RUNTIME__ === 'object'
   ? globalThis.__CS2_STATIC_RUNTIME__
   : null;
@@ -558,6 +559,7 @@ const roomPasswordError = $('roomPasswordError');
 function openRoomPasswordModal(room) {
   if (!roomPasswordModal || !room) return;
   pendingLockedRoom = room;
+  roomPasswordModal.dataset.roomMode = room.mode;
   const mapLabel = room.mapNameZh || room.mapName || room.mapId;
   const modeLabel = modeLabels[room.mode] || '对战';
   const meta = $('pwModalRoomMeta');
@@ -1480,6 +1482,8 @@ function syncCustomUI() {
   const rule = rules[customMode];
   const automatic = !!rule.autoRoster;
   customModal.classList.toggle('auto-roster', automatic);
+  customModal.dataset.roomMode = customMode;
+  customModal.querySelector('.hunt-guide').hidden = customMode !== 'prophunt';
   syncModeMaps(modalMapCards, customMode);
   const singleMap = modalMapCards.filter(card => !card.hidden).length === 1;
   $('customMapGrid').classList.toggle('single-map', singleMap);
@@ -1565,6 +1569,8 @@ function syncModeMaps(cards, mode) {
 function updateSelectedMap() {
   const map = mapForMode(quickMode);
   if (!map) return;
+  document.body.dataset.lobbyMode = quickRule();
+  document.querySelector('.hunt-clock').hidden = quickMode !== 'prophunt';
   setStageMapVisual(map);
   if ($('commandSelectedMap')) $('commandSelectedMap').textContent = '首选地图：' + map.nameZh;
   syncModeMaps(stageTiles,quickMode);
@@ -1678,6 +1684,11 @@ function modeIcon(mode) {
 }
 
 function renderModes(available) {
+  if (available.includes('prophunt')) {
+    const clock = seconds => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    $('hideDuration').textContent = clock(rules.prophunt.hideSeconds);
+    $('searchDuration').textContent = clock(rules.prophunt.searchSeconds);
+  }
   const quick = document.querySelector('.command-mode-pills');
   const custom = $('customModeChoices');
   const option = (mode, compact) => {

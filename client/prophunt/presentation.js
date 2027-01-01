@@ -30,6 +30,7 @@ export function huntControls(data, state) {
     formDelay: data.rerolls ? delay(data.formReadyAt, state.time) : 0,
     flashDelay: data.flashes ? delay(data.flashReady, state.time) : 0,
     callDelay: delay(data.callReady, state.time),
+    autoCall: data.nextCall < state.time + state.remaining ? delay(data.nextCall, state.time) : 0,
   };
 }
 
@@ -60,11 +61,11 @@ export function huntPrompt(state, me, personal, touch, bind, watching, canCycle)
     const scan = delay(personal.scanUntil, state.time);
     if (scan) return '扫描中 · 标记不分真假　' + scan + 's';
     if (state.time < hideSeconds + 4) return '开始搜寻 · 打空扣 ' + rules.missDamage + ' 点生命';
-    return personal.scans ? key('utility', '投掷扫描雷') + ' ×' + personal.scans : '';
+    return personal.scans && !touch ? key('utility', '投掷扫描雷') + ' ×' + personal.scans : '';
   }
   if (personal.frozen && watching) {
     const back = key('secondary', '回自己');
-    return (touch ? '观战中 · 点「回自己」返回' : key('primary', '下一位') + '　' + back + '　' + key('interact', '解锁返回'));
+    return touch ? '' : key('primary', '下一位') + '　' + back + '　' + key('interact', '解锁返回');
   }
   if (warm && state.remaining <= 5) return '猎人即将出发　' + state.remaining;
   if (!warm && approach && approach <= 8) return '即将自动换形　' + approach;
@@ -76,6 +77,7 @@ export function huntPrompt(state, me, personal, touch, bind, watching, canCycle)
     return '猎人视野恢复前转移　' + delay(rules.switchAt + rules.blindSeconds, state.time);
   const remaining = delay(personal.formReadyAt, state.time);
   if (remaining && personal.rerolls) return '变形冷却 ' + remaining + ' 秒';
+  if (touch && personal.frozen) return '';
   if (personal.frozen)
     return key('interact', '解锁后可移动') + (canCycle ? '　·　' + key('primary', '观战队友') : '');
   if (warm && state.time < 7 && state.remaining > 5 && !touch)
@@ -119,7 +121,7 @@ export function huntStatus(state, me, waiting, wins, totalRounds, personal) {
       || (hider && personal?.nextCall > state.time && personal.nextCall - state.time <= 6)) ? 'alert' : '';
   return {
     phase, message, cue, stage, round: state.round, totalRounds,
-    wins,
+    wins, counts: state.hunt, warmHunter: playing && me.role === 'hunter' && warm,
     form: hider ? entityForm(me.form) : null,
     rerolls: hider ? personal?.rerolls : undefined,
     progress: state.winner ? 0 : Math.ceil((state.remaining ?? 0) / (warm ? hideSeconds : searchSeconds) * 100),

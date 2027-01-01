@@ -2242,3 +2242,253 @@ html.arena-theme {
   #primaryField { gap: 5px; }
   #customModal .cs-map-card { padding: 4px 6px; font-size: 11px; }
 }
+
+/* Sandstone / Prop Hunt. The stage, room editor and join dialog can each
+   represent a different mode. Keep the accents local to the active surface. */
+body[data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
+.cs-modal-overlay[data-room-mode="prophunt"] {
+  --hunt-prop: #ffc750;
+  --hunt-hunter: #7edaff;
+  --hunt-numbers: italic 800 1em/1 var(--portal-display);
+  --hunt-radius: 0;
+  --hunt-active: linear-gradient(105deg,#ffc75030,#ffc75012);
+  --hunt-line: linear-gradient(110deg,var(--hunt-hunter) 0 24%,var(--hunt-prop) 24% 100%) 1;
+  --hunt-cut: polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%);
+  --hunt-action: linear-gradient(115deg,#ffe094,var(--hunt-prop) 56%,#ffb135);
+}
+
+body[data-hunt-theme="b"][data-lobby-mode="prophunt"] :is(.lobby-workspace, .lobby-command-bar),
+body[data-hunt-theme="b"] .cs-modal-overlay[data-room-mode="prophunt"] {
+  --hunt-prop: #a6ffe0;
+  --hunt-hunter: #93e3ff;
+  --hunt-numbers: 500 1em/1 "Avenir Next","Helvetica Neue",var(--portal-font);
+  --hunt-radius: 9px;
+  --hunt-active: #a6ffe015;
+  --hunt-line: none;
+  --hunt-cut: none;
+  --hunt-action: #a6ffe0ee;
+}
+
+[data-lobby-mode="prophunt"] .stage-map-row { container: hunt-dock / inline-size; }
+/* Leave at least one tile in view. WebKit otherwise rounds a fractional
+   tile up and inserts a pager that clips the only map. */
+[data-lobby-mode="prophunt"] .stage-map-strip { min-width: min(100%,clamp(80px,8vw,116px)); }
+.stage-map-row:has(.hunt-clock:not([hidden])) .stage-map-tile { flex-grow: 1; }
+.hunt-clock {
+  white-space: nowrap;
+  align-self: stretch;
+  display: none;
+  align-items: stretch;
+  margin-bottom: 2px;
+  gap: 2px;
+  font-size: clamp(11px,1vw,15px);
+  font-weight: 700;
+  pointer-events: none;
+}
+@container hunt-dock (min-width: 226px) {
+  .hunt-clock { display: flex; }
+}
+.hunt-clock span {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  padding: 0 .85em;
+  color: var(--hunt-prop);
+  background: linear-gradient(105deg,#291e11a1,#131416c7);
+  border-bottom: 2px solid currentColor;
+  clip-path: polygon(0 0,100% 0,100% 100%,8px 100%);
+}
+.hunt-clock span + span {
+  color: var(--hunt-hunter);
+  background: linear-gradient(105deg,#0a121bc7,#102431a1);
+  clip-path: var(--hunt-cut);
+}
+.hunt-clock b { font: var(--hunt-numbers); font-size: 1.95em; color: white; }
+[data-lobby-mode="prophunt"] .stage-map-zh i { background: var(--hunt-prop); box-shadow: .35em 0 #ffc75055; }
+[data-lobby-mode="prophunt"] .stage-map-zh { letter-spacing: .05em; }
+[data-lobby-mode="prophunt"] .stage-map-tile.active {
+  border: none;
+  box-shadow: inset 0 -2px var(--hunt-prop);
+  clip-path: var(--hunt-cut);
+}
+[data-lobby-mode="prophunt"] .lobby-sidebar {
+  border-top: 2px solid var(--hunt-prop);
+  border-image: var(--hunt-line);
+  background: linear-gradient(115deg,#0d1b29c9,#0b1119b3);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  clip-path: var(--hunt-cut);
+}
+[data-lobby-mode="prophunt"] .lobby-command-bar { background: #0d131cd6; }
+[data-lobby-mode="prophunt"] :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
+#customModal[data-room-mode="prophunt"] .room-presets button.active {
+  color: var(--hunt-prop);
+  box-shadow: inset 0 -2px var(--hunt-prop);
+  border-color: transparent;
+  background: var(--hunt-active);
+  clip-path: var(--hunt-cut);
+}
+[data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] .directory-mode {
+  color: var(--hunt-hunter);
+  font-weight: 600;
+}
+[data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] a.directory-join:not(:hover) {
+  color: var(--hunt-prop);
+  background: #ffc75014;
+  border-color: #ffc75059;
+  clip-path: var(--hunt-cut);
+}
+[data-lobby-mode="prophunt"] .command-go-btn,
+#customModal[data-room-mode="prophunt"] #customLaunchBtn,
+#roomPasswordModal[data-room-mode="prophunt"] #roomPasswordSubmit {
+  background: var(--hunt-action);
+  clip-path: var(--hunt-cut);
+  border-radius: var(--hunt-radius);
+}
+:is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] {
+  --gold: var(--hunt-prop);
+  --portal-gold: var(--hunt-prop);
+  /* Keep text beneath dialogs subdued even if the host skips the blur. */
+  background: #050911bf;
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+}
+#roomPasswordModal[data-room-mode="prophunt"] .cs-modal-header { padding-bottom: 8px; }
+#roomPasswordModal[data-room-mode="prophunt"] .cs-password-wrap { border-radius: var(--hunt-radius); }
+:is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] .cs-modal-card {
+  border-top: 2px solid var(--hunt-prop);
+  border-image: var(--hunt-line);
+  border-width: 2px 0 0;
+  border-radius: var(--hunt-radius);
+  background: linear-gradient(120deg,#101e2aeb,#0a121cce);
+  clip-path: var(--hunt-cut);
+}
+#customModal[data-room-mode="prophunt"] .single-map .cs-map-card {
+  border-radius: var(--hunt-radius);
+  clip-path: var(--hunt-cut);
+}
+#customModal[data-room-mode="prophunt"] .single-map strong {
+  border-left: .15em solid var(--gold);
+  padding-left: .4em;
+  line-height: 1;
+}
+#customModal[data-room-mode="prophunt"] :is(#arenaCaption svg, #arenaRule) { color: var(--hunt-hunter); }
+#customModal[data-room-mode="prophunt"] #customBotsReadout {
+  font: var(--hunt-numbers);
+  font-size: 1.55em;
+}
+#customModal[data-room-mode="prophunt"] #customBotPips button::before {
+  border-radius: 0;
+  transform: skewX(-14deg);
+}
+#customModal[data-room-mode="prophunt"] :is(.room-presets button,#customPasswordField,.room-stepper > button) { border-radius: 1px; }
+
+/* Take only the space left between the bot controls and password field.
+   Controls stay accessible with a reduced viewport or open keyboard. */
+.hunt-guide {
+  display: none;
+  flex: 1 1 0;
+  min-height: 0;
+  container-type: size;
+  flex-direction: column;
+  justify-content: center;
+  gap: .6em;
+}
+@media (min-width: 661px), (max-height: 500px) {
+  @supports (container-type: size) {
+    .hunt-guide { display: flex; }
+  }
+}
+.hunt-guide > div { display: none; }
+@container (min-height: 72px) and (min-width: 266px) {
+  .hunt-guide > div {
+    display: grid;
+    grid-template-columns: 1.4em 4em 1fr;
+    gap: .65em;
+    align-items: center;
+    color: var(--hunt-prop);
+    padding: .55em .75em;
+    font-size: clamp(11px,3.15cqw,15px);
+    border-left: 2px solid;
+    background: linear-gradient(90deg,#ffc7501f,transparent);
+  }
+  .hunt-guide > div + div {
+    color: var(--hunt-hunter);
+    background: linear-gradient(90deg,#7edaff1f,transparent);
+  }
+  .hunt-guide span { color: #dde6eb; }
+}
+@container hunt-dock (max-width: 298px) {
+  .stage-map-row .hunt-clock span { gap: .35em; padding-inline: .55em; }
+  .stage-map-row .hunt-clock b { font-size: 1.45em; }
+}
+
+/* White Line leaves the stage open and keeps thin mint and ice indicators. */
+[data-hunt-theme="b"][data-lobby-mode="prophunt"] .stage-map-en {
+  font-family: "Avenir Next","Helvetica Neue",var(--portal-font);
+  font-style: normal;
+  font-weight: 500;
+  font-size: clamp(25px,min(6.3vw,10vh),81px);
+  letter-spacing: -.04em;
+}
+[data-hunt-theme="b"][data-lobby-mode="prophunt"] .stage-map-zh i {
+  transform: none;
+  box-shadow: none;
+  width: .52em;
+  height: .52em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+[data-hunt-theme="b"] .hunt-clock { text-shadow: 0 1px 4px #000; }
+[data-hunt-theme="b"] .hunt-clock span {
+  clip-path: none;
+  background: none;
+  gap: .25em;
+  flex-direction: column-reverse;
+  justify-content: center;
+  border: 0;
+}
+[data-hunt-theme="b"] .hunt-clock span + span { border-left: 1px solid #ffffff57; }
+[data-hunt-theme="b"] .hunt-clock b { font-size: 1.45em; letter-spacing: -.02em; }
+[data-hunt-theme="b"][data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] .room-players {
+  font: var(--hunt-numbers);
+  font-variant-numeric: tabular-nums;
+  font-size: .92em;
+}
+[data-hunt-theme="b"] #roomPasswordModal[data-room-mode="prophunt"] .cs-eyebrow { display: none; }
+[data-hunt-theme="b"][data-lobby-mode="prophunt"] #onlineRooms [data-room-mode="prophunt"] a.directory-join:not(:hover) {
+  background: var(--hunt-active);
+  border: 1px solid #a6ffe061;
+  border-radius: var(--hunt-radius);
+}
+[data-hunt-theme="b"][data-lobby-mode="prophunt"] :is(.cmd-pill.active,.lobby-create-btn,.command-custom-mobile),
+[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] .room-presets button.active {
+  border-radius: var(--hunt-radius);
+  box-shadow: inset 0 0 0 1px #a6ffe075;
+}
+[data-hunt-theme="b"][data-lobby-mode="prophunt"] .lobby-sidebar,
+[data-hunt-theme="b"] :is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] .cs-modal-card {
+  background: linear-gradient(110deg,#0f1a22bb,#0c151cb8);
+  border: 1px solid #ffffff30;
+  border-radius: var(--hunt-radius);
+}
+[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] #customBotPips button::before {
+  border-radius: 8px;
+  transform: none;
+  height: 13%;
+}
+[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] #customModeChoices button.active { background: none; }
+[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] :is(#customPasswordField,.room-stepper > button) { border-radius: var(--hunt-radius); }
+[data-hunt-theme="b"] #customModal[data-room-mode="prophunt"] #customModalTitle::before {
+  box-shadow: none;
+  transform: none;
+  width: 2px;
+}
+[data-hunt-theme="b"] .hunt-guide > div {
+  background: none;
+  border-left: 0;
+  border-bottom: 1px solid #ffffff26;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :is(#customModal,#roomPasswordModal)[data-room-mode="prophunt"] { background: #050911db; }
+}
