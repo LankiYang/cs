@@ -3,6 +3,8 @@ import { entityForm } from '../../shared/entity-forms.js';
 import { arenaRules } from '../../shared/arena.js';
 import { distance, clearLine, eye } from '../engine/arena-world.js';
 
+const cloneGround = Object.freeze({ allowSlope: true });
+
 export function clearClone(match, a) {
   if (a.clone) match.removeProp(a.clone);
   a.clone = a.pendingClone = null;
@@ -23,7 +25,7 @@ export function disguiseActions(match, a, now, released) {
     } else if (a.clone) hint(a, now, '分身已放置');
     else if (b.grounded) {
       const point = { x: b.x, y: b.y, z: b.z, form: a.form, hp: 1 };
-      if (match.sceneProps.placement(point, match.actors.values(), match.reservedPositions, a)) {
+      if (match.sceneProps.placement(point, match.actors.values(), match.reservedPositions, a, cloneGround)) {
         a.pendingClone = point;
         hint(a, now, '移开以留下分身');
       } else hint(a, now, '换到平地，避开出生点和障碍');
@@ -31,7 +33,7 @@ export function disguiseActions(match, a, now, released) {
   }
   // Never put a solid collider inside the caster.
   if (a.pendingClone && distance(b, a.pendingClone) > 1.25) {
-    a.clone = match.spawnProp(a.pendingClone);
+    a.clone = match.spawnProp(a.pendingClone, cloneGround);
     a.pendingClone = null;
     hint(a, now, a.clone ? '已留下分身' : '此处无法放置');
   }

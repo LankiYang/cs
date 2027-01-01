@@ -133,6 +133,7 @@ function consumeJoinTicket(expectedMapId){
   }catch{return null;}
 }
 let stagedJoinTicket=consumeJoinTicket(privateMap?.mapId||'de_dust2');
+const initialJoinTimeoutMs=12000;
 const matchSession=new MatchSession({mapId:privateMap?.mapId||'de_dust2',...(arena ? {
   graceMs:arenaRules.grace*1000, delays:Array.from({length:10},(_,i)=>Math.min(1800,250*(i+1)))
 } : {})});
@@ -446,7 +447,12 @@ function arenaMatch(){
       if(entry.aborted)return;
       inputTimer=setInterval(()=>round.send(true),1000/tickRate);
       watchdog=setInterval(()=>{
-        if(socket&&(!matchSession.remainingMs||performance.now()-lastFrame>5000))socket.close(4001,'frame-timeout');
+        if(!socket)return;
+        // A cold worker builds navigation before it can grant the first seat.
+        // An existing seat still has the normal silence and reconnect limits.
+        const elapsed=performance.now()-lastFrame;
+        if(!matchSession.remainingMs||elapsed>(seat?5000:initialJoinTimeoutMs))socket.close(4001,'frame-timeout');
+        else if(!seat&&elapsed>3000)round.waitingForServer();
       },1000);
       connect();
     }catch(error){
@@ -496,6 +502,7 @@ function arenaMatch(){
         if(msg.mode && msg.mode!==arenaMode)return round.stop('房间玩法不匹配，请返回大厅');
         const incompatible=compatibilityError(msg);
         if(incompatible)return round.stop(incompatible);
+        if(!seat)lastFrame=performance.now();
         room=msg.room;seat=msg.id;
         acceptRoom(msg);
       }
@@ -1379,7 +1386,7 @@ async function connect(joinExisting,revision,resumeOpts=null,transportOpts=null)
       settle(null);
       activeSocket.close(1000,'timeout');
     }
-  },Math.min(12000,matchSession.remainingMs));
+  },Math.min(initialJoinTimeoutMs,matchSession.remainingMs));
   bindJoin(activeSocket,entry,identityToken=>{
     const reqRoom=resumeOpts?.room||ticket?.roomCode||(joinExisting?getRoomCode():undefined);
     const reqExisting=isResuming?true:(ticket?.action==='join'?true:(ticket?.action==='create'?false:joinExisting));

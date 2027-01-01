@@ -101,8 +101,8 @@ export class ArenaMatch {
   }
   // Mode capability, never an input field or a client-selected target.
   get reservedPositions() { return this.map.spawns; }
-  spawnProp(spec) {
-    return this.sceneProps.spawn(spec, this.actors.values(), this.reservedPositions);
+  spawnProp(spec, groundOptions) {
+    return this.sceneProps.spawn(spec, this.actors.values(), this.reservedPositions, groundOptions);
   }
   removeProp(id) { return this.sceneProps.remove(id); }
   damageProp(id, amount) { return this.sceneProps.damage(id, amount); }

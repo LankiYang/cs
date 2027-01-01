@@ -499,10 +499,6 @@ export function createArenaRound({
         models.preload(weapon);
         models.preload('deagle');
         models.preload('knife');
-        $('loading-screen').hidden = true;
-        $('hud').hidden = false;
-        document.body.classList.add('playing');
-        input.start(`房间 ${room} · ${config.map.name} · ${modeLabel}`);
       }
       id = msg.id;
 
@@ -591,6 +587,14 @@ export function createArenaRound({
     prediction.expire(performance.now());
     modeView?.frame(state, me, meData);
     hud(msg.wins, msg.totalRounds);
+    // A welcome confirms the seat, but only a valid frame has the actual
+    // role, equipment and spectator state to show under the entry menu.
+    if (!prev && !$('loading-screen').hidden) {
+      $('loading-screen').hidden = true;
+      $('hud').hidden = false;
+      document.body.classList.add('playing');
+      input.start(`房间 ${room} · ${config.map.name} · ${modeLabel}`);
+    }
     const hit = presentation.privateHit?.(meData);
     if (hit?.seq > lastPrivateHit) {
       lastPrivateHit = hit.seq;
@@ -775,6 +779,9 @@ export function createArenaRound({
     showResult(wins) {
       if (modeHUD?.finish) modeHUD.finish(wins, route?.isStaticPlay ? mapId : null, lobbyHref());
       else location.replace(lobbyHref());
+    },
+    waitingForServer() {
+      if (!disposed && !connected) text('load-label', '正在等待地图服务就绪…');
     },
     suspendGraphics() {
       if (disposed) return;

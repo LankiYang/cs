@@ -71,7 +71,8 @@ const modes = huntOnly ? [] : [['deathmatch', 'de_dust2'], ['defuse', 'de_infern
 if (!huntOnly && ids.includes('de_pyramid')) modes.push(['infection', 'de_pyramid']);
 if (hunt) {
   modes.push(['prophunt', 'de_hidedust2']);
-  controlFaults.push(['prophunt', 'de_hidedust2', false, 'mouse-denied'], ['prophunt', 'de_hidedust2', true, 'mouse-denied']);
+  controlFaults.push(['prophunt', 'de_hidedust2', false, 'cold-worker'],
+    ['prophunt', 'de_hidedust2', false, 'mouse-denied'], ['prophunt', 'de_hidedust2', true, 'mouse-denied']);
   const config = JSON.parse(read(rt.prophuntConfigPath));
   assert.equal(config.map.perf8.id, 'de_dust2');
   assert.equal(config.map.perf8.perf8Render.sha256, rt.bundledPerf8Meta.de_dust2[1]);
@@ -389,7 +390,7 @@ async function play(mode, map, touch, fault = '', screen = null) {
     }
     return route.continue();
   });
-  await page.addInitScript(gateway => {
+  await page.addInitScript(({gateway, delayJoin}) => {
     const probe = window.toyQA = { joins: 0, frames: 0, welcome: 0, contextLosses: 0 };
     document.addEventListener('webglcontextlost', () => { probe.contextLosses++; }, true);
     const Native = WebSocket;
@@ -397,14 +398,23 @@ async function play(mode, map, touch, fault = '', screen = null) {
       constructor(value, ...args) {
         if (new URL(value, location.href).host !== gateway) throw Error('Unexpected WebSocket host');
         super(value, ...args);
-        this.addEventListener('message', ({data}) => {
+        this.addEventListener('message', event => {
+          const { data } = event;
           if (typeof data !== 'string') return;
           const m = JSON.parse(data);
+          if (m.type === 'frame' && this === probe.stalledSocket) {
+            probe.blockedFrames++;
+            event.stopImmediatePropagation();
+            return;
+          }
           if (m.type === 'welcome') {
             Object.assign(probe, {room: m.room, mode: m.mode, id: m.id, resumed: m.resumed, socket: this, frames: 0});
             probe.welcome++;
           }
-          if (['snapshot', 'snapshotDelta', 'frame'].includes(m.type)) probe.frames++;
+          if (['snapshot', 'snapshotDelta', 'frame'].includes(m.type)) {
+            if (!probe.frames && probe.welcome === 1) probe.earlyEntry = document.getElementById('loading-screen')?.hidden;
+            probe.frames++;
+          }
         });
       }
       send(data) {
@@ -416,11 +426,21 @@ async function play(mode, map, touch, fault = '', screen = null) {
         if (msg?.type === 'join') {
           probe.joins++;
           probe.private = !!msg.password;
+          // Keep the socket open without a seat while the first map worker warms up.
+          if (delayJoin && probe.joins === 1) {
+            setTimeout(() => {
+              if (this.readyState === Native.OPEN) {
+                probe.delayedJoin = true;
+                super.send(data);
+              }
+            }, 6500);
+            return;
+          }
         }
         super.send(data);
       }
     };
-  }, new URL(origin).host);
+  }, { gateway: new URL(origin).host, delayJoin: fault === 'cold-worker' });
   const act = selector => touch ? p.tap(selector) : p.click(selector);
   async function enterBattle() {
     await act('#resume-button');
@@ -490,6 +510,10 @@ async function play(mode, map, touch, fault = '', screen = null) {
       }
       assert.ok(!await p.isVisible('#loading-error'), await p.textContent('#loading-error-text'));
       await p.waitForFunction(() => toyQA.welcome === 1 && toyQA.frames >= 3);
+      if (fault === 'cold-worker') {
+        assert.deepEqual(await p.evaluate(() => [toyQA.joins, toyQA.delayedJoin, toyQA.earlyEntry]),
+          [1, true, false], 'A slow first join should keep one connection and wait for the first frame');
+      }
       if (cacheFaults.includes(fault)) {
         const calls = await p.evaluate(() => window.cacheCalls);
         assert.ok(calls > 0 && calls <= 32, 'Cache fault must trigger without per-file retries, got ' + calls);
@@ -523,8 +547,27 @@ async function play(mode, map, touch, fault = '', screen = null) {
       if (!arena) assert.equal(downloaded.length > 0, !i && !rt.bundledMaps.includes(map),
         'Unexpected map source or cache behavior');
       if (!i || repeat > 1) {
-        await p.evaluate(() => toyQA.socket.close(4101, 'test-drop'));
+        if (fault === 'cold-worker') {
+          // After admission, withhold only state frames. Pongs and outbound
+          // inputs still flow, so only the in-game silence watchdog can fire.
+          await p.evaluate(() => {
+            const ws = toyQA.socket;
+            const start = performance.now();
+            toyQA.stalledSocket = ws;
+            toyQA.blockedFrames = 0;
+            ws.addEventListener('close', event => {
+              toyQA.stall = { code: event.code, elapsed: performance.now() - start };
+            }, { once: true });
+          });
+        } else await p.evaluate(() => toyQA.socket.close(4101, 'test-drop'));
         await p.waitForFunction(() => toyQA.welcome === 2 && toyQA.frames >= 3);
+        if (fault === 'cold-worker') {
+          const { stall, blockedFrames } = await p.evaluate(() => ({ stall: toyQA.stall, blockedFrames: toyQA.blockedFrames }));
+          assert.ok(blockedFrames > 0);
+          assert.equal(stall.code, 4001);
+          assert.ok(stall.elapsed >= 4500 && stall.elapsed < 8500, JSON.stringify(stall));
+          console.log('Frame stall recovered', mode, Math.round(stall.elapsed), 'ms to disconnect');
+        }
         // Standard play assigns a new connection ID on seat restoration.
         const restored = await p.evaluate(() => [toyQA.room, toyQA.id, toyQA.mode, toyQA.resumed]);
         assert.equal(restored[0], seat[0]);
@@ -584,6 +627,8 @@ async function play(mode, map, touch, fault = '', screen = null) {
       entry: document.querySelector('#pause-menu')?.dataset.entry,
       paused: !document.querySelector('#pause-menu')?.hidden,
       page: location.pathname, joins: window.toyQA?.joins,
+      welcome: window.toyQA?.welcome, frames: window.toyQA?.frames,
+      blockedFrames: window.toyQA?.blockedFrames, stall: window.toyQA?.stall, socketState: window.toyQA?.socket?.readyState,
     })).catch(() => null));
     console.error(tag, fault, failures.slice(0, 5), await p.evaluate(() =>
       document.querySelector('#loading-error-text')?.textContent || document.querySelector('#load-label')?.textContent

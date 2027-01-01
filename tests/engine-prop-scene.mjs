@@ -36,6 +36,25 @@ test('scene validation reserves spawns, defender seats, the objective and lanes,
   assert.throws(() => arena([crate(1, 1), crate(1, 1)]), /index 1/);
 });
 
+test('slope support still rejects ledges, steps, walls, holes and occupied pads', () => {
+  // The 3 cm lip is within the rise limit but has no continuous slope.
+  initArenaPhysics({ ...map, boxes: [...map.boxes,
+    [-4.3, 0.015, 0, 0.35, 0.03, 1],
+    [-8, 0.015, 0.29, 0.12, 0.03, 0.12],
+  ] });
+  try {
+    const m = arena().match;
+    const ground = { allowSlope: true };
+    for (const [x, z] of [[-4, 0], [-8, 0], [31.8, 0], [1.3, 0], [5, 5]]) {
+      assert.equal(m.spawnProp(crate(x, z, 1), ground), false, `at ${x},${z}`);
+    }
+    assert.ok(m.spawnProp(crate(0, 0, 1), ground));
+    assert.equal(m.spawnProp(crate(0, 0, 1), ground), false);
+  } finally {
+    initArenaPhysics(map);
+  }
+});
+
 test('per-round IDs, immutable visibility and private durability isolate rooms sharing a map and layout', () => {
   const source = { ...crate(0, 0, 10), owner: 'private' };
   const a = arena([source]), b = arena([source], 'infection');

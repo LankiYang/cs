@@ -14,13 +14,22 @@ export function propView(id, form, { x, y, z }) {
 
 // Static scenery needs ground under the centre and all four corners. Probe
 // only near the requested base so a bad placement cannot jump between floors.
-function grounded(p, shape) {
+function grounded(p, shape, { allowSlope = false } = {}) {
   const dx = shape.width / 2 - 0.001, dz = shape.depth / 2 - 0.001;
   const feet = [[0, 0], [dx, dz], [dx, -dz], [-dx, dz], [-dx, -dz]];
+  if (allowSlope) feet.push([dx, 0], [-dx, 0], [0, dz], [0, -dz]);
   const heights = feet.map(([x, z]) => floorHeight(p.x + x, p.z + z, p.y + 0.05, 0.10));
   if (heights.includes(null)) return false;
   const highest = Math.max(...heights);
-  if (highest - Math.min(...heights) > 0.01) return false;
+  if (highest - Math.min(...heights) > (allowSlope ? 0.04 : 0.01)) return false;
+  if (allowSlope) {
+    // A shallow continuous slope is OK. A step, a lip or a hole under an
+    // edge isn't, even when the corner heights alone would be in range.
+    const [center, ne, se, nw, sw, e, w, n, s] = heights;
+    const uneven = (a, mid, b) => Math.abs((a + b) / 2 - mid) > 0.01;
+    if (uneven(ne, e, se) || uneven(nw, w, sw) || uneven(ne, n, nw) ||
+        uneven(se, s, sw) || uneven(e, center, w) || uneven(n, center, s)) return false;
+  }
   p.y = Math.ceil((highest - 0.0002) * 100) / 100 || 0;
   return isHullClear(p, shape.height, shape);
 }
@@ -33,14 +42,14 @@ export class SceneProps {
 
   // The caster may stand on a planned decoy. Always repeat every check,
   // including the caster, before the final placement becomes solid.
-  placement(spec, actors, reserved, ignore = null) {
+  placement(spec, actors, reserved, ignore = null, groundOptions) {
     const shape = entityForm(spec?.form);
     if (!shape || this.#entries.size >= maxSceneProps) return false;
     const { x, y, z, hp } = spec;
     if (![x, y, z].every(n => Number.isFinite(n) && Number.isSafeInteger(Math.round(n * 100)))) return false;
     if (hp !== undefined && !(Number.isSafeInteger(hp) && hp > 0)) return false;
     const prop = propView(null, shape.id, spec);
-    if (!grounded(prop, shape) || overlapsProp(prop, shape.height, shape, this.#items)) return false;
+    if (!grounded(prop, shape, groundOptions) || overlapsProp(prop, shape.height, shape, this.#items)) return false;
     const placement = [prop];
     for (const a of actors) {
       if (a !== ignore && a.state.status === 'alive' && overlapsProp(a.body, a.body.height, entityForm(a.form), placement)) return false;
@@ -51,8 +60,8 @@ export class SceneProps {
     return prop;
   }
 
-  spawn(spec, actors, reserved) {
-    const prop = this.placement(spec, actors, reserved);
+  spawn(spec, actors, reserved, groundOptions) {
+    const prop = this.placement(spec, actors, reserved, null, groundOptions);
     if (!prop) return false;
     prop.id = randomUUID();
     this.#entries.set(prop.id, { hp: spec.hp });

@@ -10,7 +10,7 @@ import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { PropHuntMatch } from '../server/prophunt/match.js';
 import { MAP } from '../shared/map-data.js';
 import { entityForm, huntForms } from '../shared/entity-forms.js';
-import { createPlayerState, floorHeight, isHullClear, raycastWorld, stepPlayer } from '../shared/physics.js';
+import { createPlayerState, floorHeight, isHullClear, raycastWorld, stepPlayer, supportedFootY } from '../shared/physics.js';
 
 const map = dustTests.skip ? null : loadDustMap();
 const nav = map && navigation(map);
@@ -74,6 +74,32 @@ test('a blocked Dust2 row uses spare space while preserving all forms and reserv
   const forms = m => m.sceneProps.items.map(p => p.form).sort();
   assert.deepEqual(forms(m), forms(baseline));
   assert.ok(m.sceneProps.items.every(p => distance(p, pad) > 2));
+});
+
+test('Dust2 decoys tolerate gently sloping pavement without relaxing scenery checks', dustTests, () => {
+  const m = match(25, 1);
+  m.link('1', true);
+  m.step();
+  const a = [...m.actors.values()].find(a => a.form);
+  const shape = entityForm('oilDrum');
+  const base = { x: 11.2, y: 2.46, z: -69.6 };
+  base.y = supportedFootY(base, shape.height, shape, 0.15);
+  assert.ok(Number.isFinite(base.y));
+  assert.equal(m.spawnProp({ ...base, form: shape.id, hp: 1, allowSlope: true }), false);
+  a.form = shape.id;
+  Object.assign(a.body, base, { height: shape.height, grounded: true });
+  a.edges.skill = true;
+  disguiseActions(m, a, 0, false);
+  assert.ok(a.pendingClone);
+  assert.ok(!a.clone);
+  a.edges.skill = false;
+  a.body.x += 2;
+  disguiseActions(m, a, 0.5, false);
+  const placed = m.sceneProps.items.find(p => p.id === a.clone);
+  assert.equal(placed?.form, shape.id);
+  assert.ok(placed.y >= base.y - 0.001 && placed.y <= base.y + 0.01);
+  assert.ok(isHullClear(placed, shape.height, shape));
+  assert.ok(m.sceneProps.isBreakable(a.clone));
 });
 
 test('all six hiders can leave a decoy alongside 54 Dust2 props', dustTests, () => {
