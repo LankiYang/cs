@@ -38,7 +38,8 @@ function transfer(a, bot, disconnectedAt) {
   a.route = a.pending = a.botTarget = a.hunt = null;
   a.huntHit = null;
   a.miss = null;
-  a.changeNext = a.lastFlash = a.lastCall = a.lastUse = a.toggleFreeze = false;
+  a.huntButtons = null;
+  a.changeNext = a.toggleFreeze = false;
   a.lastInput = a.lastSeq = -1;
 }
 
@@ -111,7 +112,8 @@ export class PropHuntMatch extends ArenaMatch {
     a.start = { x: b.x, y: b.y, z: b.z };
   }
   prepareSeat(a) {
-    a.changeNext = a.lastFlash = a.lastCall = a.lastUse = a.toggleFreeze = false;
+    a.huntButtons = null;
+    a.changeNext = a.toggleFreeze = false;
     a.hunt = null;
     a.anchored = a.spec.gun === true && this.state.phase === 'warmup';
     a.blindUntil = a.scans = 0;
@@ -130,10 +132,14 @@ export class PropHuntMatch extends ArenaMatch {
     return !this.lobby && super.acceptsInput(a, msg) && canAct(a.state) && !this.state.winner;
   }
   applyInput(a, i) {
+    // Movement is cleared after 12 silent ticks. Only a new packet can
+    // release a one-shot button, even if its cooldown elapsed in the gap.
+    const previous = a.huntButtons;
+    a.huntButtons = i;
     // Strip blocked actions before edge capture so no buffered jump, throw or
     // shot can carry through the countdown, even between simulation ticks.
     if (a.spec.gun && (this.state.phase === 'warmup' || a.blindUntil > this.state.time)) {
-      if (this.state.phase === 'warmup' && i.use && !a.input.use && this.state.time >= a.deployAt) {
+      if (this.state.phase === 'warmup' && i.use && !previous?.use && this.state.time >= a.deployAt) {
         a.deployAt = this.state.time + 0.4;
         const points = this.pads?.hunter ?? this.map.spawns;
         const start = points.findIndex(p => p.x === a.start.x && p.z === a.start.z);
@@ -151,16 +157,16 @@ export class PropHuntMatch extends ArenaMatch {
       const { seq, yaw, pitch, slot, use } = i;
       return super.applyInput(a, { seq, yaw, pitch, slot, use });
     }
-    if (!a.spec.gun) {
-      // A stale movement packet is cleared after 12 ticks. It must not turn a
-      // held key into another press, or lose a tap between simulation steps.
-      if (i.use && !a.lastUse) a.toggleFreeze = !a.toggleFreeze;
-      a.lastUse = i.use;
-      if (i.fire && !a.lastFlash) a.edges.flash = true;
-      if (i.alt && !a.lastCall) a.edges.call = true;
-      a.lastFlash = i.fire;
-      a.lastCall = i.alt;
-      i = { ...i, fire: false, alt: false, throw: false, slot: undefined };
+    if (a.spec.gun) {
+      if (i.throw && !previous?.throw) a.edges.throw = true;
+      if (i.throw) i = { ...i, throw: false };
+    } else {
+      if (i.use && !previous?.use) a.toggleFreeze = !a.toggleFreeze;
+      if (i.fire && !previous?.fire) a.edges.flash = true;
+      if (i.alt && !previous?.alt) a.edges.call = true;
+      if (i.reload && !previous?.reload) a.edges.reload = true;
+      if (i.skill && !previous?.skill) a.edges.skill = true;
+      i = { ...i, fire: false, alt: false, reload: false, skill: false, throw: false, slot: undefined };
     }
     return super.applyInput(a, i);
   }
@@ -337,7 +343,6 @@ export class PropHuntMatch extends ArenaMatch {
       if (a.spec.gun) {
         if (a.calls.length) a.calls = a.calls.filter(call => now - call.at < 1.5);
         if (switchNow) blind(a, rules.switchAt + rules.blindSeconds);
-        if (a.edges.throw && a.scans && released && now >= a.blindUntil) scan(this, a, now);
       } else {
         if (this.frames === (rules.switchAt - 1) * tickRate) a.flashes++;
         if (switchNow) {
@@ -347,6 +352,10 @@ export class PropHuntMatch extends ArenaMatch {
         } else if (canAct(a.state) && (a.bot ? a.changeNext : a.edges.reload)) cycleDisguise(this, a, now);
         if (canAct(a.state)) disguiseActions(this, a, now, released);
       }
+    }
+    // Resolve every flash before any hunter can spend a scan on this tick.
+    if (released) for (const a of this.actors.values()) {
+      if (a.spec.gun && a.edges.throw && a.scans && canAct(a.state) && now >= a.blindUntil) scan(this, a, now);
     }
     this.simulate(now);
     if (this.state.phase === 'warmup') {

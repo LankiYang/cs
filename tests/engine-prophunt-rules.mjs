@@ -394,6 +394,65 @@ test('stationary disguises can lock, unlock to leave a decoy, reroll with health
   assert.equal(a.rerolls, huntRules.rerolls - 1);
 });
 
+test('a movement timeout does not spend another disguise or cancel a pending clone', () => {
+  for (const key of ['reload', 'skill']) {
+    const m = players(), a = m.actors.get('1');
+    Object.assign(a.body, { x: 0, y: 0, z: 1, grounded: true });
+    const count = () => key === 'reload' ? huntRules.rerolls - a.rerolls : Number(!!a.pendingClone);
+    press(m, '1', { [key]: true });
+    m.step();
+    assert.equal(count(), 1);
+    at(m, 3);
+    press(m, '1', { [key]: true });
+    m.step();
+    assert.equal(count(), 1, key);
+    press(m, '1', {});
+    press(m, '1', { [key]: true });
+    press(m, '1', {});
+    m.step();
+    assert.equal(count(), key === 'reload' ? 2 : 0);
+  }
+});
+
+test('holding a hunter action through missing packets cannot redeploy or spend another scan', () => {
+  const m = players(), h = m.actors.get('2');
+  press(m, '2', { use: true });
+  const start = { ...h.start };
+  at(m, 1);
+  press(m, '2', { use: true });
+  assert.deepEqual(h.start, start);
+  at(m, hideSeconds);
+  h.scans = 2;
+  press(m, '2', { throw: true });
+  m.step();
+  assert.equal(h.scans, 1);
+  at(m, hideSeconds + 3);
+  press(m, '2', { throw: true });
+  m.step();
+  assert.equal(h.scans, 1);
+  press(m, '2', {});
+  press(m, '2', { throw: true });
+  m.step();
+  assert.equal(h.scans, 0);
+});
+
+test('a simultaneous flash blocks scanning and shooting regardless of seat order', () => {
+  for (const id of ['1', '3']) {
+    const m = players(), h = m.actors.get('2');
+    at(m, hideSeconds);
+    Object.assign(m.actors.get(id).body, { x: 0, y: 0, z: 1 });
+    Object.assign(h.body, { x: 0, y: 0, z: 4 });
+    h.scans = 1;
+    press(m, '2', { throw: true, fire: true });
+    press(m, id, { fire: true });
+    m.step();
+    assert.ok(m.personal('2').blind > 0);
+    assert.equal(h.shots, 0);
+    assert.equal(h.scans, 1, id);
+    assert.equal(m.grenades.length, 0);
+  }
+});
+
 test('flash and calls affect nearby hunters, forced switch has its own budget and blindness', () => {
   const m = players(), a = m.actors.get('1'), h = m.actors.get('2');
   Object.assign(a.body, { x: 0, y: 0, z: 1 });
