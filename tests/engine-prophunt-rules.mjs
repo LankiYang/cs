@@ -12,6 +12,7 @@ import { arenaTouchActions } from '../client/arena/presentation.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
 
 const map = await loadMap('depot');
+const { hideSeconds } = matchModes.modes.prophunt;
 function connect(room) {
   const socket = { readyState: 1, bufferedAmount: 0, send() {} };
   return room.connect(socket, { version: arenaProtocol, mode: 'prophunt' });
@@ -56,7 +57,7 @@ test('custom rooms keep 0–7 bots separate from other modes, waiting only when 
 test('an active-round newcomer observes without replacing the bot, then plays the next round', () => {
   const room = new Room('TEST', { mode: 'prophunt', map, bots: 7 });
   const first = connect(room);
-  at(room.match, 60);
+  at(room.match, hideSeconds);
   const late = connect(room);
   assert.equal(late.waiting, true);
   assert.equal(room.viewer(late), null);
@@ -71,14 +72,14 @@ test('an active-round newcomer observes without replacing the bot, then plays th
     assert.equal(room.viewer(p).bot, false);
   }
   for (const old of hunters) assert.equal(room.match.actors.get(old.id).state.role, 'hider');
-  at(room.match, 60);
+  at(room.match, hideSeconds);
   assert.equal(room.joinable, false);
 });
 
 test('pure-human room stops on departure and surviving props win when the last hunter leaves', () => {
   const r = new Room('TEST', { mode: 'prophunt', map, bots: 0 });
   const p = connect(r), q = connect(r);
-  at(r.match, 55);
+  at(r.match, hideSeconds - 5);
   const actor = r.viewer(p);
   actor.rerolls = 0;
   actor.anchored = true;
@@ -91,16 +92,53 @@ test('pure-human room stops on departure and surviving props win when the last h
   assert.ok(actor.state.life > life);
   assert.equal(r.input(p, { life, round: 1, seq: 6, reload: true }), false);
   const back = connect(r);
-  assert.equal(r.match.remainingSeconds, 60);
-  at(r.match, 60);
+  assert.equal(r.match.remainingSeconds, hideSeconds);
+  at(r.match, hideSeconds);
   const hunter = [p, back].find(x => r.viewer(x).spec.gun);
   r.disconnect(hunter, hunter.socket, true);
   assert.equal(r.match.state.winner, 'infected');
 });
 
-test('a real missed shot downs a hunter for 30 seconds, then a knife miss costs health too', () => {
+test('the 30-second countdown leaves all search events at the same offsets from release', () => {
+  const m = players(), h = m.actors.get('2').state;
+  assert.match(huntPresentation.loading, /躲藏 30 秒，搜寻 300 秒/);
+  assert.equal(m.remainingSeconds, 30);
+  at(m, 15);
+  assert.equal(huntStatus(m.snapshot(), h, false, {}, 2).progress, 50);
+  assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /打空一次扣 10/);
+  at(m, 23);
+  assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /分路搜寻/);
+  at(m, 25);
+  assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /准备出发.*5/);
+  at(m, 30);
+  assert.equal(m.state.phase, 'active');
+  assert.equal(m.state.deadline, 330);
+  assert.equal(m.personal('1').nextCall, 90);
+  assert.equal(huntRules.switchAt, 150);
+  assert.deepEqual(huntRules.scanAt, [210, 270]);
+  assert.match(huntPrompt(m.snapshot(), h, m.personal(h.id), true), /开始搜寻.*扣 10/);
+});
+
+test('each missed round costs 10 HP, downing a full-health hunter only on the tenth shot', () => {
   const m = players(), a = m.actors.get('2');
-  at(m, 60);
+  at(m, hideSeconds);
+  for (let shot = 1; shot <= 10; shot++) {
+    press(m, a.id, { fire: true, pitch: 1.4 });
+    m.step();
+    assert.equal(a.shots, shot);
+    assert.equal(a.state.hp, 100 - 10 * shot);
+    assert.equal(m.personal(a.id).miss.lost, 10);
+    assert.equal(a.state.status, shot < 10 ? 'alive' : 'down');
+    if (shot === 10) break;
+    press(m, a.id, {});
+    at(m, hideSeconds + shot);
+  }
+  assert.equal(a.state.respawnAt, m.state.time + 30);
+});
+
+test('a lethal miss costs 30 seconds, then light and heavy slashes and pistol misses cost 10 HP each', () => {
+  const m = players(), a = m.actors.get('2');
+  at(m, hideSeconds);
   a.state.hp = 1;
   press(m, '2', { fire: true, pitch: 1.4 });
   m.step();
@@ -118,18 +156,32 @@ test('a real missed shot downs a hunter for 30 seconds, then a knife miss costs 
   assert.equal(a.kit.slots[0].id, 'm4a1');
   press(m, '2', { slot: 2 });
   m.step();
-  at(m, 92);
+  at(m, until + 2);
   press(m, '2', { fire: true, pitch: 1.4 });
   m.step();
   press(m, '2', {});
   for (let i = 0; i < 10; i++) m.step();
   assert.equal(a.state.hp, 100 - huntRules.missDamage);
   assert.equal(m.personal(a.id).miss.lost, huntRules.missDamage);
-  assert.match(huntPrompt(m.state, a.state, m.personal(a.id), true), /打空.*3/);
+  assert.match(huntPrompt(m.state, a.state, m.personal(a.id), true), /打空.*10/);
   at(m, m.state.time + 1);
   assert.equal(m.personal(a.id).miss, undefined);
+  press(m, a.id, { alt: true, pitch: 1.4 });
+  m.step();
+  press(m, a.id, {});
+  for (let i = 0; i < 15; i++) m.step();
+  assert.equal(a.state.hp, 80);
+  assert.equal(m.personal(a.id).miss.lost, 10);
+  press(m, a.id, { slot: 1 });
+  m.step();
+  at(m, m.state.time + 2);
+  assert.equal(a.kit.slots[a.kit.slot].id, 'deagle');
+  press(m, a.id, { fire: true, pitch: 1.4 });
+  m.step();
+  assert.equal(a.state.hp, 70);
+  assert.equal(m.personal(a.id).miss.lost, 10);
   m.finish('infected');
-  assert.equal(m.roundSummary(a.id).misses, 2);
+  assert.equal(m.roundSummary(a.id).misses, 4);
 });
 
 test('decoy placement rejects reserved pads early, can be cancelled, and rechecks an occupied base', () => {
@@ -170,7 +222,7 @@ test('rounded snapshots never add a second to disguise, call, flash or scan labe
   const hunter = m.actors.get('2').state;
   assert.equal(huntPresentation.feed?.eliminate, '找到');
   for (let tick = 0; tick < tickRate; tick++) {
-    const start = 68 + tick / tickRate;
+    const start = hideSeconds + 8 + tick / tickRate;
     const personal = { formReadyAt: start + 2, rerolls: 2, flashReady: start + 1, flashes: 1,
       callReady: start + 3, scanUntil: start + 5 };
     for (const elapsed of [0, 1, 2, 3]) {
@@ -194,7 +246,7 @@ test('rounded snapshots never add a second to disguise, call, flash or scan labe
 
 test('mobile labels respect server cooldowns and use only the local call schedule', () => {
   const m = players(), a = m.actors.get('1');
-  at(m, 65);
+  at(m, hideSeconds + 5);
   press(m, '1', { fire: true, alt: true, reload: true });
   m.step();
   const data = m.personal('1');
@@ -204,18 +256,18 @@ test('mobile labels respect server cooldowns and use only the local call schedul
   assert.equal(controls.formDelay, 2);
   const actions = arenaTouchActions({ hunt: controls, alive: true, disguised: true });
   assert.ok(actions.altFire.disabled && actions.reload.disabled);
-  at(m, 69);
+  at(m, hideSeconds + 9);
   assert.equal(huntControls(m.personal('1'), m.state).callDelay, 0);
-  at(m, 120);
+  at(m, hideSeconds + 60);
   assert.match(huntPrompt(m.snapshot(), a.state, m.personal('1'), true), /自动鸣叫/);
-  at(m, 175);
+  at(m, huntRules.switchAt - 5);
   assert.match(huntPrompt(m.state, a.state, m.personal('1'), true), /自动换形/);
 });
 
 test('private recaps follow a session across reconnect, not a spectator or a reused seat', () => {
   const r = new Room('TEST', { mode: 'prophunt', map });
   const p = connect(r), q = connect(r);
-  at(r.match, 60);
+  at(r.match, hideSeconds);
   const late = connect(r);
   r.match.finish('infected');
   r.advance();
@@ -264,34 +316,38 @@ test('blind hunters and late spectators receive no disguise positions, then reco
     return target;
   };
   const hider = receive(), hunter = receive();
-  at(r.match, 60);
+  at(r.match, hideSeconds);
   const late = receive();
   r.publish();
   assert.ok(hunter.state.props.length > 0 && late.state.props.length > 0);
-  r.viewer(hunter.peer).blindUntil = 65;
-  at(r.match, 62);
+  r.viewer(hunter.peer).blindUntil = hideSeconds + 5;
+  at(r.match, hideSeconds + 2);
   r.publish();
   assert.equal(hunter.state.props.length, 0);
   assert.ok(late.state.props.length > 0);
-  at(r.match, 180);
+  at(r.match, huntRules.switchAt);
   r.publish();
   assert.equal(hunter.state.hunt.concealed, 10);
   assert.equal(hunter.state.props.length, 0);
   assert.equal(late.state.props.length, 0);
   assert.equal(late.me, null);
   assert.ok(hider.state.props.length > 0);
-  at(r.match, 190);
+  at(r.match, huntRules.switchAt + huntRules.blindSeconds);
   r.publish();
   assert.equal(late.state.hunt.concealed, undefined);
   assert.ok(hunter.state.props.length > 0 && late.state.props.length > 0);
 });
 
-test('stationary disguises lock, move off a decoy, reroll with health and regain the decoy', () => {
+test('stationary disguises can lock, unlock to leave a decoy, reroll with health and regain the decoy', () => {
   const m = players(), a = m.actors.get('1');
   Object.assign(a.body, { x: 0, y: 0, z: 1, grounded: true });
   at(m, 4);
+  assert.equal(m.personal('1').frozen, false);
+  press(m, '1', { use: true });
+  press(m, '1', {});
+  m.step();
   assert.ok(m.personal('1').frozen);
-  press(m, '1', { skill: true, right: 1 });
+  press(m, '1', { use: true, skill: true, right: 1 });
   m.step();
   assert.ok(!a.anchored);
   assert.ok(a.pendingClone);
@@ -314,32 +370,32 @@ test('flash and calls affect nearby hunters, forced switch has its own budget an
   Object.assign(a.body, { x: 0, y: 0, z: 1 });
   Object.assign(h.start, { x: 0, y: 0, z: 4 });
   Object.assign(h.body, h.start);
-  at(m, 60);
+  at(m, hideSeconds);
   press(m, '1', { fire: true, alt: true });
   m.step();
   assert.ok(m.personal('2').blind > 0);
   assert.equal(a.flashes, 0);
   assert.ok(h.calls.length);
   assert.equal(m.personal('3').blind, undefined);
-  at(m, 179);
+  at(m, huntRules.switchAt - 1);
   assert.equal(a.flashes, 1);
   const old = a.form;
-  at(m, 180);
+  at(m, huntRules.switchAt);
   assert.notEqual(a.form, old);
   assert.equal(a.rerolls, huntRules.rerolls);
   assert.equal(m.personal('2').blind, 10);
   press(m, '2', { fire: true });
   m.step();
   assert.equal(h.shots, 0);
-  at(m, 190);
+  at(m, huntRules.switchAt + huntRules.blindSeconds);
   assert.equal(m.personal('2').blind, 0);
 });
 
 test('scan grenades follow shared projectile physics and disclose no seat or damage', () => {
   const m = players();
-  at(m, 60);
-  at(m, 180);
-  at(m, 240);
+  at(m, hideSeconds);
+  at(m, huntRules.switchAt);
+  at(m, huntRules.scanAt[0]);
   const hunters = [...m.actors.values()].filter(a => a.scans);
   assert.equal(hunters.length, 1);
   const hunter = hunters[0], a = m.actors.get('1');
@@ -355,9 +411,9 @@ test('scan grenades follow shared projectile physics and disclose no seat or dam
   const points = m.personal(hunter.id).markers;
   assert.ok(points.length && points.every(p => p.length === 3 && p.every(Number.isFinite)));
   assert.equal(m.personal('1').markers, undefined);
-  at(m, 250);
+  at(m, huntRules.scanAt[0] + 10);
   assert.equal(m.personal(hunter.id).markers, undefined);
-  at(m, 300);
+  at(m, huntRules.scanAt[1]);
   assert.equal([...m.actors.values()].reduce((n, p) => n + p.scans, 0), 1);
 });
 
@@ -369,7 +425,7 @@ test('only the host changes bot settings, which carry to round two without distu
   assert.ok(r.setBots(host, 3, 1000).ok);
   assert.equal(r.match.snapshot().players.length, 5);
   assert.equal(r.setBots(host, 0, 1100).ok, false);
-  at(r.match, 60);
+  at(r.match, hideSeconds);
   assert.ok(r.setBots(host, 0, 1800).ok);
   assert.equal(r.match.snapshot().players.length, 5);
   r.match.finish('infected');
@@ -378,14 +434,14 @@ test('only the host changes bot settings, which carry to round two without distu
   r.disconnect(host, host.socket, true);
   assert.ok(r.setBots(guest, 1).ok);
   assert.equal(r.match.snapshot().players.length, 2);
-  at(r.match, 60);
+  at(r.match, hideSeconds);
   assert.equal(r.setBots(guest, 7, Date.now() + 500).ok, false);
 });
 
-test('a hidden player can remain still and only watches allies after elimination', () => {
+test('a still but unlocked player can remain hidden and watches allies after elimination', () => {
   const r = new Room('TEST', { mode: 'prophunt', map, afkKickMs: 120000 });
   const p = connect(r);
-  at(r.match, 60);
+  at(r.match, hideSeconds);
   r.checkAfk(Date.now() + 150000);
   assert.ok(p.socket);
   const m = r.match, hider = r.viewer(p), hunter = m.actors.get('2');
@@ -404,7 +460,7 @@ test('a hunter can select another spawn during hiding but never teleport during 
   assert.notDeepEqual(h.start, first);
   const next = h.start;
   press(m, h.id, {});
-  at(m, 60);
+  at(m, hideSeconds);
   press(m, h.id, { use: true });
   m.step();
   assert.equal(h.start, next);

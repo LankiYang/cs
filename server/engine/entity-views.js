@@ -35,7 +35,13 @@ export class EntityViews {
 
   #representation(viewer, entry) {
     if (entry.actor === viewer) return 'player';
-    if (viewer?.spec?.watchTeam && viewer.state.status === 'out' && viewer.spec === entry.actor.spec) return 'player';
+    if (viewer?.spec?.watchTeam && viewer.spec === entry.actor.spec) {
+      if (viewer.state.status === 'out') return 'player';
+      // A living spectator can follow allies only while the server holds its
+      // disguise still. Unlocking changes the scope, retiring the old base.
+      if (viewer.state.status === 'alive' && viewer.anchored && viewer.form &&
+          entry.form && entry.actor.state.status === 'alive') return 'player';
+    }
     if (entry.visibleTo && (!viewer || entry.visibleTo(viewer, entry.actor) !== true)) return 'hidden';
     return entry.form ? 'object' : 'player';
   }

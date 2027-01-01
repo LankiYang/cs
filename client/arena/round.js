@@ -238,7 +238,8 @@ export function createArenaRound({
   // Only the fixed 30 Hz send advances physics. Button edges also send immediately.
   let predictedBody, movedAt = 0;
   const movement = new MovementPrediction((body, move) =>
-    stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump, me.form, state.props), 1 / tickRate
+    stepRole(body, { ...move, speedScale: meData.speedScale }, config.catalog[me.role].jump,
+      me.form, state.props, meData.frozen), 1 / tickRate
   );
   function send(fixedStep = false) {
     if (!connected || !me || waiting || state?.hunt?.waiting || me.status !== 'alive' || !canSend()) return;
@@ -283,9 +284,12 @@ export function createArenaRound({
     audio,
     music: sound.music,
     onVideo: resize,
+    modeAction: modeHUD.action,
     cycle(direction) {
-      if (!spectator || spectator.alive) return;
-      observation.cycle(spectator, roster, direction);
+      if (!spectator || (spectator.alive && !spectator.canWatch)) return;
+      if (!direction) observation.targetId = null;
+      else observation.cycle(spectator, roster, direction);
+      return observation.targetId != null;
     },
     raycast: (...args) => (sight ? sight(...args) : 0),
     send,
@@ -534,7 +538,9 @@ export function createArenaRound({
       }
       remotePlayers.clear();
       renderedView = null;
-      observation.reset();
+      if (newRound || !spectator?.canWatch) observation.reset();
+      // Clearing a live chat must also restore the controls it suspended.
+      input.chat.close();
       input.chat.reset();
       display.reset();
     }
@@ -566,7 +572,7 @@ export function createArenaRound({
     const key = [state.round, id, me.life, waiting, presentation.preserveFormInput ? null : me.form].join('/');
     const movementState = unpackMovementState(meData?.move);
     if (waiting || me.status !== 'alive' || !movementState) predictedBody = null;
-    else if (!predictedBody || key !== life || previousForm !== me.form) {
+    else if (!predictedBody || key !== life || previousForm !== me.form || meData.frozen) {
       predictedBody = { ...movementState, lifeId: me.life };
       movement.reset(predictedBody);
       movedAt = 0;
@@ -639,11 +645,11 @@ export function createArenaRound({
       camera.updateProjectionMatrix();
       return false;
     }
-    const observer = waiting || me.status !== 'alive';
     // Render, aim assistance and the server's hit query use the same pose.
     // Predict only the local body. Remote players and spectators retain server poses.
     const players = remotePlayers.samplePoses(performance.now(), roster.players);
     const target = observedPlayer(players);
+    const observer = waiting || me.status !== 'alive' || target.id !== id;
     const local = !observer && connected && predictedBody && t - lastFrame < 0.3;
     const pose = local ? { ...predictedBody, ...movement.render(predictedBody, (t - movedAt) * tickRate, dt) } : target;
     const eye = eyePosition({ ...pose, form: target.form, crouch: pose.height < 1.6 });
@@ -664,7 +670,7 @@ export function createArenaRound({
       0,
       'YXZ'
     );
-    modeView?.follow(pose, target);
+    modeView?.follow(pose, target, me, players);
     if (!waiting && spectator && roster) {
       display.radarFrame(
         roster,

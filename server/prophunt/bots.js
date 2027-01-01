@@ -1,6 +1,9 @@
 import { entityForm } from '../../shared/entity-forms.js';
+import { matchModes } from '../../shared/match-modes.js';
 import { clearLine, distance, eye } from '../engine/arena-world.js';
 import { follow } from '../engine/arena-navigation.js';
+
+const localCoverSeconds = matchModes.modes.prophunt.hideSeconds / 2;
 
 export const huntBotDefaults = Object.freeze({
   scanSeconds: 0.19,
@@ -9,7 +12,7 @@ export const huntBotDefaults = Object.freeze({
 
 // Dust II. Follow the streets through A, mid, the T market, tunnels and B.
 // Use real heights so the CT street below short isn't mistaken for the ledge.
-const circuit = [
+export const circuit = [
   [7, -3.1, -55], [23, -1, -54], [35, 0, -57],
   [28, 2.45, -65], [13, 2.45, -65], [10, 2.45, -51], [5, 0, -37],
   [-4, 0, -20], [0, 0, -10], [15, 0, -12], [24, 0, -24], [37, 0, -37],
@@ -18,6 +21,12 @@ const circuit = [
   [-48, 0, -52], [-41, 0, -66], [-34, 0, -54], [-19, -2.5, -53],
   [-10, -3, -41], [-25, -2.8, -36], [-10, -3, -32], [-11, -3, -53],
 ].map(([x, y, z]) => ({ x, y, z }));
+
+// Sweep the far market corner after the western ramp. These are inspection
+// detours, not reserved waypoints: props can still spawn in both areas.
+const marketCorner = { x: -46, y: 3, z: 21 };
+const listeningPosts = [...circuit, marketCorner, { x: -40, y: 0, z: -12 }];
+const flat = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 
 function memory(a, seed) {
   let state = seed >>> 0;
@@ -57,8 +66,9 @@ function patrol(a, m, nav) {
     return;
   }
   if (!m.goal) {
-    const p = circuit[m.start];
-    m.start = (m.start + m.step + circuit.length) % circuit.length;
+    const p = m.detour ?? circuit[m.start];
+    if (!m.detour) m.start = (m.start + m.step + circuit.length) % circuit.length;
+    m.detour = p.x === -32 && p.z === 11 ? marketCorner : null;
     m.goal = { ...p, fixed: true };
     m.deadline = a.now + 11;
   }
@@ -67,6 +77,19 @@ function patrol(a, m, nav) {
   m.goal = null;
   if (status === 'arrived') m.turnUntil = a.now + 1.2;
   else m.walkAt = a.now + 0.35;
+}
+
+// The same rounded, short-lived audio cue as a human hunter gets. Walk to
+// the nearest street, then look around. Only visible props can be targeted.
+function listen(a, m) {
+  if (!a.calls?.length || a.calls[0].at === m.heard) return;
+  m.heard = a.calls[0].at;
+  const clue = a.calls.reduce((p, q) => flat(q, a.body) < flat(p, a.body) ? q : p);
+  m.clue = clue;
+  m.turnUntil = 0;
+  const near = listeningPosts.reduce((p, q) => flat(q, clue) < flat(p, clue) ? q : p);
+  m.goal = { ...near, fixed: true };
+  m.deadline = a.now + 12;
 }
 
 function visible(origin, body, item, items) {
@@ -82,7 +105,7 @@ function visible(origin, body, item, items) {
 // IDs are opaque handles for matching successive visible samples only.
 // A motion clue preempts an ordinary inspection. Distance and bearing break
 // ties so neither the incoming order nor random aliases affect decisions.
-function observe(a, m, items, origin, { scanSeconds, probeRange }) {
+function observe(a, m, items, origin, { scanSeconds, probeRange }, inspected) {
   const now = a.now;
   m.scanAt = now + scanSeconds;
   for (const [id, sample] of m.seen) if (now - sample.at > 95) m.seen.delete(id);
@@ -90,15 +113,22 @@ function observe(a, m, items, origin, { scanSeconds, probeRange }) {
   for (const item of items) {
     const aim = visible(origin, a.body, item, items);
     if (!aim) continue;
-    const old = m.seen.get(item.id);
+    const old = m.seen.get(item.id) ?? inspected.get(item.id);
     const moved = old && distance(item, old) > 0.06;
     const { id, x, y, z } = item;
-    const sample = { x, y, z, at: now, motion: moved ? now + 1.6 : old?.motion, checked: old?.checked };
+    const sample = { x, y, z, at: now, motion: moved ? now + 2 : old?.motion };
+    if (moved && now > old.at && now - old.at < .5) {
+      sample.vx = (x - old.x) / (now - old.at);
+      sample.vz = (z - old.z) / (now - old.at);
+    }
     m.seen.set(id, sample);
     const moving = sample.motion > now;
-    if (!moving && (sample.checked || now < m.probeAt || aim.d > probeRange)) continue;
+    // Keep half the health budget in reserve for a chase or a fresh call.
+    const audible = m.clue && now - m.clue.at < 11 && flat(item, m.clue) < 3;
+    if (!moving && (inspected.has(id) || aim.d > probeRange ||
+        (!audible && (now < m.probeAt || a.state.hp <= 50)))) continue;
     if (m.lock && (!moving || m.lock.id === id || m.lock.moving)) continue;
-    const score = aim.d + (moving ? 0 : 30);
+    const score = aim.d + (moving ? 0 : audible ? 30 : 50);
     if (!best || score < best.score || (score === best.score && aim.yaw < best.yaw)) {
       best = { id, moving, score, yaw: aim.yaw };
     }
@@ -106,29 +136,34 @@ function observe(a, m, items, origin, { scanSeconds, probeRange }) {
   if (best) m.lock = { ...best, hp: a.state.hp, ready: now + (best.moving ? 0.18 : 0.4), shots: a.shots ?? 0 };
 }
 
-function hunt(a, m, nav, items, behavior) {
+function hunt(a, m, nav, items, behavior, inspected) {
+  listen(a, m);
   const origin = eye(a.body);
   const slot = a.kit?.slots[a.kit.slot];
   if (slot && !slot.ammo && !slot.reserve) a.input.slot = 1;
-  if (a.now >= m.scanAt && !a.body.ladderId) observe(a, m, items, origin, behavior);
+  if (a.now >= m.scanAt && !a.body.ladderId) observe(a, m, items, origin, behavior, inspected);
   const lock = m.lock;
   if (lock) {
     const item = items.find(p => p.id === lock.id);
     const aim = item && visible(origin, a.body, item, items);
     const sample = m.seen.get(lock.id);
     const moving = sample.motion > a.now;
-    // Hunters see their own miss penalty. Stop probing still scenery once
-    // the first bullet costs health, but keep tracking a visibly moving target.
-    const missed = !moving && a.state.hp < lock.hp;
+    // Stop immediately on a miss. A fresh movement sample may reacquire
+    // the prop, even if this hunter or their teammate checked it earlier.
+    const missed = a.state.hp < lock.hp || (!moving && inspected.has(lock.id));
     if (aim && !missed && a.now < lock.ready + (moving ? 0.85 : 0.47) && (a.shots ?? 0) - lock.shots < (moving ? 8 : 4)) {
-      a.input.yaw = aim.yaw;
+      // Extrapolate only the last pair of visible samples within the
+      // 5 Hz perception window. Never query the actor or its movement.
+      const lead = Math.min(.17, a.now - sample.at);
+      a.input.yaw = sample.vx != null && distance(item, sample) < .06 ?
+        Math.atan2(origin.x - sample.x - lead * sample.vx, origin.z - sample.z - lead * sample.vz) : aim.yaw;
       a.input.pitch = aim.pitch;
       a.input.fire = a.now >= lock.ready;
       return;
     }
     if (a.shots > lock.shots) {
-      sample.checked = true;
-      m.probeAt = a.now + 2.5 + m.random() * 2;
+      if (!moving && !inspected.has(lock.id)) inspected.set(lock.id, sample);
+      m.probeAt = a.now + 12 + m.random() * 5;
     }
     m.lock = null;
   }
@@ -145,6 +180,7 @@ function settle(a, m, active, remaining) {
 
 function hide(a, m, nav, items, active, remaining) {
   if (!nav) return;
+  if (!active && !m.startPad) m.startPad = { x: a.body.x, y: a.body.y, z: a.body.z };
   const hit = a.state.hp < m.hp;
   m.hp = a.state.hp;
   if (hit && active && !m.fleeing) {
@@ -152,8 +188,8 @@ function hide(a, m, nav, items, active, remaining) {
     m.fleeing = true;
     m.walkAt = a.now + 0.15;
   }
-  if (!active && remaining < 1.75) {
-    // Budget time for a last jump to land and horizontal velocity to decay.
+  if (!active && remaining < 6.5) {
+    // Leave the final five-second countdown clear after landing and braking.
     if (a.now >= m.walkAt || m.goal) settle(a, m, active, remaining);
     return;
   }
@@ -170,12 +206,16 @@ function hide(a, m, nav, items, active, remaining) {
   }
   if (!m.goal) {
     // Settle alongside a cluster without occupying another object's hull.
-    const range = active ? 8 + 15 * m.random() : 13 + 37 * m.random();
+    // After a long route times out, choose nearby cover on this floor
+    // instead of spending the second half of hiding crossing the map.
+    const hurry = !active && remaining <= localCoverSeconds;
+    const range = active ? 8 + 15 * m.random() : hurry ? 2 + 4 * m.random() : 13 + 37 * m.random();
     let cost = Infinity, anchor;
     for (const p of items) {
       const d = distance(a.body, p);
-      if (d < 5) continue;
-      const score = Math.abs(d - range) + (p.form === a.form ? 0 : 3);
+      if (hurry ? d < 1 || distance(m.startPad, p) < 7 : d < 5) continue;
+      const score = Math.abs(d - range) + (p.form === a.form ? 0 : 3) +
+        (hurry ? Math.abs(p.y - a.body.y) * 4 : 0);
       if (score < cost || (score === cost && p.x < anchor.x)) {
         cost = score;
         anchor = p;
@@ -192,7 +232,7 @@ function hide(a, m, nav, items, active, remaining) {
     // Try to match the neighbouring prop after settling, with the same
     // limited reroll budget and cooldown as human players.
     if (!active) m.disguise = anchor.form;
-    m.deadline = a.now + (active ? 8 : 20);
+    m.deadline = a.now + (active || hurry ? 8 : remaining - localCoverSeconds);
     if (active && a.now >= (a.formReadyAt ?? 0)) a.input.skill = true;
   }
   const status = travel(a, m, nav, 0.48);
@@ -201,14 +241,14 @@ function hide(a, m, nav, items, active, remaining) {
     if (a.input.jump && a.route.points[a.route.index].y < a.body.y - 0.5) a.input.jump = false;
     return;
   }
-  if (status === 'arrived') settle(a, m, active, remaining);
+  if (status === 'arrived' && (active || a.body.grounded)) settle(a, m, active, remaining);
   else {
     m.goal = null;
     m.walkAt = a.now + 0.5;
   }
 }
 
-export function huntBotInput(a, { nav, world, phase, remaining, now, seed, behavior = huntBotDefaults }) {
+export function huntBotInput(a, { nav, world, phase, remaining, now, seed, behavior = huntBotDefaults, inspected }) {
   a.now = now;
   a.input = { yaw: a.body.yaw, pitch: a.body.pitch, forward: 0, right: 0, fire: false };
   if (phase !== 'active' && (phase !== 'warmup' || a.state.role !== 'hider')) return;
@@ -218,5 +258,5 @@ export function huntBotInput(a, { nav, world, phase, remaining, now, seed, behav
   }
   const items = world?.items ?? [];
   if (a.state.role === 'hider') hide(a, a.hunt, nav, items, phase === 'active', remaining);
-  else hunt(a, a.hunt, nav, items, behavior);
+  else hunt(a, a.hunt, nav, items, behavior, inspected ?? (a.hunt.inspected ??= new Map()));
 }

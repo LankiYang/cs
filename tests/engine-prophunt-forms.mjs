@@ -3,7 +3,7 @@ import test from 'node:test';
 import { dustTests } from './fixtures/dust-hunt.mjs';
 import { Box3, Scene } from 'three';
 import { EntityViews } from '../client/entity-views.js';
-import { entityForm, huntForms } from '../shared/entity-forms.js';
+import { entityForm, huntForms, maxSceneProps } from '../shared/entity-forms.js';
 import { isHullClear } from '../shared/physics.js';
 import { overlapsProp } from '../shared/prop-collision.js';
 import { ArenaMatch } from '../server/engine/arena-match.js';
@@ -39,8 +39,8 @@ test('Dust II places varied scenery clear of spawn pads and ladders', dustTests,
       }
     }
     const { items } = match.sceneProps;
-    assert.equal(items.length, 54);
-    for (const form of huntForms) assert.equal(items.filter(p => p.form === form.id).length, 6);
+    assert.equal(items.length, 90);
+    for (const form of huntForms) assert.equal(items.filter(p => p.form === form.id).length, 5);
     for (const p of items) {
       const form = entityForm(p.form);
       assert.ok(isHullClear(p, form.height, form));
@@ -161,6 +161,28 @@ test('bounded instanced draws cover all props and release every shared resource 
   assert.equal(released, resources.size);
 });
 
+test('stationary props reuse their matrices while moving and disappearing props update bounds', () => {
+  const scene = new Scene(), views = new EntityViews(scene);
+  const fixed = { id: '1', form: 'waterTank', x: 1.13, y: .37, z: -9.2 };
+  const moving = { ...fixed, id: '2', form: 'paintPail' };
+  const extra = { ...moving, id: '3', x: 15 };
+  views.sync([fixed, moving, extra]);
+  const [tank, pails] = scene.children;
+  const version = pails.instanceMatrix.version, fixedVersion = tank.instanceMatrix.version;
+  assert.ok(new Box3().setFromObject(pails).max.x > 15);
+  views.sync([{ ...fixed }, moving, extra]);
+  assert.equal(pails.instanceMatrix.version, version);
+  moving.x = -9;
+  views.sync([fixed, moving, extra]);
+  assert.ok(new Box3().setFromObject(pails).min.x < -9);
+  assert.equal(pails.instanceMatrix.version, version + 1);
+  views.sync([fixed, moving]);
+  assert.ok(new Box3().setFromObject(pails).max.x < -8);
+  assert.deepEqual(pails.instanceMatrix.updateRanges, [{ start: 0, count: 16 }]);
+  assert.equal(tank.instanceMatrix.version, fixedVersion);
+  views.dispose();
+});
+
 test('Dust II shares one contact pass and releases grounded, airborne and removed props', dustTests, () => {
   const scene = new Scene(), views = new EntityViews(scene);
   let attached = 0;
@@ -171,6 +193,15 @@ test('Dust II shares one contact pass and releases grounded, airborne and remove
   assert.equal(scene.children.length, huntForms.length + 1);
   const contact = scene.children.find(mesh => mesh.material.transparent);
   assert.equal(contact.count, props.length);
+  const version = contact.instanceMatrix.version;
+  views.sync(props);
+  assert.equal(contact.instanceMatrix.version, version);
+  // Even a room full of identical silhouettes must not drop the last player
+  // or their contact shadow when the scenery and decoy pool is full.
+  const full = Array.from({ length: maxSceneProps + 8 }, (_, i) => ({ ...props[0], id: String(i) }));
+  views.sync(full);
+  assert.equal(contact.count, full.length);
+  assert.equal(scene.children.find(mesh => !mesh.material.transparent).count, full.length);
   let disposed = 0;
   for (const asset of [contact, contact.geometry, contact.material])
     asset.addEventListener('dispose', () => disposed++);

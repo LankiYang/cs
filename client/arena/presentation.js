@@ -72,7 +72,7 @@ export function arenaFrame({ mode, presentation = mode && arenaPresentation(mode
   };
 }
 
-export function arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised, hunt }) {
+export function arenaTouchActions({ kit, weapon, alive, canCycle, watching, warm, action, near, disguised, hunt }) {
   const slot = { hidden: !kit };
   return {
     buy: { hidden: !alive, disabled: !warm },
@@ -100,9 +100,14 @@ export function arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, 
         kind: hunt?.callDelay ? 'cooldown' : undefined, disabled: warm || !!hunt?.callDelay },
       reload: { label: hunt?.formDelay ? '变形 ' + hunt.formDelay + 's' : '变形 ×' + (hunt?.rerolls ?? 0),
         kind: hunt?.formDelay ? 'cooldown' : undefined, disabled: !hunt?.rerolls || !!hunt?.formDelay, required: true },
-      interact: { label: hunt?.frozen ? '解锁' : '固定' },
+      interact: { label: hunt?.frozen ? '解锁' : '锁定', required: true },
+      ...(hunt?.frozen && canCycle && {
+        primary: { label: watching ? '下一位' : '观战', ariaLabel: '观战队友', required: true },
+        secondary: { label: '回自己', ariaLabel: '返回自己视角', hidden: !watching, required: watching },
+      }),
+      ...(watching && { fire: { hidden: true }, altFire: { hidden: true }, reload: { hidden: true } }),
       inspect: { ...action, ...(hunt?.placing && { label: '取消', ariaLabel: '取消分身' }),
-        disabled: !!hunt?.waiting || (!!hunt?.clone && !hunt?.placing) },
+        hidden: !!watching, disabled: !!hunt?.waiting || (!!hunt?.clone && !hunt?.placing) },
     }),
   };
 }
@@ -126,7 +131,7 @@ export function handleArenaNotice({ code, message }, shop, notice) {
 const items = { grenade: '手雷', ammo: '备用弹药', power: '强化弹药' };
 export const itemName = (key) => items[key] || key.toUpperCase();
 
-export function arenaInteraction({ presentation, state, me, spec, meData, kit, alive, waiting, touch, bind }) {
+export function arenaInteraction({ presentation, state, me, spec, meData, kit, alive, waiting, touch, bind, watching, canCycle }) {
   const warm = state.phase === 'warmup';
   const now = state.time;
   const nearest = state.drops.reduce(
@@ -154,6 +159,6 @@ export function arenaInteraction({ presentation, state, me, spec, meData, kit, a
                 : kit?.power > now
                   ? '强化弹药 ' + Math.ceil(kit.power - now) + 's'
                   : '';
-  const prompt = presentation.prompt?.(state, me, meData, touch, bind) ?? (hint || supply);
+  const prompt = presentation.prompt?.(state, me, meData, touch, bind, watching, canCycle) ?? (hint || supply);
   return { prompt, skill, near, disguised };
 }

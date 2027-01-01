@@ -39,10 +39,13 @@ export class MatchView {
       const yaw=killer?Math.atan2(-dx,-dz):player.yaw;
       this.deathPose={x:player.x,y:player.y,z:player.z,startYaw:player.yaw,startPitch:player.pitch,yaw,pitch:killer?Math.atan2(killer.y+1.35-(player.y+.65),Math.max(.1,Math.hypot(dx,dz))):.12};
     }
-    if (player?.alive) { this.targetId = null; this.deathPose=null; this.bombPose=null; }
+    if (player?.alive) {
+      if (!player.canWatch) this.targetId = null;
+      this.deathPose=null; this.bombPose=null;
+    }
     this.wasAlive = player?.alive ?? null;
     const candidates = this.candidates(player, snapshot);
-    if (!candidates.some(p => p.id === this.targetId)) this.targetId = candidates[0]?.id ?? null;
+    if (!candidates.some(p => p.id === this.targetId)) this.targetId = player?.alive ? null : candidates[0]?.id ?? null;
     return { died, respawned, spectating: this.spectating(player, snapshot, now) };
   }
   deathCamera(now){
@@ -69,7 +72,12 @@ export class MatchView {
     this.bombPose=best;return best;
   }
   candidates(player, snapshot) {
-    if (!player || player.alive) return [];
+    if (!player) return [];
+    if (player.alive) {
+      // A locked disguise can opt in and return without entering the death camera.
+      if (!player.canWatch || snapshot?.mode !== 'prophunt' || player.role !== 'hider') return [];
+      return snapshot.players.filter(p => p.alive && p.id !== player.id && p.role === 'hider' && p.form);
+    }
     if (snapshot?.mode === 'infection' || snapshot?.mode === 'prophunt') {
       // A late joiner has no team until the next round. Eliminated players watch allies only.
       return snapshot.players.filter(p => p.alive && (player.waiting || (p.id !== player.id && p.team === player.team)));
@@ -89,7 +97,11 @@ export class MatchView {
   cycle(player, snapshot, direction = 1) {
     const candidates = this.candidates(player, snapshot);
     if (!candidates.length) return;
-    const index = Math.max(0, candidates.findIndex(p => p.id === this.targetId));
+    const index = candidates.findIndex(p => p.id === this.targetId);
+    if (index < 0) {
+      this.targetId = candidates[direction > 0 ? 0 : candidates.length - 1].id;
+      return;
+    }
     this.targetId = candidates[(index + direction + candidates.length) % candidates.length].id;
   }
 }

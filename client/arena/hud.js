@@ -41,11 +41,12 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       Math.floor(state.remaining / 60) + ':' + String(state.remaining % 60).padStart(2, '0')
     );
     const status = presentation.status(state, me, waiting, wins, totalRounds, meData);
-    const phaseText = overlay ? overlay.update(status) : status.phase;
+    const phaseText = overlay ? overlay.update(status, input, touch) : status.phase;
     if (!overlay) text('phase', phaseText);
 
     const { viewer, snapshot } = arenaFrame({ presentation, mode, state, me, kit, waiting, room, teamOf });
     const { players } = snapshot;
+    if (status.canWatch) viewer.canWatch = true;
     $('hud').classList.toggle('is-dead', !viewer.alive);
     $('hud').classList.toggle('melee-only', !kit);
     display.updateFrame(snapshot, viewer, {
@@ -58,16 +59,16 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       } : presentation.unarmed(me, spec, meData),
     });
     sync(viewer, snapshot);
-    const watching = viewer.alive ? null : players.find((p) => p.id === observation.targetId);
+    const watching = players.find((p) => p.id === observation.targetId);
     text(
       'identity',
       watching
-        ? '观战 #' + watching.id + '　' + config.catalog[watching.role].name
+        ? '观战 #' + watching.id + '　' + (viewer.alive ? presentation.unarmed(watching).weapon : config.catalog[watching.role].name)
         : waiting
           ? '观战席'
           : presentation.identity(me, spec)
     );
-    const canCycle = !viewer.alive && observation.candidates(viewer, snapshot).length > 1;
+    const canCycle = observation.candidates(viewer, snapshot).length > (viewer.alive ? 0 : 1);
     if (!$('scoreboard').hidden) {
       const boardValue = p => presentation.boardValue(p, state);
       display.updateScoreboard(snapshot, viewer, null, {
@@ -91,7 +92,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
     if ($('hud').dataset.side !== side) $('hud').dataset.side = side;
     $('round-time').classList.toggle('danger', !warm && state.remaining <= 20);
     const { prompt, skill, near, disguised } = arenaInteraction({
-      presentation, state, me, spec, meData, kit, alive, waiting, touch, bind: input.bind,
+      presentation, state, me, spec, meData, kit, alive, waiting, touch, bind: input.bind, watching, canCycle,
     });
     $('interact-prompt').hidden = !prompt;
     text('interact-text', prompt);
@@ -103,6 +104,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
       kit,
       alive,
       canCycle,
+      watching: !!watching,
       warm,
       winner: state.winner,
       action: skill,
@@ -114,6 +116,7 @@ export function mountArenaHUD({ display, modeLabel, mode, presentation, world, o
 
   return {
     render,
+    action: overlay?.action,
     locate: overlay?.locate,
     finish: overlay?.finish,
     dispose() {

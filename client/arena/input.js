@@ -33,11 +33,13 @@ import { preferences } from '../persistence.js';
 
 const $ = (id) => document.getElementById(id);
 const settingsKey = 'dust2.cs-settings.v1';
+const disguiseSkills = new Set(['fire', 'altFire', 'reload', 'inspect']);
 export function controls({
   audio,
   music,
   onVideo,
   cycle,
+  modeAction,
   send,
   unlock,
   zoomed,
@@ -129,6 +131,7 @@ export function controls({
     storage: preferences,
     requireTrusted: true, onUntrusted,
     enabled: (action, event) => {
+      if (watchingAlly && disguiseSkills.has(action)) return false;
       if (!active || chat.opened || resetting || !ui?.element.hidden || $('touch-layout-editor')?.hidden === false)
         return false;
       if (
@@ -171,6 +174,16 @@ export function controls({
       }
       if (!live()) return;
       if (observing && spectatorAction(action, pressed, cycle)) return;
+      if (pressed && $('scoreboard').hidden && modeAction?.(action, source)) return;
+      if (canWatch && ['primary', 'secondary', 'nextWeapon', 'previousWeapon'].includes(action)) {
+        if (pressed) {
+          // Switch the input gate with the camera, without waiting for the
+          // next snapshot. A held skill must not retrigger on returning.
+          watchingAlly = cycle(action === 'secondary' ? 0 : action === 'previousWeapon' ? -1 : 1);
+          if (watchingAlly) keys.cancelActions(disguiseSkills);
+        }
+        return;
+      }
       const zoom = action === 'altFire' && scopeGesture(gun, scope, settings.holdToZoom, source, pressed);
       if (zoom) {
         if (zoom.hold || (pressed && zoomed())) scope = zoom.level;
@@ -222,7 +235,7 @@ export function controls({
       if (touch) refreshMouse();
     },
     onLook(d) {
-      if (!live()) return;
+      if (!live() || watchingAlly) return;
       motion.manualLook(d);
       angles.yaw += d.yaw;
       angles.pitch = Math.max(-1.48, Math.min(1.48, angles.pitch + d.pitch));
@@ -462,6 +475,7 @@ export function controls({
     refreshMouse();
   }
   function apply(dx, dy, scale = 1) {
+    if (watchingAlly) return;
     moveLook(
       angles,
       dx,
@@ -519,24 +533,26 @@ export function controls({
     const enabled = live();
     angles.yaw = Math.atan2(Math.sin(angles.yaw), Math.cos(angles.yaw));
     const { fire2, interact, reload, ...frame } = fpsInput(keys, touch, {
-      ...angles, recoil, moving: enabled, combat: enabled, equipment: enabled,
+      ...angles, recoil, moving: enabled, combat: enabled && !watchingAlly, equipment: enabled,
     });
     const zoom = scopeLevel();
     return {
       ...frame,
       ...(zoom > 1 ? { zoomLevel: 2 } : {}),
       alt: gun?.zoomFovs?.length > 1 ? zoom > 0 : fire2,
-      skill: !!skill && enabled && keys.down('inspect'),
+      skill: !!skill && enabled && !watchingAlly && keys.down('inspect'),
       throw: enabled && (keys.down('utility') || keys.down('drop')),
       use: interact,
       reload,
       slot: desired,
     };
   }
-  let lastState,
+  let lastState, canWatch = false, watchingAlly = false,
     observing = false;
-  function update({ kit, alive, canCycle, warm, winner, action, near, disguised, hunt }) {
+  function update({ kit, alive, canCycle, watching, warm, winner, action, near, disguised, hunt }) {
     observing = !alive;
+    canWatch = !!(alive && hunt?.frozen && canCycle);
+    watchingAlly = canWatch && watching;
     hasKit = !!kit;
     skill = action;
     if (kit) slot = kit.slot;
@@ -547,6 +563,7 @@ export function controls({
       weapon,
       alive,
       canCycle,
+      watchingAlly,
       slot,
       warm,
       winner,
@@ -565,19 +582,20 @@ export function controls({
       weapon,
       alive,
       slot: kit ? slot + 1 : 3,
-      slots: kit ? [1, 2, 3, 4] : [],
+      slots: kit ? [1, 2, 3, 4] : canWatch ? [1, 2] : [],
       combat: alive && (disguised || !warm) && !winner && !hunt?.waiting && !hunt?.blind,
-      moving: alive && !winner && !hunt?.waiting && !(hunt && hasKit && (warm || hunt.blind)),
+      moving: alive && !winner && !hunt?.waiting && !hunt?.frozen && !(hunt && hasKit && (warm || hunt.blind)),
       equipment: alive && (hasKit || disguised) && !hunt?.waiting && !(hunt && winner),
       spectator: !alive,
       canCycle,
       actions: {
-        ...arenaTouchActions({ kit, weapon, alive, canCycle, warm, action, near, disguised, hunt }),
+        ...arenaTouchActions({ kit, weapon, alive, canCycle, watching: watchingAlly, warm, action, near, disguised, hunt }),
         chatTeam: { hidden: !radioEnabled },
       },
     });
   }
   return {
+    get active() { return live() && $('scoreboard').hidden; },
     angles,
     settings,
     packet,

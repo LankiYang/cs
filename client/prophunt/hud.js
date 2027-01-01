@@ -1,3 +1,7 @@
+import { createHuntPractice } from './practice.js';
+
+const practiceKeys = ['primary', 'secondary', 'knife'];
+
 function setText(element, value) {
   if (element.textContent !== value) element.textContent = value;
 }
@@ -27,6 +31,7 @@ export function createHuntHUD(hud, phase) {
   const caption = part('span', 'hunt-stage');
   const track = part('i', 'hunt-progress');
   const recap = part('div', 'hunt-recap');
+  const practice = createHuntPractice(hud);
   phase.append(caption, track);
   banner.append(recap);
   let previous, previousProgress;
@@ -36,7 +41,15 @@ export function createHuntHUD(hud, phase) {
     } else if (identity.dataset[name]) delete identity.dataset[name];
   }
   return {
-    update(status) {
+    action(action, source) {
+      const index = practiceKeys.indexOf(action);
+      return index >= 0 && !source.startsWith('Virtual:') && practice.pick(index);
+    },
+    update(status, input, touch) {
+      practice.update({
+        round: status.round, active: status.practice, paused: !input.active, touch,
+        bindings: status.practice && !touch ? practiceKeys.map(input.bind) : undefined,
+      });
       setText(caption, status.phase);
       if (previousProgress !== status.progress) {
         track.style.transform = 'scaleX(' + status.progress / 100 + ')';
@@ -67,6 +80,7 @@ export function createHuntHUD(hud, phase) {
       return status.phase;
     },
     dispose() {
+      practice.dispose();
       recap.remove();
       banner.classList.remove('hunt-ended');
       hud.classList.remove('hunt-intro');

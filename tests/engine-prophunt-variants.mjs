@@ -15,12 +15,12 @@ import { huntRules } from '../shared/prophunt.js';
 
 const map = await loadMap('depot');
 const hp = {
-  streetJar: 25, basket: 25, clayPot: 25,
-  acUnit: 50, supplyCrate: 50, gasCylinder: 50,
-  oilDrum: 100, tireStack: 100, timberCrate: 100,
+  streetJar: 25, basket: 25, clayPot: 25, paintPail: 25, marketFruit: 25, campCooler: 25,
+  acUnit: 50, supplyCrate: 50, gasCylinder: 50, cableReel: 50, parcelStack: 50, streetHydrant: 50,
+  oilDrum: 100, tireStack: 100, timberCrate: 100, wasteBin: 100, cementBags: 100, waterTank: 100,
 };
 
-test('the disguise pool offers three distinct choices per health tier', () => {
+test('the disguise pool offers six distinct choices per health tier', () => {
   assert.deepEqual(huntForms.map(f => f.id).sort(), Object.keys(hp).sort());
 });
 

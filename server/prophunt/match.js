@@ -29,6 +29,7 @@ function seatState(id, priority) {
 
 // Clear control state on handoff, preserving the same life, ammo and disguise.
 function transfer(a, bot, disconnectedAt) {
+  if (!a.spec.gun && bot) a.anchored = false;
   a.bot = bot;
   a.state.disconnectedAt = disconnectedAt;
   a.input = {};
@@ -37,7 +38,7 @@ function transfer(a, bot, disconnectedAt) {
   a.route = a.pending = a.botTarget = a.hunt = null;
   a.huntHit = null;
   a.miss = null;
-  a.changeNext = a.lastFlash = a.lastCall = a.toggleFreeze = false;
+  a.changeNext = a.lastFlash = a.lastCall = a.lastUse = a.toggleFreeze = false;
   a.lastInput = a.lastSeq = -1;
 }
 
@@ -76,6 +77,8 @@ export class PropHuntMatch extends ArenaMatch {
     this.roll = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 4294967296;
     this.onCombat = onCombat;
     this.botViews = new WeakMap();
+    // Only the two hunters share cleared sightings, for this round alone.
+    this.inspected = new Map();
     // Keep frozen hunters out of the third-person camera at spawn. Swap ends
     // on rotation. Both sides always retain the same set of safe spawn pads.
     if (this.map.spawnGroups) {
@@ -103,7 +106,7 @@ export class PropHuntMatch extends ArenaMatch {
     a.start = { x: b.x, y: b.y, z: b.z };
   }
   prepareSeat(a) {
-    a.changeNext = a.lastFlash = a.lastCall = a.toggleFreeze = false;
+    a.changeNext = a.lastFlash = a.lastCall = a.lastUse = a.toggleFreeze = false;
     a.hunt = null;
     a.anchored = a.spec.gun === true && this.state.phase === 'warmup';
     a.blindUntil = a.scans = 0;
@@ -144,7 +147,10 @@ export class PropHuntMatch extends ArenaMatch {
       return super.applyInput(a, { seq, yaw, pitch, slot, use });
     }
     if (!a.spec.gun) {
-      if (i.use && !a.input.use) a.toggleFreeze = true;
+      // A stale movement packet is cleared after 12 ticks. It must not turn a
+      // held key into another press, or lose a tap between simulation steps.
+      if (i.use && !a.lastUse) a.toggleFreeze = !a.toggleFreeze;
+      a.lastUse = i.use;
       if (i.fire && !a.lastFlash) a.edges.flash = true;
       if (i.alt && !a.lastCall) a.edges.call = true;
       a.lastFlash = i.fire;
@@ -233,7 +239,7 @@ export class PropHuntMatch extends ArenaMatch {
     }
     huntBotInput(a, {
       nav, world: view, phase: this.state.phase, remaining: this.state.deadline - a.now,
-      now: a.now, seed: this.seed, behavior: this.behavior,
+      now: a.now, seed: this.seed, behavior: this.behavior, inspected: a.spec.gun ? this.inspected : null,
     });
     if (!a.spec.gun) {
       a.input.fire = a.input.alt = a.input.throw = false;
@@ -278,9 +284,10 @@ export class PropHuntMatch extends ArenaMatch {
       });
       if (result === 'eliminate') {
         t.foundAt = now;
+        t.anchored = false;
         clearClone(this, t);
       }
-      if (result === 'hit') applyHitImpulse(t, c, a, now, false);
+      if (result === 'hit' && !t.anchored) applyHitImpulse(t, c, a, now, false);
     }
   }
   finish(winner) {
@@ -297,7 +304,7 @@ export class PropHuntMatch extends ArenaMatch {
     if (this.state.phase === 'warmup' && now >= this.state.deadline) {
       this.state.phase = 'active';
       this.state.deadline = now + searchSeconds;
-      for (const a of this.actors.values()) a.anchored = false;
+      for (const a of this.actors.values()) if (a.spec.gun) a.anchored = false;
       revealDisguises(this);
     }
     const released = this.state.phase === 'active';

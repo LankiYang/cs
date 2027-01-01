@@ -26,7 +26,7 @@ export function prepareDisguise(match, a) {
   a.formHint = '';
   const options = { form: huntForms[Math.floor((match.roll?.() ?? 0) * huntForms.length)].id, visibleTo: hidden };
   a.state.maxHp = a.state.hp = huntHp[options.form];
-  Object.assign(a, { rerolls: huntRules.rerolls, flashes: 1, flashReady: 0, stillAt: 0,
+  Object.assign(a, { rerolls: huntRules.rerolls, flashes: 1, flashReady: 0,
     nextCall: huntRules.tauntEvery + matchModes.modes.prophunt.hideSeconds, callReady: 0 });
   if (!match.setEntityView(a.id, options)) {
     match.relocate(a);
@@ -55,7 +55,7 @@ function tryForm(match, a, form, visibleTo) {
   // An uneven street may require a few millimetres of vertical clearance
   // for a wider base. Never nudge through a wall, a ceiling or another prop.
   const b = a.body;
-  if (!b?.grounded || !match.fitsForm(a, form) || isHullClear(b, form.height, form)) return false;
+  if (a.anchored || !b?.grounded || !match.fitsForm(a, form) || isHullClear(b, form.height, form)) return false;
   const foot = supportedFootY(b, form.height, form, .04);
   if (foot === null || foot <= b.y || !isHullClear({ ...b, y: foot }, b.height, entityForm(a.form))) return false;
   const before = b.y;

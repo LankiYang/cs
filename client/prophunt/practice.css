@@ -1,0 +1,147 @@
+.prophunt #hunt-practice {
+  --gap: clamp(6px, 1.45vh, 12px);
+  position: fixed;
+  top: 52%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 36;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  box-sizing: border-box;
+  width: min(456px, 64vw, max(308px, 85vh));
+  padding: var(--gap);
+  border-top: 2px solid #99d8ff;
+  background: linear-gradient(118deg, #101f2df5, #0d1722f5);
+  box-shadow: 0 8px 26px #02070d50;
+  color: #dce8f0;
+  font: 600 clamp(12px, 2.1vh, 16px)/1.5 system-ui;
+  pointer-events: none;
+}
+.prophunt #hunt-practice[hidden],
+.prophunt #hud[hidden] + #hunt-practice {
+  display: none;
+}
+.prophunt:has(#scoreboard:not([hidden])) #hunt-practice {
+  display: none;
+}
+/* Keep the pointer-lock fallback help clear of both the hunter prompt
+   and the item cards on desktop. */
+body.prophunt:not(.touch-device):has(#hunt-practice:not([hidden])) #hud #toast {
+  top: 70% !important;
+  width: max-content;
+  padding: 5px 10px;
+}
+#hunt-practice > div {
+  grid-column: 1 / -1;
+  padding: 0 .2em;
+}
+#hunt-practice strong {
+  margin-left: .25em;
+  color: #ffe095;
+  font-size: 1.15em;
+}
+#hunt-practice .practice-score {
+  float: right;
+  line-height: 1.75;
+  color: #99d8ff;
+  font-variant-numeric: tabular-nums;
+}
+#hunt-practice button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(66px, 21vh, 130px);
+  padding: 0;
+  border: 1px solid #ffffff30;
+  border-radius: 2px;
+  background: radial-gradient(ellipse at 50% 65%, #456073, #233444);
+  color: #edf7ff;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#hunt-practice canvas {
+  position: absolute;
+  width: 78%;
+  height: 80%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(2px 4px 2px #0006);
+}
+#hunt-practice kbd:not(:empty),
+#hunt-practice button span:not(:empty) {
+  position: absolute;
+  background: #0b1824da;
+  color: inherit;
+}
+#hunt-practice kbd:not(:empty) {
+  top: 4px;
+  left: 4px;
+  min-width: 1.4em;
+  z-index: 1;
+  padding: 0 .2em;
+  font: inherit;
+  font-size: .85em;
+}
+#hunt-practice button span:not(:empty) {
+  inset: auto 0 0;
+  line-height: 1.8;
+  font-size: .88em;
+}
+#hunt-practice button.correct {
+  color: #89ffcd;
+  border-color: currentColor;
+}
+#hunt-practice button.missed {
+  color: #ffb6ab;
+  border-color: currentColor;
+}
+@media (hover: hover) {
+  #hunt-practice button:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+}
+@media (orientation: portrait) {
+  .prophunt #hunt-practice {
+    width: min(456px, 90vw);
+    font-size: clamp(11px, 3.5vw, 16px);
+  }
+  #hunt-practice button {
+    height: min(26vw, 14vh);
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  .prophunt.touch-device #hunt-practice {
+    --gap: 4px;
+    top: max(calc(99px + var(--safe-top, 0px)), 36vh);
+    transform: translateX(-50%);
+  }
+  .touch-device #hunt-practice button {
+    height: clamp(44px, calc(100vh - 240px - var(--safe-top, 0px) - var(--safe-bottom, 0px)), 21vh);
+  }
+}
+@media (orientation: landscape) and (max-height: 350px) {
+  .prophunt.touch-device #hunt-practice {
+    grid-template-columns: 1.35fr repeat(3, minmax(0, 1fr));
+    width: min(62vw, 360px);
+    align-items: center;
+    top: max(calc(98px + var(--safe-top, 0px)), 39vh);
+    font-size: 11px;
+  }
+  #hunt-practice > div {
+    grid-column: auto;
+    text-align: center;
+    line-height: 1.2;
+  }
+  #hunt-practice strong {
+    display: block;
+    margin: 1px 0;
+  }
+  #hunt-practice .practice-score {
+    float: none;
+    line-height: 1.2;
+  }
+}

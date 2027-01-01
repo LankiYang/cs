@@ -3,7 +3,19 @@ import { EntityViews } from '../entity-views.js';
 import { raycastWorld } from '../../shared/physics.js';
 import { huntRules as rules } from '../../shared/prophunt.js';
 
-// The local shape follows prediction. It is never inserted into the local collision list.
+// Only stationary or eliminated viewers receive named allies. Draw them
+// from the same interpolated poses as the camera, outside the scenery batch.
+export function visibleDisguises(poses, me, target, pose, showTarget) {
+  const items = [];
+  for (const player of poses) {
+    if (player.role !== 'hider' || player.status !== 'alive' || !player.form) continue;
+    if (player.id === target.id) {
+      if (showTarget) items.push({ id: player.id, form: player.form, x: pose.x, y: pose.y, z: pose.z });
+    } else items.push(player.id === me.id ? me : player);
+  }
+  return items;
+}
+
 export function huntView({ world, camera, tone, T }) {
   const body = new EntityViews(world);
   const back = new T.Vector3();
@@ -12,10 +24,9 @@ export function huntView({ world, camera, tone, T }) {
   mask.hidden = true;
   document.getElementById('hud').append(mask);
   const markers = [];
-  let showing = false, heard = -1, round, selfId;
+  let showing = false, heard = -1, round;
   return {
     frame(state, me, data) {
-      selfId = me.id;
       if (round !== state.round) { round = state.round; heard = -1; }
       const blind = Math.ceil(data?.blind || state.hunt?.concealed || 0);
       mask.hidden = !!state.winner || !blind;
@@ -48,7 +59,7 @@ export function huntView({ world, camera, tone, T }) {
         tone(620, 0.24, 0.16);
       }
     },
-    follow(pose, target) {
+    follow(pose, target, me, players) {
       if (!target.form || target.status !== 'alive') {
         if (showing) body.clear();
         showing = false;
@@ -67,8 +78,9 @@ export function huntView({ world, camera, tone, T }) {
         const pitch = Math.atan2(centre - y, Math.hypot(x - pose.x, z - pose.z));
         camera.rotation.x = Math.min(camera.rotation.x, pitch + .11);
       }
-      if (length > 0.8 && target.id === selfId) {
-        body.sync([{ id: 'self', form: target.form, x: pose.x, y: pose.y, z: pose.z }]);
+      const visible = visibleDisguises(players, me, target, pose, length > 0.8);
+      if (visible.length) {
+        body.sync(visible);
         showing = true;
       } else if (showing) {
         body.clear();

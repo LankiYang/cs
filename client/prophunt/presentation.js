@@ -11,7 +11,7 @@ export const huntLoading = {
   team: '猎人 / 躲藏者',
   equipment: '两局轮换',
   wordmark: '随时随地CS',
-  tip: '躲藏者可变形、放分身。猎人打空扣血，小心辨认。',
+  tip: '躲藏者可变形、放分身。猎人打空一次扣 ' + rules.missDamage + ' 点生命。',
   summary: '最多 8 人 · 两局轮换 · 躲藏 ' + hideSeconds + ' 秒，搜寻 ' + searchSeconds + ' 秒',
 };
 
@@ -33,7 +33,7 @@ export function huntControls(data, state) {
   };
 }
 
-export function huntPrompt(state, me, personal, touch, bind) {
+export function huntPrompt(state, me, personal, touch, bind, watching, canCycle) {
   if (state.hunt?.waiting || !personal || me.status !== 'alive' || state.winner) return '';
   const warm = state.phase === 'warmup';
   const approach = delay(rules.switchAt, state.time);
@@ -44,7 +44,8 @@ export function huntPrompt(state, me, personal, touch, bind) {
     if (warm) {
       if (state.remaining <= 5) return '准备出发　' + state.remaining;
       if (state.time < 8) return '你是猎人 · 倒计时结束后出发';
-      const tip = Math.floor((state.time - 8) / 7) % 4;
+      // Fit the four tips between the role introduction and final countdown.
+      const tip = Math.floor((state.time - 8) * 4 / (hideSeconds - 8 - 5));
       if (tip === 1) return '仔细辨认 · 打空一次扣 ' + rules.missDamage + ' 点生命';
       if (tip === 2) return '每分钟听声辨位 · 靠近才听得见';
       return key('interact', '换出发点') + (tip === 3 ? ' · 和队友分路搜寻' : ' · 留意会移动的物品');
@@ -61,9 +62,13 @@ export function huntPrompt(state, me, personal, touch, bind) {
     if (state.time < hideSeconds + 4) return '开始搜寻 · 打空扣 ' + rules.missDamage + ' 点生命';
     return personal.scans ? key('utility', '投掷扫描雷') + ' ×' + personal.scans : '';
   }
+  if (personal.frozen && watching) {
+    const back = key('secondary', '回自己');
+    return (touch ? '观战中 · 点「回自己」返回' : key('primary', '下一位') + '　' + back + '　' + key('interact', '解锁返回'));
+  }
   if (warm && state.remaining <= 5) return '猎人即将出发　' + state.remaining;
   if (!warm && approach && approach <= 8) return '即将自动换形　' + approach;
-  if (personal.placing) return '移开留下分身 · ' + key('inspect', '取消');
+  if (personal.placing) return (personal.frozen ? key('interact', '解锁后移开') : '移开') + '留下分身 · ' + key('inspect', '取消');
   if (personal.formHint) return personal.formHint;
   if (!warm && call && call < state.remaining && call <= 6) return '即将自动鸣叫　' + call;
   if (!warm && state.time < hideSeconds + 4) return '猎人出发 · 闪光可掩护撤离';
@@ -71,17 +76,19 @@ export function huntPrompt(state, me, personal, touch, bind) {
     return '猎人视野恢复前转移　' + delay(rules.switchAt + rules.blindSeconds, state.time);
   const remaining = delay(personal.formReadyAt, state.time);
   if (remaining && personal.rerolls) return '变形冷却 ' + remaining + ' 秒';
+  if (personal.frozen)
+    return key('interact', '解锁后可移动') + (canCycle ? '　·　' + key('primary', '观战队友') : '');
   if (warm && state.time < 7 && state.remaining > 5 && !touch)
-    return '你是躲藏者 · 混入同类物品中　' + key('reload', '变形') + ' / ' + key('inspect', '分身');
+    return '你是躲藏者　' + key('reload', '变形') + ' / ' + key('inspect', '分身') + ' / ' + key('interact', '锁定');
   if (touch) {
     if (warm && state.time < 8) return '你是躲藏者 · 混入同类物品中';
-    if (warm && state.time < 15) return '静止 ' + rules.autoFreeze + ' 秒固定 · 移动解除';
+    if (warm && state.time < 15) return '跳起也能锁定 · 解锁后才能移动';
     return '';
   }
   const actions = [];
   if (personal.rerolls) actions.push(key('reload', '变形 ×' + personal.rerolls));
   if (!personal.clone) actions.push(key('inspect', '分身'));
-  if (!personal.frozen) actions.push(key('interact', '固定'));
+  actions.push(key('interact', '锁定'));
   if (!warm) {
     if (personal.flashes) actions.push(key('fire', '闪光 ×' + personal.flashes));
     actions.push(key('altFire', '鸣叫'));
@@ -111,7 +118,9 @@ export function huntStatus(state, me, waiting, wins, totalRounds, personal) {
   return {
     phase, message, cue, stage, round: state.round, totalRounds,
     progress: state.winner ? 0 : Math.ceil((state.remaining ?? 0) / (warm ? hideSeconds : searchSeconds) * 100),
-    pin: hider && personal?.frozen ? '已固定' : '',
+    canWatch: !!(hider && personal?.frozen),
+    pin: hider && personal?.frozen ? '已锁定' : '',
+    practice: playing && me.role === 'hunter' && warm && state.remaining > 3,
     call: hider && !warm && personal?.nextCall < state.time + state.remaining ? delay(personal.nextCall, state.time) : 0,
     intro: playing && warm && state.time < 7 && !state.hunt?.waiting,
     results: !waiting && state.winner ? personal?.results : null,
@@ -127,14 +136,7 @@ export const huntPresentation = {
   privateRoster: true,
   preserveFormInput: true,
   weaponPrefix: '猎人 · ',
-  snapshot: (state, _scores, me) => {
-    const view = { scores: { CT: state.hunt.hunters, T: state.hunt.hiders } };
-    if (me?.role === 'hider' && me.status === 'out') {
-      // Allied observers receive teammate poses. Render their props, never human models.
-      view.props = [...(state.props || []), ...state.players.filter(p => p.form && p.status === 'alive')];
-    }
-    return view;
-  },
+  snapshot: state => ({ scores: { CT: state.hunt.hunters, T: state.hunt.hiders } }),
   validate: state => !state.hunt && '躲猫猫状态不匹配，请返回大厅重新进入',
   unarmed: me => ({ weapon: entityForm(me.form)?.name ?? '观战', skin: '', hint: '' }),
   action: (me, _spec, _state, playable) => me.role === 'hider' && playable ? disguiseAction : null,

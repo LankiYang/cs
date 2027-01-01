@@ -515,7 +515,7 @@ function updateCrouch(p,wanted,obstacles){
   p.y=y;p.crouch=Boolean(wanted);p.height=newHeight;
 }
 
-export function stepPlayer(p,input={},dt=1/60,fixedHull=null,obstacles=null) {
+export function stepPlayer(p,input={},dt=1/60,fixedHull=null,obstacles=null,anchored=false) {
   if(!world) return p;
   dt=Math.min(.05,Math.max(.001,dt));
   p.vx=Number.isFinite(p.vx)?p.vx:0;p.vy=Number.isFinite(p.vy)?p.vy:0;p.vz=Number.isFinite(p.vz)?p.vz:0;
@@ -525,7 +525,9 @@ export function stepPlayer(p,input={},dt=1/60,fixedHull=null,obstacles=null) {
     p.crouch=false;p.height=fixedHull.height;
     p.ladderId=p.ladderCooldown=p.ladderExit=0;
   }
-  if(p.objectiveLocked){
+  // A locked disguise still tracks the view and consumes jump edges. Never
+  // accept a movement lock from raw input or use it to crouch a human.
+  if(p.objectiveLocked||(fixedHull&&anchored)){
     if(!fixedHull){p.crouch=true;p.height=CROUCH_HEIGHT;}
     p.vx=p.vy=p.vz=0;p.jumpBufferRemaining=0;p.lastJump=!!input.jump;
     p.lastJumpId=Math.max(p.lastJumpId||0,input.jumpId||0);return p;

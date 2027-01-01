@@ -10,6 +10,7 @@ import { loadMap } from '../server/infection/maps.js';
 import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { arenaProtocol, tickRate, snapshotTicks } from '../shared/arena.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
+import { maxSceneProps } from '../shared/entity-forms.js';
 
 const { values } = parseArgs({ options: {
   rooms: { type: 'string', default: '4' },
@@ -57,7 +58,7 @@ function open(index) {
             assert.ok(state.players.every(p => p.role === 'hunter'));
             if (state.phase === 'warmup') assert.equal(state.props.length, 0);
           }
-          assert.ok(state.props.length <= 72);
+          assert.ok(state.props.length <= maxSceneProps + capacity);
         } else assert.equal(state.players.length, capacity);
         assert.ok(receiver.history.size <= 30);
         bytes += Buffer.byteLength(data);

@@ -5,7 +5,9 @@ import { ArenaMatch } from '../server/engine/arena-match.js';
 import { projectEntities } from '../server/engine/entity-views.js';
 import { loadMap } from '../server/infection/maps.js';
 import { tickRate } from '../shared/arena.js';
-import { huntForms } from '../shared/entity-forms.js';
+import { matchModes } from '../shared/match-modes.js';
+import { entityForm, huntForms } from '../shared/entity-forms.js';
+import { PLAYER_RADIUS } from '../shared/physics.js';
 import { Room } from '../server/infection/rooms.js';
 import { protocol } from '../shared/infection.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
@@ -13,6 +15,7 @@ import { huntStatus, disguiseAction, huntPrompt } from '../client/prophunt/prese
 import { arenaFrame, arenaTouchActions, localViewer } from '../client/arena/presentation.js';
 
 const map = await loadMap('depot');
+const { hideSeconds, searchSeconds } = matchModes.modes.prophunt;
 const create = options => new PropHuntMatch({ map, ...options });
 
 function occupied(options) {
@@ -25,7 +28,7 @@ function input(m, id, fields) {
   return m.input(id, { seq: a.lastSeq + 1, round: m.round, life: a.state.life, ...fields });
 }
 function startSearch(m) {
-  m.frames = tickRate * 60 - 1;
+  m.frames = tickRate * hideSeconds - 1;
   m.step();
   assert.equal(m.state.phase, 'active');
   assert.equal(m.remainingSeconds, 300);
@@ -45,10 +48,11 @@ test('a disguised mover cannot pass through a frozen hunter or push it on the re
   Object.assign(hunter.body, { x: 0, y: 0, z: 1 });
   Object.assign(hunter.start, { x: 0, y: 0, z: 1 });
   Object.assign(hider.body, { x: 0, y: 0, z: 2.55 });
+  const separation = PLAYER_RADIUS + entityForm(hider.form).depth / 2;
   for (let i = 0; i < 40; i++) {
     input(m, '1', { forward: 1, yaw: 0 });
     m.step();
-    assert.ok(hider.body.z > 1.60);
+    assert.ok(hider.body.z - hunter.body.z >= separation - 1e-9);
     assert.equal(hunter.body.z, 1);
   }
   for (let i = 0; i < 12; i++) {
@@ -152,7 +156,7 @@ test('eight bot seats switch sides together and only the owner can see their hid
 test('the hiding clock freezes hunter movement and buffers no attacks, with fixed weapons', () => {
   const m = occupied(), a = m.actors.get('2'), h = m.actors.get('1');
   const start = { ...a.body };
-  assert.equal(m.remainingSeconds, 60);
+  assert.equal(m.remainingSeconds, 30);
   assert.equal(m.buy(a.id, 'p90').ok, false);
   assert.equal(m.buy(h.id, 'p90').ok, false);
   assert.equal(m.refund(a.id).ok, false);
@@ -167,7 +171,7 @@ test('the hiding clock freezes hunter movement and buffers no attacks, with fixe
   m.resolve(m.state.time, [shot('1')]);
   assert.equal(h.state.hp, h.state.maxHp);
   assert.ok(input(m, '2', actions));
-  m.frames = tickRate * 60 - 2;
+  m.frames = tickRate * hideSeconds - 2;
   m.step();
   assert.equal(m.state.phase, 'warmup');
   assert.equal(visible(m, '2').props.length, 0);
@@ -278,11 +282,11 @@ test('gunfire hits the prop and elimination survives disconnect, bot takeover an
   assert.equal(input(m, '2', { fire: true }), false);
 });
 
-test('at 360 seconds only surviving hiders score, once, with no supplies or automatic revival', () => {
+test('at 330 seconds only surviving hiders score, once, with no supplies or automatic revival', () => {
   const m = occupied();
   startSearch(m);
   m.resolve(m.state.time, [shot('1')]);
-  m.frames = tickRate * 360 - 2;
+  m.frames = tickRate * (hideSeconds + searchSeconds) - 2;
   m.step();
   assert.equal(m.state.winner, null);
   assert.equal(m.remainingSeconds, 1);
@@ -291,7 +295,7 @@ test('at 360 seconds only surviving hiders score, once, with no supplies or auto
   assert.equal(m.state.winner, 'infected');
   assert.equal(m.remainingSeconds, 0);
   m.step();
-  assert.equal(m.state.time, 360);
+  assert.equal(m.state.time, 330);
   assert.deepEqual(m.snapshot().drops, []);
   assert.deepEqual(m.state.players.map(p => p.score), [0, 1, 1, 1, 1, 0, 1, 1]);
   assert.equal(m.events.filter(e => e.kind === 'result').length, 1);

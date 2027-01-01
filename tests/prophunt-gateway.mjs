@@ -196,7 +196,7 @@ test('Prop Hunt gateway reports bot seats and preserves anonymity from hiding th
     const { packet: own, state: hidden } = await hider.next((_, state) => state);
     const self = hidden.players.find(p => p.id === id);
     assert.equal(own.totalRounds, 2);
-    assert.equal(hidden.props.length, 54);
+    assert.equal(hidden.props.length, 90);
     assert.equal(own.me.kit, null);
     assert.ok(huntForms.some(form => form.id === own.me.form));
     assert.equal(self.role, 'hider');

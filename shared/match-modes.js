@@ -70,7 +70,7 @@ export const modeDefinitions = [
     summary: '最多 8 人 · 伪装与搜寻',
     autoRoster: true,
     capacity: 8,
-    hideSeconds: 60,
+    hideSeconds: 30,
     searchSeconds: 300,
     botLimit: 7,
     fixedPrimary: 'm4a1',

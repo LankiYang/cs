@@ -1,8 +1,27 @@
 import { streetGeometry, streetTexture } from './street-geometry.js';
 import { floorHeight } from '../shared/physics.js';
-import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial } from 'three';
+import { BoxGeometry, Color, Float32BufferAttribute, InstancedMesh, Mesh, MeshStandardMaterial, PlaneGeometry, ShaderMaterial } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { entityForm } from '../shared/entity-forms.js';
+import { entityForm, maxSceneProps } from '../shared/entity-forms.js';
+
+const batchCapacity = maxSceneProps + 8; // allow for every seat, even if all share a form
+
+// The server sorts props by opaque ID, so most slots stay put between frames.
+// InstancedMesh initializes every slot to identity. Only translation and the
+// contact width/depth can vary. Compare in GPU precision to avoid false changes.
+function place(batch, x, y, z, width = 1, depth = 1) {
+  const offset = batch.count++ * 16;
+  const data = batch.instanceMatrix.array;
+  if (data[offset + 12] === Math.fround(x) && data[offset + 13] === Math.fround(y) &&
+      data[offset + 14] === Math.fround(z) && data[offset] === Math.fround(width) &&
+      data[offset + 10] === Math.fround(depth)) return;
+  data[offset] = width;
+  data[offset + 10] = depth;
+  data[offset + 12] = x;
+  data[offset + 13] = y;
+  data[offset + 14] = z;
+  batch.userData.changed = true;
+}
 
 // One draw per crate. Keep the origin at the base and the braces inside the hit box.
 function crateGeometry({ width, height, depth }) {
@@ -58,7 +77,7 @@ function contactBatch() {
         gl_FragColor = vec4(.09,.055,.035,.52 * fade * fade);
       }`,
   });
-  const batch = new InstancedMesh(geometry, material, 72);
+  const batch = new InstancedMesh(geometry, material, batchCapacity);
   batch.count = 0;
   return batch;
 }
@@ -70,7 +89,6 @@ export class EntityViews {
     this.nodes = new Map();
     this.seen = new Set();
     this.batches = new Map();
-    this.matrix = new Matrix4();
     this.feet = new Map();
   }
 
@@ -83,9 +101,7 @@ export class EntityViews {
       this.feet.set(id, point);
     }
     if (point.floor === null) return;
-    this.matrix.makeScale(form.width * 1.78, 1, form.depth * 1.78);
-    this.matrix.setPosition(x, point.floor + .006, z);
-    batch.setMatrixAt(batch.count++, this.matrix);
+    place(batch, x, point.floor + .006, z, form.width * 1.78, form.depth * 1.78);
   }
 
   sync(props) {
@@ -102,7 +118,6 @@ export class EntityViews {
         // One instanced draw per silhouette, mixing scene and player props.
         let batch = this.batches.get(form.id);
         if (!batch) {
-          // 64 pieces of scenery plus eight seats, allocated once per form.
           if (!this.streetMaterial) {
             this.streetMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: .88, map: streetTexture() });
             if (this.scene.userData.attachReceiver) {
@@ -111,12 +126,12 @@ export class EntityViews {
               this.batches.set('contacts', this.contacts);
             }
           }
-          batch = new InstancedMesh(streetGeometry(form), this.streetMaterial, 72);
+          batch = new InstancedMesh(streetGeometry(form), this.streetMaterial, batchCapacity);
           batch.count = 0;
           this.batches.set(form.id, batch);
         }
         if (batch.count < batch.instanceMatrix.count) {
-          batch.setMatrixAt(batch.count++, this.matrix.makeTranslation(x, y, z));
+          place(batch, x, y, z);
           this.contact(id, form, x, y, z);
         }
         const previous = this.nodes.get(id);
@@ -144,9 +159,15 @@ export class EntityViews {
     for (const batch of this.batches.values()) {
       if (!batch.count) batch.removeFromParent();
       else {
-        batch.instanceMatrix.needsUpdate = true;
-        batch.boundingSphere = null;
-        batch.boundingBox = null;
+        if (batch.userData.changed || batch.userData.used !== batch.count) {
+          batch.instanceMatrix.clearUpdateRanges();
+          batch.instanceMatrix.addUpdateRange(0, batch.count * 16);
+          batch.instanceMatrix.needsUpdate = true;
+          batch.boundingSphere = null;
+          batch.boundingBox = null;
+          batch.userData.changed = false;
+          batch.userData.used = batch.count;
+        }
         if (!batch.parent) this.scene.add(batch);
       }
     }

@@ -174,6 +174,11 @@ export class GameControls {
   cancelMouseButtons() {
     for (const [token] of MOUSE_BUTTON_BITS) this._release(token, null, 'clear');
   }
+  cancelActions(actions) {
+    for (const [token, action] of this.sources) {
+      if (actions.has(action)) this._release(token, null, 'clear');
+    }
+  }
   /**
    * Release any tracked Mouse0..Mouse4 bindings whose `MouseEvent.buttons` bit is already 0
    * (prevents stuck auto-fire or stuck scope when an embedded iframe misses an outside `mouseup`).

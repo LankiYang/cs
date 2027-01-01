@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { launch } from '../server/infection/host.js';
 import { useMatchBuild } from './qa-match-page.mjs';
+import { matchModes } from '../shared/match-modes.js';
+import { huntRules } from '../shared/prophunt.js';
+
+const { hideSeconds } = matchModes.modes.prophunt;
 
 const { chromium, webkit } = await import(process.env.INFECTION_PLAYWRIGHT || 'playwright');
 const browser = process.argv.includes('--webkit') ? await webkit.launch() : await chromium.launch({
@@ -15,6 +19,50 @@ const mobileViewport = process.argv.includes('--portrait') ? { width: 375, heigh
   : process.argv.includes('--compact') ? { width: 568, height: 320 } : { width: 844, height: 390 };
 async function screenshot(page, name) {
   if (evidence) await page.screenshot({ path: evidence + '/' + name + '.jpg', quality: 88 });
+}
+async function practice(page, touch) {
+  await page.waitForSelector('#hunt-practice:visible');
+  const prompt = await page.locator('.practice-target').textContent();
+  const buttons = page.locator('#hunt-practice button');
+  const answers = await buttons.evaluateAll(items => items.map(b => b.getAttribute('aria-label')));
+  assert.equal(new Set(answers).size, 3);
+  const index = answers.indexOf(prompt);
+  assert.notEqual(index, -1);
+  if (touch) await buttons.nth(index).tap();
+  else await page.keyboard.press('Digit' + (index + 1));
+  await page.waitForSelector('.practice-score:has-text("1 连击")');
+}
+async function watch(page, actor, touch) {
+  const press = async (key, action) => touch ? page.tap('#touch-controls [data-action="' + action + '"]') : page.keyboard.press(key);
+  const pin = '#identity[data-pin="已锁定"]';
+  await press('KeyE', 'interact');
+  await page.waitForSelector(pin);
+  const spot = () => [actor.body.x, actor.body.y, actor.body.z];
+  const before = spot();
+  if (!touch) await page.keyboard.down('KeyW');
+  const rerolls = actor.rerolls;
+  await press('Digit1', 'primary');
+  if (!touch) await page.keyboard.down('KeyR');
+  await page.waitForSelector(pin + ':has-text("观战 #")');
+  const first = await page.locator(pin).innerText();
+  await press('Digit1', 'primary');
+  await page.waitForFunction(old => document.querySelector('#identity')?.innerText !== old, first);
+  await screenshot(page, 'watch-' + (touch ? 'touch' : 'desktop'));
+  await press('Digit2', 'secondary');
+  await page.waitForSelector(pin + ':has-text("躲藏者")');
+  if (!touch) {
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(150);
+    await page.keyboard.up('KeyR');
+    assert.equal(actor.rerolls, rerolls, 'returning to self consumed a held transformation');
+  }
+  assert.ok(actor.anchored);
+  assert.deepEqual(spot(), before);
+  await press('Digit1', 'primary');
+  await page.waitForSelector(pin + ':has-text("观战 #")');
+  await press('KeyE', 'interact');
+  await page.waitForSelector('#identity:not([data-pin]):has-text("躲藏者")');
+  assert.ok(!actor.anchored);
 }
 async function join(url, touch) {
   const page = await browser.newPage({
@@ -81,11 +129,14 @@ try {
   const [room] = host.rooms.values();
   assert.equal(room.peers.size, 2);
   await screenshot(pc, 'hide-desktop');
+  await practice(mobile, true);
   await screenshot(mobile, 'hunter-touch');
-  await until(room, () => room.match.state.time >= 55);
+  await watch(pc, room.match.actors.get('1'), false);
+  await until(room, () => room.match.state.time >= hideSeconds - 5);
   await mobile.waitForSelector('#interact-text:has-text("准备出发")');
   await until(room, () => room.match.state.phase === 'active');
   await mobile.waitForSelector('#phase:has-text("搜寻中")');
+  assert.equal(await mobile.locator('#hunt-practice').count(), 0);
   await screenshot(mobile, 'seek-touch');
   const late = await join(pc.url(), false);
   await late.waitForSelector('#center-message:has-text("下局入场")');
@@ -113,29 +164,43 @@ try {
   assert.ok(cooldown.disabled && cooldown.opacity >= .7, 'Countdown must stay legible during the cooldown');
   assert.ok(await mobile.isVisible('#touch-controls [data-action="fire"]'));
   await screenshot(mobile, 'hide-touch');
+  await watch(mobile, room.match.actors.get('2'), true);
   const from = room.match.actors.get('1').start;
   await pc.bringToFront();
+  await practice(pc, false);
+  await screenshot(pc, 'hunter-desktop');
   await pc.keyboard.press('KeyE', { delay: 100 });
   await pc.waitForTimeout(200);
   assert.notDeepEqual(room.match.actors.get('1').start, from);
   await pc.keyboard.press('KeyB');
   assert.equal(await pc.isVisible('#buy-menu'), false);
+  await mobile.tap('#touch-controls [data-action="interact"]');
+  await mobile.tap('#touch-controls [data-action="primary"]');
+  await mobile.waitForSelector('#identity:has-text("观战 #")');
+  await mobile.tap('#touch-controls [data-action="chatTeam"]');
+  await mobile.waitForSelector('.chat-form:visible');
   await until(room, () => room.match.state.phase === 'active');
   await pc.waitForSelector('#buy-menu', { state: 'hidden' });
   await pc.waitForSelector('#phase:has-text("搜寻中")');
   await screenshot(pc, 'seek-desktop');
+  await mobile.waitForSelector('.chat-form', { state: 'hidden' });
+  await mobile.waitForSelector('#touch-controls:visible');
+  await mobile.tap('#touch-controls [data-action="secondary"]');
+  await mobile.waitForSelector('#identity[data-pin]:has-text("躲藏者")');
+  await mobile.tap('#touch-controls [data-action="interact"]');
+  await mobile.waitForSelector('#identity:not([data-pin])');
   await mobile.waitForSelector('#identity[data-call]');
   await screenshot(mobile, 'active-hider');
-  await until(room, () => room.match.state.time >= 115 || room.complete);
+  await until(room, () => room.match.state.time >= hideSeconds + huntRules.tauntEvery - 5 || room.complete);
   if (room.match.actors.get('2').state.status === 'alive' && !room.complete) {
     await mobile.waitForSelector('#interact-text:has-text("鸣叫")');
     await screenshot(mobile, 'sound-warning');
   }
-  await until(room, () => room.match.state.time >= 180 || room.complete);
+  await until(room, () => room.match.state.time >= huntRules.switchAt || room.complete);
   if (!room.complete) {
     await pc.waitForSelector('#hunt-blind:visible');
     await screenshot(pc, 'switch');
-    await until(room, () => room.match.state.time >= 191 || room.complete);
+    await until(room, () => room.match.state.time >= huntRules.switchAt + huntRules.blindSeconds + 1 || room.complete);
     await pc.waitForSelector('#hunt-blind', { state: 'hidden' });
   }
   await until(room, () => room.complete);

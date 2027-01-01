@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { entityForm } from '../../shared/entity-forms.js';
+import { entityForm, maxSceneProps } from '../../shared/entity-forms.js';
 import { floorHeight, isHullClear, STAND_HEIGHT } from '../../shared/physics.js';
 import { overlapsProp } from '../../shared/prop-collision.js';
 
 // Bounded per simulation. Reuse immutable lists across ticks and ACK windows.
 // Durability and the arena's actor handles never belong to the wire format.
-export const maxSceneProps = 64;
+export { maxSceneProps };
 export const propOrder = (a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 export const roundToHundredth = n => Math.round(n * 100) / 100;
 export function propView(id, form, { x, y, z }) {

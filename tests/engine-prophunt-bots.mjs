@@ -8,6 +8,10 @@ import { PropHuntMatch } from '../server/prophunt/match.js';
 import { createPlayerState } from '../shared/physics.js';
 import { huntForms } from '../shared/entity-forms.js';
 import { tickRate } from '../shared/arena.js';
+import { matchModes } from '../shared/match-modes.js';
+import { huntRules } from '../shared/prophunt.js';
+
+const { hideSeconds, searchSeconds } = matchModes.modes.prophunt;
 
 const map = dustTests.skip ? null : loadDustMap();
 const nav = map && navigation(map);
@@ -75,7 +79,7 @@ test('A miss penalty stops the routine burst but movement can trigger another in
   think(a, [item], 0);
   assert.ok(think(a, [item], 0.5).fire);
   a.shots++;
-  a.state.hp -= 3;
+  a.state.hp -= huntRules.missDamage;
   assert.equal(think(a, [item], 0.54).fire, false);
   assert.equal(think(a, [item], 0.75).fire, false);
   item.x += 0.4;
@@ -90,16 +94,16 @@ test('Dust II bots hide before release, patrol, and land real weapon hits across
     const hunters = all.filter(a => a.state.role === 'hunter'), hiders = all.filter(a => a.state.role === 'hider');
     const starts = new Map(all.map(a => [a, { ...a.body }]));
     const travel = a => Math.hypot(a.body.x - starts.get(a).x, a.body.z - starts.get(a).z);
-    for (let i = 1; i < 60 * tickRate; i++) game.step();
+    for (let i = 1; i < hideSeconds * tickRate; i++) game.step();
     assert.equal(game.state.phase, 'warmup');
     assert.ok(hunters.every(a => !a.shots && !travel(a)));
     assert.ok(hiders.every(a => travel(a) > 2 && Math.hypot(a.body.vx, a.body.vz) < 0.1));
     const walked = new Map(hunters.map(a => [a, 0]));
     let split = false;
-    while (!game.state.winner && game.frames < 360 * tickRate) {
+    while (!game.state.winner && game.frames < (hideSeconds + searchSeconds) * tickRate) {
       game.step();
       const [left, right] = hunters.map(a => a.body);
-      if (game.state.time < 80 && Math.hypot(left.x - right.x, left.z - right.z) > 25) split = true;
+      if (game.state.time < hideSeconds + 20 && Math.hypot(left.x - right.x, left.z - right.z) > 25) split = true;
       for (const a of hunters) {
         walked.set(a, walked.get(a) + travel(a));
         starts.set(a, { ...a.body });
@@ -115,16 +119,16 @@ test('Dust II bots hide before release, patrol, and land real weapon hits across
 
 test('Dust II hiders reach cover from both spawns and stay still until release', dustTests, () => {
   const forms = new Set();
-  for (const [seed, round] of [[15, 2], [7, 2], [11, 1], [33, 2]]) {
+  for (const seed of [15, 7, 11, 33, 1, 42]) for (const round of [1, 2]) {
     const game = new PropHuntMatch({ map, nav, seed, round });
     const hiders = [...game.actors.values()].filter(a => a.state.role === 'hider');
     const starts = new Map(hiders.map(a => [a, { ...a.body }]));
     const previous = new Map(hiders.map(a => [a, { form: a.form, ready: 0 }]));
-    for (let i = 1; i < 60 * tickRate; i++) {
+    for (let i = 1; i < hideSeconds * tickRate; i++) {
       game.step();
       for (const a of hiders) {
         forms.add(a.form);
-        if (i >= 55 * tickRate) {
+        if (i >= (hideSeconds - 5) * tickRate) {
           assert.ok(a.body.grounded);
           assert.ok(!a.input.jump && Math.hypot(a.body.vx, a.body.vz) < 0.1);
         }

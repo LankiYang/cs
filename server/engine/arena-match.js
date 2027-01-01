@@ -308,7 +308,7 @@ export class ArenaMatch {
       const { body: b, input: i, spec } = a;
       const scale = speedScale(a, now);
       stepRole(b, { ...i, speedScale: scale }, spec.jump, a.form,
-        a.form ? props.filter(p => p.id !== a.id) : props);
+        a.form ? props.filter(p => p.id !== a.id) : props, a.anchored);
       if (b.outOfWorld || b.y < -8) this.relocate(a);
       if (skill && spec.skill && fighting) queue(a, null, spec.skill);
     }

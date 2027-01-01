@@ -1,40 +1,82 @@
-import { huntForms } from '../../shared/entity-forms.js';
+import { huntForms, maxSceneProps } from '../../shared/entity-forms.js';
+import { MAP } from '../../shared/map-data.js';
+import { floorHeight, raycastWorld } from '../../shared/physics.js';
+import { navigation } from '../engine/arena-navigation.js';
+import { circuit } from './bots.js';
 
-// Each district has a quota and rows of [x, floor y, z, length = 1, axis = 'x'].
-// Rows run along walls, one metre between centres. Heights identify the
-// intended level, especially where the catwalk crosses the CT underpass.
-// SceneProps still verifies the floor and all four corners for every prop.
-const districts = [
-  [6, // A site and rear wall
-    [30.4,3.27,-77.2,2], [26.8,3.27,-74.6], [27.2,2.45,-65.8],
-    [23.6,2.46,-62.2,2], [30.2,2.46,-66.2], [28.4,2.44,-60.8]],
-  [6, // B site and tunnel exit
-    [-38.6,0.19,-70.8], [-35.8,0,-58.4,3,'z'], [-47,0.01,-48],
-    [-50.2,0.03,-47.8], [-39.4,0,-46.2], [-43.2,0.07,-41.4]],
-  [5, // Short A and CT underpass
-    [19.2,2.44,-69,2], [12.2,2.43,-65.8,2,'z'], [11,2.44,-49.2,2],
-    [12.4,2.44,-56.4], [7.2,-3.16,-52.4]],
-  [5, // Long A
-    [40.4,0,-42.4,2,'z'], [40.2,0.01,-39], [26,0.01,-30.4,2],
-    [28.2,0.01,-30.2,3], [41.2,-0.01,-45.2]],
-  [5, // Long doors
-    [18.4,0.01,-26.4,3], [19,0,-20.8,2], [14,0.04,-27.6,2,'z'], [13.2,0.05,-20.6]],
-  [5, // Outside long
-    [13.8,0.04,-15.6,3,'z'], [18.4,0.02,-12.4,3,'z'], [16.8,0.03,-7.6],
-    [14.2,0.04,-12.2,3,'z']],
-  [6, // Mid and catwalk
-    [-5.2,0,-35.8,2,'z'], [8,0.01,-34.8,3], [2.8,0,-34.4,3],
-    [11,0.02,-37,2], [-5.2,0.01,-33]],
-  [5, // Tunnels
-    [-45.4,0.82,-17,2], [-39.8,0.82,-17,2], [-48,0.82,-14.4],
-    [-30,0.82,-31.8], [-38.2,0.82,-14.4], [-31.8,0.82,-29.8], [-46.2,0.82,-30.8]],
-  [5, // B courtyard
-    [-37,0.21,-12.2,3], [-33.6,0.21,-10.6,3,'z'], [-40.4,0.21,2.6,3],
-    [-32.4,0.21,-3.6,2,'z'], [-45.2,0.21,2.2]],
-  [6, // Outside mid and T spawn
-    [-32.2,3.26,7.4,3], [-14,3.26,26.6,2], [-40.4,3.26,26.6,2],
-    [-6.6,0.01,14.8,2], [4,0.21,5,2], [4,0.21,-4.2,2,'z']],
+const sites = new WeakMap();
+const directions = [{ x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 }];
+const near = (p, q, r) => (p.x - q.x) ** 2 + (p.z - q.z) ** 2 < r * r;
+const ground = { allowSlope: true };
+const crossroads = [...circuit,
+  { x: 25, y: 2.5, z: -64 }, { x: -39, y: .18, z: -68 }, { x: -2, y: .05, z: -36 },
+  // A small row can otherwise seal the two-cell throat behind B or either
+  // approach to the long doors, despite clear sightlines at the row itself.
+  { x: -52.4, y: .85, z: -77.6 }, { x: -51.6, y: .85, z: -75.2 },
+  { x: 16, y: 0, z: -18.4 }, { x: 13.6, y: 0, z: -10.4 },
 ];
+// Keep the main encounter areas stocked even when the street draw
+// favours the outskirts. A blocked district yields its quota to the rest.
+const districts = [
+  { count: 5, inside: p => p.x > 20 && p.z < -60 && p.y > 2 },
+  { count: 5, inside: p => p.x < -30 && p.z < -45 },
+  { count: 5, inside: p => Math.abs(p.x) < 14 && p.z < -30 && p.z > -39 },
+  { count: 2, inside: p => p.x < -30 && p.z >= -40 && p.z < -17 },
+];
+
+// Index only reachable streets once per map. Keep the underpass separate
+// from the catwalk above it. Slopes and steps too steep in either axis
+// for even the narrowest form are poor candidates for floor probes.
+function streetIndex(match) {
+  const { map } = match;
+  if (sites.has(map)) return sites.get(map);
+  const nav = match.nav ?? navigation(map);
+  const nearest = nav.rawNearest ?? nav.nearest;
+  const open = new Set(map.spawns.map(p => nearest(p)).filter(Boolean));
+  const cells = new Map();
+  for (const node of open) {
+    let alongX = false, alongZ = false;
+    for (const { b } of node.edges) {
+      open.add(b);
+      if (Math.abs(b.y - node.y) > .065) continue;
+      if (b.x === node.x) alongZ = true;
+      if (b.z === node.z) alongX = true;
+    }
+    if (!alongX || !alongZ) continue;
+    const cell = [Math.floor(node.x / 12), Math.floor(node.z / 12), node.y < -1.5].join('/');
+    if (!cells.has(cell)) cells.set(cell, []);
+    cells.get(cell).push({ node });
+  }
+  const streets = [...cells.values()];
+  const candidates = streets.flat();
+  const groups = { streets, districts: districts.map(d => candidates.filter(({ node }) => d.inside(node))) };
+  sites.set(map, groups);
+  return groups;
+}
+
+// A wall, stack or corner on one side, with a clear approach two walkable
+// steps out the other side. Only cache probes against immutable map geometry.
+function againstWall(p, side) {
+  const eye = { x: p.x, y: p.y + .45, z: p.z };
+  return raycastWorld(eye, directions[side], 1.65) !== null &&
+    raycastWorld(eye, directions[side ^ 1], 2.55) === null;
+}
+
+function anchor(node) {
+  const x = Math.round(node.x * 100) / 100, z = Math.round(node.z * 100) / 100;
+  const y = floorHeight(x, z, node.y + .08, .18);
+  if (y === null) return false;
+  const p = { x, y, z };
+  for (let side = 0; side < directions.length; side++) {
+    if (!againstWall(p, side)) continue;
+    const { x: dx, z: dz } = directions[side ^ 1];
+    const ahead = n => n.edges.find(({ b }) =>
+      b.i === n.i + dx && b.j === n.j + dz && Math.abs(b.y - n.y) < .25)?.b;
+    const first = ahead(node);
+    if (first && ahead(first)) return { ...p, side };
+  }
+  return false;
+}
 
 export function placeScenery(match) {
   if (match.map.key !== 'dust2') return;
@@ -49,32 +91,54 @@ export function placeScenery(match) {
     }
     return out;
   }
-  // 54 static props leave room for every hider's decoy.
-  const deck = shuffle(Array(6).fill(huntForms).flat());
-  const reserved = [...new Set([...match.map.spawns, ...match.reservedPositions])];
-  for (const actor of match.actors.values()) reserved.push(actor.body);
-  function place(p) {
-    if (reserved.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 2.02)) return false;
-    if (!match.spawnProp({ ...p, form: deck.at(-1).id })) return false;
+  // Leave one solid decoy per hider. Stock every disguise equally.
+  const copies = Math.floor((maxSceneProps - 6) / huntForms.length);
+  const deck = shuffle(Array(copies).fill(huntForms).flat());
+  // Include the original spawn pads, even those unsuitable for wide forms.
+  const reserved = [...Object.values(MAP.spawns).flat(), ...match.reservedPositions,
+    ...Array.from(match.actors.values(), a => a.body)];
+  for (const ladder of match.map.ladders) {
+    for (const [x,,z] of [ladder.bottom, ladder.top]) reserved.push({ x, z });
+  }
+  const groups = streetIndex(match);
+  const cells = shuffle(groups.streets).map(shuffle);
+  const anchors = [];
+  function place(p, side) {
+    if (reserved.some(q => near(p, q, 2.02)) ||
+        crossroads.some(q => Math.abs(p.y - q.y) < 2 && near(p, q, 1.55))) return false;
+    // The engine verifies support at nine points and rejects sudden steps.
+    const id = match.spawnProp({ ...p, form: deck.at(-1).id }, ground);
+    if (!id) return false;
+    // A sloping base or centimetre rounding can lift a prop above low cover.
+    if (!againstWall(match.sceneProps.items.find(q => q.id === id), side)) {
+      match.removeProp(id);
+      return false;
+    }
     deck.pop();
     return true;
   }
-  const spare = [];
-  for (const [quota, ...rows] of districts) {
-    let remaining = quota;
-    for (const [x, y, z, length = 1, axis] of shuffle(rows)) {
-      const backwards = random() < 0.5;
-      for (let i = 0; i < length; i++) {
-        const step = backwards ? length - i - 1 : i;
-        const p = { x: x + (axis === 'z' ? 0 : step), y, z: z + (axis === 'z' ? step : 0) };
-        if (!remaining) spare.push(p);
-        else if (place(p)) remaining--;
+  function draw(cell, count = 1, district) {
+    while (deck.length && count > 0 && cell.length) {
+      const entry = cell.pop();
+      const p = entry.site ??= anchor(entry.node);
+      if (!p || anchors.some(q => Math.abs(p.y - q.y) < 2 && near(p, q, 3.6)) || !place(p, p.side)) continue;
+      anchors.push(p);
+      count--;
+      if (random() > (district ? .65 : .42)) continue;
+      for (const sign of [-1, 1]) {
+        if (!deck.length) break;
+        const offset = sign * (.96 + random() * .2);
+        const { x, y, z, side } = p;
+        const q = { x: side < 2 ? x : x + offset, y, z: side < 2 ? z + offset : z };
+        if (!againstWall(q, side) || !place(q, side)) continue;
+        if (district?.inside(q)) count--;
       }
     }
   }
-  // If all local alternatives are blocked, try unused sites elsewhere.
-  if (deck.length) for (const p of shuffle(spare)) {
-    place(p);
-    if (!deck.length) break;
+  for (const [i, district] of districts.entries()) draw(shuffle(groups.districts[i]), district.count, district);
+  // One opportunity per neighbourhood before drawing extras. Adjacent
+  // pieces run along the same wall rather than across the street.
+  while (deck.length && cells.some(cell => cell.length)) {
+    for (const cell of cells) draw(cell);
   }
 }

@@ -16,7 +16,7 @@ function hint(a, now, text) {
 }
 
 export function disguiseActions(match, a, now, released) {
-  const b = a.body, keys = a.input;
+  const b = a.body;
   if (a.clone && !match.sceneProps.isBreakable(a.clone)) a.clone = null;
   if (a.edges.skill) {
     if (a.pendingClone) {
@@ -37,15 +37,8 @@ export function disguiseActions(match, a, now, released) {
     a.pendingClone = null;
     hint(a, now, a.clone ? '已留下分身' : '此处无法放置');
   }
-  const sliding = !a.bot && a.anchored && keys.walk && b.grounded;
-  const moving = !sliding && !!(keys.forward || keys.right || keys.jump || !b.grounded);
-  if (moving) {
-    a.stillAt = now;
-    a.anchored = false;
-  } else if (a.toggleFreeze) {
-    a.anchored = !a.anchored;
-    a.stillAt = now;
-  } else if (now - a.stillAt >= rules.autoFreeze) a.anchored = true;
+  // A lock is explicit, even in the air. Movement and inactivity cannot toggle it.
+  if (a.toggleFreeze) a.anchored = !a.anchored;
   a.toggleFreeze = false;
   if (!released) return;
   if (now >= a.nextCall || (a.edges.call && now >= a.callReady)) {
@@ -63,15 +56,26 @@ export function disguiseActions(match, a, now, released) {
   if (a.edges.flash && a.flashes && now >= a.flashReady) {
     a.flashes--;
     a.flashReady = now + rules.flashCooldown;
-    const origin = eye(b);
     for (const h of match.actors.values()) {
-      if (h.spec.gun && h.state.status === 'alive' && distance(origin, eye(h.body)) <= rules.flashRadius &&
-          clearLine(origin, eye(h.body), match.sceneProps.items)) {
+      if (h.spec.gun && h.state.status === 'alive' && distance(b, h.body) <= rules.flashRadius &&
+          seesFlash(eye(h.body), a, match.sceneProps.items)) {
         blind(h, now + rules.flashSeconds);
       }
     }
     hint(a, now, '闪光已释放');
   }
+}
+
+// A disguise has no human eye line. A low crate can hide its centre while
+// the top or one side is still visible. Keep every sample inside its hull.
+function seesFlash(target, actor, items) {
+  const { x, y, z } = actor.body;
+  const { width, height, depth } = entityForm(actor.form);
+  const visible = (dx, dy, dz) => clearLine(target, { x: x + dx, y: y + dy, z: z + dz }, items);
+  const mid = height * .5;
+  return visible(0, height - .02, 0) || visible(0, mid, 0) ||
+    visible(width * .4, mid, 0) || visible(-width * .4, mid, 0) ||
+    visible(0, mid, depth * .4) || visible(0, mid, -depth * .4);
 }
 
 export function blind(a, until) {

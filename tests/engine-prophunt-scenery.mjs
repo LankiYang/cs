@@ -8,6 +8,7 @@ import { maxSceneProps } from '../server/engine/scene-props.js';
 import { disguiseActions } from '../server/prophunt/abilities.js';
 import { loadDustMap } from '../server/prophunt/dust-map.js';
 import { PropHuntMatch } from '../server/prophunt/match.js';
+import { circuit } from '../server/prophunt/bots.js';
 import { MAP } from '../shared/map-data.js';
 import { entityForm, huntForms } from '../shared/entity-forms.js';
 import { createPlayerState, floorHeight, isHullClear, raycastWorld, stepPlayer, supportedFootY } from '../shared/physics.js';
@@ -21,33 +22,54 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 test('Dust2 mixes cargo clusters and loose items near walls on walkable ground across both rotations', dustTests, () => {
   const axes = [[1, 0], [-1, 0], [0, 1], [0, -1]];
   const spawns = Object.values(MAP.spawns).flat();
+  const covered = new Set();
   for (let seed = 0; seed < 16; seed++) {
     const first = match(seed, 1), second = match(seed, 2);
     assert.deepEqual(layout(first), layout(match(seed, 1)));
     assert.notDeepEqual(layout(first), layout(second));
+    const reused = first.sceneProps.items.filter(p => second.sceneProps.items.some(q => distance(p, q) < .5));
+    assert.ok(reused.length < first.sceneProps.items.length / 3, 'change positions as well as forms');
     for (const m of [first, second]) {
       const { items } = m.sceneProps;
-      let loose = 0, clusters = 0;
+      const cells = new Set();
+      let loose = 0, clusters = 0, corners = 0;
       for (const p of items) {
+        const cell = [Math.floor(p.x / 10), Math.floor(p.z / 10)].join('/');
+        cells.add(cell);
+        covered.add(cell);
         const { width, depth } = entityForm(p.form);
-        for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+        const heights = [];
+        for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) {
           const h = floorHeight(p.x + dx * (width / 2 - .001), p.z + dz * (depth / 2 - .001), p.y + .05, .1);
-          assert.ok(h !== null && Math.abs(h - p.y) < .02);
+          assert.ok(h !== null && h <= p.y + .0003);
+          heights.push(h);
         }
+        assert.ok(Math.max(...heights) - Math.min(...heights) <= .04);
+        assert.ok(p.y - Math.max(...heights) < .01);
         const origin = { x: p.x, y: p.y + .45, z: p.z };
         assert.ok(axes.some(([x, z]) => raycastWorld(origin, { x, y: 0, z }, 2.15) != null &&
           raycastWorld(origin, { x: -x, y: 0, z: -z }, 2.35) == null));
+        if (axes.filter(([x, z]) => raycastWorld(origin, { x, y: 0, z }, 1.65) !== null).length > 1) corners++;
+        assert.ok(nav.nearest(p, (_, q) => !m.world.blocked(q, q, .08) &&
+          Math.abs(p.y - q.y) < .5 && distance(p, q) < 1.85), 'no walkable approach');
         assert.ok(spawns.every(q => distance(p, q) > 2));
         const neighbours = items.filter(q => p !== q && distance(p, q) < 1.4);
         if (!neighbours.length) loose++;
         if (neighbours.length > 1) clusters++;
       }
-      assert.ok(loose >= 4 && clusters >= 1);
+      assert.ok(circuit.every(p => !m.world.blocked(p, p, .08)));
+      assert.ok(cells.size >= 40, 'spread beyond the old ten districts');
+      assert.ok(loose >= 20 && clusters >= 1 && corners >= 4);
       assert.ok(items.filter(p => p.x > 20 && p.z < -60 && p.y > 2).length >= 5);
       assert.ok(items.filter(p => p.x < -30 && p.z < -45).length >= 5);
       assert.ok(items.filter(p => Math.abs(p.x) < 14 && p.z < -30 && p.z > -39).length >= 5);
+      assert.ok(items.some(p => p.y < -1.5 && p.z < -45), 'lower CT streets');
+      assert.ok(items.some(p => p.x > 33 && p.z < -25), 'long A');
+      assert.ok(items.some(p => p.x < -30 && p.z >= -40 && p.z < -17), 'B tunnels');
+      assert.ok(items.some(p => p.z > 9 && p.x < 0), 'T approaches');
     }
   }
+  assert.ok(covered.size >= 80);
 });
 
 test('every Dust2 spawn retains an unobstructed bot route to A, B and mid', dustTests, () => {
@@ -59,6 +81,21 @@ test('every Dust2 spawn retains an unobstructed bot route to A, B and mid', dust
       const path = m.nav.path(spawn, target);
       assert.ok(path.length);
       assert.ok(path.every((p, i) => !m.world.blocked(path[i - 1] ?? spawn, p, .08)));
+    }
+  }
+});
+
+test('a cluster cannot seal the rear B alcove or the passage outside long doors', dustTests, () => {
+  // A clear spot beside the prop is only useful if a player can walk there.
+  for (const [seed, round] of [[5, 1], [59, 2], [214, 1], [240, 1]]) {
+    const m = match(seed, round);
+    const reachable = new Set([m.nav.nearest(map.spawns[0])]);
+    for (const node of reachable) for (const { b } of node.edges) {
+      if (!reachable.has(b) && !m.world.blocked(node, b, .08)) reachable.add(b);
+    }
+    for (const p of m.sceneProps.items) {
+      assert.ok(nav.nearest(p, (_, q) => reachable.has(q) &&
+        Math.abs(p.y - q.y) < .5 && distance(p, q) < 1.85), 'no route to ' + [p.x, p.z]);
     }
   }
 });
@@ -76,13 +113,15 @@ test('a blocked Dust2 row uses spare space while preserving all forms and reserv
   assert.ok(m.sceneProps.items.every(p => distance(p, pad) > 2));
 });
 
-test('Dust2 decoys tolerate gently sloping pavement without relaxing scenery checks', dustTests, () => {
+test('Dust2 decoys tolerate gentle slopes while untrusted spawn specs cannot relax checks', dustTests, () => {
   const m = match(25, 1);
   m.link('1', true);
   m.step();
   const a = [...m.actors.values()].find(a => a.form);
   const shape = entityForm('oilDrum');
   const base = { x: 11.2, y: 2.46, z: -69.6 };
+  // Random scenery can now occupy this exact patch of pavement.
+  for (const p of m.sceneProps.items) if (distance(p, base) < 1.2) m.removeProp(p.id);
   base.y = supportedFootY(base, shape.height, shape, 0.15);
   assert.ok(Number.isFinite(base.y));
   assert.equal(m.spawnProp({ ...base, form: shape.id, hp: 1, allowSlope: true }), false);
@@ -102,21 +141,23 @@ test('Dust2 decoys tolerate gently sloping pavement without relaxing scenery che
   assert.ok(m.sceneProps.isBreakable(a.clone));
 });
 
-test('all six hiders can leave a decoy alongside 54 Dust2 props', dustTests, () => {
+test('all six hiders can leave a decoy alongside 90 Dust2 props', dustTests, () => {
   const m = match(5, 1);
   const hiders = [...m.actors.values()].filter(a => a.form);
   assert.equal(hiders.length, 6);
+  assert.equal(m.sceneProps.items.length, 90);
   // A different rotation supplies real, walkable positions unused this round.
   const unused = match(5, 2).sceneProps.items.filter(p =>
     m.sceneProps.items.every(q => distance(p, q) > .98));
   for (const a of hiders) {
-    const { x, y, z } = unused.pop();
+    const { x, y, z } = unused.find(p => m.sceneProps.placement(
+      { ...p, form: a.form, hp: 1 }, m.actors.values(), m.reservedPositions, null, { allowSlope: true }));
     a.pendingClone = { x, y, z, form: a.form, hp: 1 };
     disguiseActions(m, a, 0, false);
     assert.ok(m.sceneProps.isBreakable(a.clone));
   }
-  assert.equal(m.sceneProps.items.length, 60);
-  assert.ok(m.sceneProps.items.length < maxSceneProps);
+  assert.equal(m.sceneProps.items.length, 96);
+  assert.equal(m.sceneProps.items.length, maxSceneProps);
 });
 
 test('hunters switch pads without blocking the hider camera on both sides', dustTests, () => {

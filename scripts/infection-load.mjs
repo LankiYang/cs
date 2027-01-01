@@ -8,6 +8,7 @@ import { launch } from '../server/infection/host.js';
 import { protocol, tickRate, snapshotTicks, infectionRules } from '../shared/infection.js';
 import { SnapshotReceiver } from '../shared/snapshot-delta.js';
 import { matchModes } from '../shared/match-modes.js';
+import { maxSceneProps } from '../shared/entity-forms.js';
 // Optional synchronized burst. Keep the original sustained-fire workload by default.
 const volley = process.argv.includes('--volley');
 const hunt = process.argv.includes('--prophunt');
@@ -88,7 +89,7 @@ async function join(room, idx) {
     if (hunt) {
       const me = state.players.find(p => p.id === ws.seat);
       if (state.hunt?.hunters > 2 || state.hunt?.hiders > 6 ||
-          !me || !d.me || state.props.length > 72 ||
+          !me || !d.me || state.props.length > maxSceneProps + seats ||
           (me.role === 'hunter' && (state.players.some(p => p.role !== 'hunter') ||
             ((state.phase === 'warmup' || d.me.blind) && state.props.length)))) errors++;
     } else if (ws.snap.players.length !== seats) errors++;
